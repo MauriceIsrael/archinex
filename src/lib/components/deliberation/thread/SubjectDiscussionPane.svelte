@@ -10,7 +10,12 @@
 	import SubjectRequirementsDrawer, {
 		type SubjectRequirementItem
 	} from '../SubjectRequirementsDrawer.svelte';
-	import type { SubjectSessionUser } from './types';
+	import SubjectDriftBanner from './SubjectDriftBanner.svelte';
+	import type {
+		SubjectDriftAlerts,
+		SubjectDriftEventItem,
+		SubjectSessionUser
+	} from './types';
 	import {
 		AlertTriangle,
 		ArrowDown,
@@ -43,6 +48,8 @@
 		resumeSummary = null,
 		foundationContested = false,
 		contestationReason = undefined,
+		driftAlerts = null,
+		driftEvents = [],
 		isLoadingArguments = false,
 		invokingAgentRole = null,
 		isForceEditingQuestion = false,
@@ -83,6 +90,8 @@
 		resumeSummary?: ResumeSummary | null;
 		foundationContested?: boolean;
 		contestationReason?: string;
+		driftAlerts?: SubjectDriftAlerts | null;
+		driftEvents?: SubjectDriftEventItem[];
 		isLoadingArguments?: boolean;
 		invokingAgentRole?: string | null;
 		isForceEditingQuestion?: boolean;
@@ -238,6 +247,12 @@
 				</div>
 			</div>
 		{/if}
+
+		<SubjectDriftBanner
+			alerts={driftAlerts}
+			events={driftEvents}
+			onOpenDriftView={() => deliberationStore.setPosture('consolidation')}
+		/>
 
 		{#if openObjections.length > 0}
 			<PinnedObjections

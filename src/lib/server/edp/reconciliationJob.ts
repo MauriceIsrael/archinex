@@ -30,6 +30,7 @@ import {
   persistDriftFindings,
   resolveAbsentDriftFindings
 } from './driftService';
+import { reopenExpiredWaivedFindings } from './driftLifecycleService.js';
 import type { DriftFindingDraft } from './driftTypes';
 import {
   buildNautobotObjectUrl,
@@ -412,6 +413,9 @@ export async function reconcileProject(
   });
 
   try {
+    // 0. Réouvrir automatiquement les dérogations expirées avant la passe (#378)
+    await reopenExpiredWaivedFindings(projectId, startedAt, db);
+
     const nautobotOpts = resolveProjectNautobotOptions(project, {
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {})
     });
@@ -605,7 +609,7 @@ export async function reconcileProject(
         // 3a. Évaluation de l'état de réalisation (#399)
         const realizationEval = evaluateRealizationStatus({
           nautobotReachable: true,
-          isStale: false,
+          isStale: edpRow.status === 'stale',
           observedObject: liveObj,
           expectedDecisionRevision: edpRow.revision,
           now,
@@ -747,7 +751,7 @@ export async function reconcileProject(
     ).length;
 
     if (allDrafts.length > 0) {
-      await persistDriftFindings(allDrafts, db);
+      await persistDriftFindings(allDrafts, db, { now });
     }
 
     const resolvedFindingsCount = await resolveAbsentDriftFindings(

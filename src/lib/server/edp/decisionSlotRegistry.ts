@@ -382,7 +382,7 @@ function createEmptyState(projectId: string): PersistedProjectSlotState {
   };
 }
 
-function loadProjectSlotState(projectId: string): PersistedProjectSlotState {
+export function loadProjectSlotState(projectId: string): PersistedProjectSlotState {
   const cached = slotStateCache.get(projectId);
   if (cached) return cached;
 

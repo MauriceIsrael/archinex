@@ -24,6 +24,8 @@
 		type CachedDoctrine,
 		type CachedWorkbench,
 		type SubjectDoctrineItem,
+		type SubjectDriftAlerts,
+		type SubjectDriftEventItem,
 		type SubjectSessionUser,
 		type UnifiedWorkspaceTab
 	} from './thread/types';
@@ -89,6 +91,8 @@
 	let cascadeResult = $state<CascadeResult | null>(null);
 	let foundationContested = $state(false);
 	let contestationReason = $state<string | undefined>(undefined);
+	let driftAlerts = $state<SubjectDriftAlerts | null>(null);
+	let driftEvents = $state<SubjectDriftEventItem[]>([]);
 	let isLoadingArguments = $state(false);
 	let isLoadingMatrix = $state(false);
 	let isDebating = $state(false);
@@ -397,6 +401,8 @@
 			subjectRequirements = cachedWb.requirements;
 			requirementsUnresolvedRefs = cachedWb.requirementsUnresolvedRefs;
 			requirementsDossierPresent = cachedWb.requirementsDossierPresent;
+			driftAlerts = cachedWb.driftAlerts ?? null;
+			driftEvents = cachedWb.driftEvents ?? [];
 			isLoadingArguments = false;
 		} else if (!force) {
 			argumentsList = [];
@@ -410,6 +416,8 @@
 			subjectRequirements = initialRequirements;
 			requirementsUnresolvedRefs = [];
 			requirementsDossierPresent = true;
+			driftAlerts = null;
+			driftEvents = [];
 			isLoadingArguments = true;
 		}
 
@@ -505,7 +513,9 @@
 					requirementsUnresolvedRefs: Array.isArray(wb.requirementsUnresolvedRefs)
 						? wb.requirementsUnresolvedRefs
 						: [],
-					requirementsDossierPresent: wb.requirementsDossierPresent !== false
+					requirementsDossierPresent: wb.requirementsDossierPresent !== false,
+					driftAlerts: wb.driftAlerts ?? null,
+					driftEvents: Array.isArray(wb.driftEvents) ? wb.driftEvents : []
 				};
 
 				argumentsList = nextWb.arguments;
@@ -519,6 +529,8 @@
 				subjectRequirements = nextWb.requirements;
 				requirementsUnresolvedRefs = nextWb.requirementsUnresolvedRefs;
 				requirementsDossierPresent = nextWb.requirementsDossierPresent;
+				driftAlerts = nextWb.driftAlerts ?? null;
+				driftEvents = nextWb.driftEvents ?? [];
 				workbenchCache.set(cacheKey, nextWb);
 
 				if (wb.subject?.maturityLevel) {
@@ -1056,6 +1068,8 @@
 		{resumeSummary}
 		{foundationContested}
 		{contestationReason}
+		{driftAlerts}
+		{driftEvents}
 		{isLoadingArguments}
 		{invokingAgentRole}
 		{isForceEditingQuestion}

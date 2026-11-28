@@ -30,13 +30,16 @@ Les deux modules sans écriture vers un outil tiers ont été sortis de `adapter
 | ~~`src/lib/server/edp/adapters/sylvaAdapter.ts`~~ | `src/lib/server/edp/manifestSanitizer.ts` | Assainissement anti-secrets (`sanitizeManifests`) et transformation `refined_input` | Déplacé en module neutre ; aucun appel réseau |
 | ~~`src/lib/server/edp/adapters/nautobotAdapter.ts`~~ + `.graphql` | `src/lib/server/edp/nautobotPlannedExtract.ts` + `nautobot_planned_extract.graphql` | Lecture seule GraphQL de l'inventaire Nautobot *Planned* | Déplacé en module neutre ; variable `$site_slug: [String]` paramétrée (suppression du site par défaut codé en dur) |
 
-## Contrat de write-back (`connectors/writeBackContract.ts`)
+## Contrat de write-back (`connectors/writeBackContract.ts`, schéma `write-back-contract.v1.schema.json`)
 
-Champs écrits par PATCH REST sur l'objet Nautobot cible (jamais de champ d'intention `archinex_*`) :
+Champs écrits par PATCH REST sur l'objet Nautobot cible (jamais de champ d'intention `archinex_*`), validés via Ajv Draft-07 et gardés au moindre privilège (`connectors/connectorAuth.ts`) :
 
+- `schema_version` : `"1.0"`
 - `custom_fields.realized_status` : `staged` | `provisioning` | `active` | `failed` | `decommissioning` | `decommissioned` | `unverified`
-- `custom_fields.realized_at` : horodatage ISO-8601
+- `custom_fields.realized_at` : horodatage ISO-8601 (`date-time`)
 - `custom_fields.realized_revision` : révision de décision appliquée
 - `custom_fields.realized_by` : `<connecteur>@<version>`
-- `custom_fields.evidence_ref` : URL vérifiable (PR, run CI, résultat de Job)
+- `custom_fields.evidence_ref` : URL ou référence vérifiable (PR, run CI, commit, résultat de Job)
 - `status` *(optionnel)* : statut Nautobot aligné sur la progression nominale ([field-ownership.md](field-ownership.md))
+
+Conformité vérifiable par le kit exécutable (`connectors/complianceKit.ts`, commande `npm run check:connector-compliance`).

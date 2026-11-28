@@ -12,7 +12,37 @@
  *  - `planned`           : objet planifié (non encore réalisé) dans une réconciliation fraîche.
  */
 
+import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
+import writeBackSchemaV1 from '../../schemas/write-back-contract.v1.schema.json' with { type: 'json' };
 import { normalizeStatus } from './fieldOwnership.js';
+
+const AjvConstructor = (Ajv as unknown as { default?: typeof Ajv }).default ?? Ajv;
+const applyFormats = (addFormats as unknown as { default?: typeof addFormats }).default ?? addFormats;
+const ajv = new AjvConstructor({ allErrors: true, strict: false });
+applyFormats(ajv);
+const validateWriteBackSchema = ajv.compile(writeBackSchemaV1);
+
+export interface WriteBackRecordValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+/**
+ * Valide un enregistrement complet du contrat de write-back (#399) côté lecture Archinex
+ * contre le schéma JSON versionné `write-back-contract.v1.schema.json` (Ajv Draft-07).
+ */
+export function validateWriteBackRecord(payload: unknown): WriteBackRecordValidationResult {
+  const valid = Boolean(validateWriteBackSchema(payload));
+  if (valid) {
+    return { valid: true, errors: [] };
+  }
+  const errors = (validateWriteBackSchema.errors || []).map((err) => {
+    const path = err.instancePath || '#';
+    return `${path}: ${err.message || 'Erreur de validation du contrat write-back'}`;
+  });
+  return { valid: false, errors };
+}
 
 export type RealizationState =
   | 'planned'
@@ -48,6 +78,7 @@ export interface RealizationItem {
   observedStatus: string | null;
   evidence: WriteBackEvidence;
   nautobotUrl: string | null;
+  plannedSince?: string | null;
 }
 
 export interface RealizationCounts {
@@ -71,6 +102,7 @@ const REGRESSED_STATUSES = new Set([
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
 function readStringField(obj: Record<string, unknown>, key: string): string | null {
   const val = obj[key];
@@ -85,6 +117,19 @@ function readPositiveIntField(obj: Record<string, unknown>, key: string): number
   const n = Number(val);
   if (Number.isFinite(n) && Number.isInteger(n) && n > 0) return n;
   return null;
+}
+
+function parseValidTimestampMs(val: Date | string | null | undefined): number | null {
+  if (val === null || val === undefined) return null;
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /**
@@ -119,8 +164,8 @@ export function extractWriteBackEvidence(
 /**
  * Évalue l'état de réalisation d'un objet attendu face à son observation dans Nautobot.
  * Règle stricte (#399 / #379) :
- *  - Nautobot injoignable ou donnée périmée => toujours `unverified` (jamais `realized_proven`).
- *  - Statut actif sans `evidence_ref` ou avec `realized_revision` != révision de la décision => `declared_unproven`.
+ *  - Nautobot injoignable, donnée périmée ou connecteur muet => toujours `unverified` (jamais `realized_proven`).
+ *  - Statut actif sans `evidence_ref`, avec `realized_revision` != révision de la décision ou `realized_at` invalide => `declared_unproven`.
  */
 export function evaluateRealizationStatus(input: {
   nautobotReachable: boolean;
@@ -132,6 +177,7 @@ export function evaluateRealizationStatus(input: {
   plannedSince?: Date | string | null;
 }): RealizationEvaluation {
   const now = input.now ?? new Date();
+  const nowMs = now.getTime();
   const evidence = extractWriteBackEvidence(input.observedObject);
   const observedStatus = input.observedObject
     ? normalizeStatus(input.observedObject.status) || null
@@ -155,7 +201,22 @@ export function evaluateRealizationStatus(input: {
     };
   }
 
+  const rawSilentDays = input.connectorSilentDays ?? 7;
+  const silentDays = Number.isFinite(rawSilentDays) ? rawSilentDays : 7;
+
   if (!input.observedObject) {
+    const plannedTs = parseValidTimestampMs(input.plannedSince);
+    if (silentDays > 0 && plannedTs !== null) {
+      const waitDays = (nowMs - plannedTs) / MS_PER_DAY;
+      if (waitDays > silentDays) {
+        return {
+          state: 'unverified',
+          reason: `Aucun retour connecteur depuis ${Math.floor(waitDays)} j (seuil : ${silentDays} j).`,
+          observedStatus: null,
+          evidence
+        };
+      }
+    }
     return {
       state: 'planned',
       reason: 'Objet planifié dans Archinex mais non encore observé dans Nautobot.',
@@ -165,21 +226,18 @@ export function evaluateRealizationStatus(input: {
   }
 
   const effectiveStatus = normalizeStatus(evidence.realizedStatus || observedStatus || '');
+  const realizedAtMs = parseValidTimestampMs(evidence.realizedAt);
 
   // Connecteur muet depuis plus de N jours sur un objet qui n'a aucune preuve récente (#399)
-  const silentDays = input.connectorSilentDays ?? 7;
-  if (silentDays > 0 && evidence.realizedAt) {
-    const realizedTs = Date.parse(evidence.realizedAt);
-    if (Number.isFinite(realizedTs)) {
-      const ageDays = (now.getTime() - realizedTs) / (1000 * 60 * 60 * 24);
-      if (ageDays > silentDays && !evidence.evidenceRef) {
-        return {
-          state: 'unverified',
-          reason: `Connecteur muet depuis ${Math.floor(ageDays)} j (seuil : ${silentDays} j) sans preuve d'exécution.`,
-          observedStatus,
-          evidence
-        };
-      }
+  if (silentDays > 0 && realizedAtMs !== null) {
+    const ageDays = (nowMs - realizedAtMs) / MS_PER_DAY;
+    if (ageDays > silentDays && !evidence.evidenceRef) {
+      return {
+        state: 'unverified',
+        reason: `Connecteur muet depuis ${Math.floor(ageDays)} j (seuil : ${silentDays} j) sans preuve d'exécution.`,
+        observedStatus,
+        evidence
+      };
     }
   }
 
@@ -194,13 +252,14 @@ export function evaluateRealizationStatus(input: {
 
   if (REALIZED_STATUSES.has(effectiveStatus)) {
     const hasEvidence = Boolean(evidence.evidenceRef);
+    const hasValidRealizedAt = evidence.realizedAt === null || realizedAtMs !== null;
     const expectedRev = input.expectedDecisionRevision ?? null;
     const revisionMatches =
       expectedRev !== null && expectedRev > 0
         ? evidence.realizedRevision === expectedRev
         : evidence.realizedRevision !== null && evidence.realizedRevision > 0;
 
-    if (hasEvidence && revisionMatches) {
+    if (hasEvidence && revisionMatches && hasValidRealizedAt) {
       return {
         state: 'realized_proven',
         reason: `Réalisé et prouvé (rév. ${evidence.realizedRevision}${evidence.realizedBy ? `, par ${evidence.realizedBy}` : ''}).`,
@@ -211,6 +270,7 @@ export function evaluateRealizationStatus(input: {
 
     const missingParts: string[] = [];
     if (!hasEvidence) missingParts.push('preuve `evidence_ref` absente');
+    if (!hasValidRealizedAt) missingParts.push('horodatage `realized_at` invalide');
     if (!revisionMatches) {
       missingParts.push(
         expectedRev
@@ -228,22 +288,22 @@ export function evaluateRealizationStatus(input: {
   }
 
   if (!effectiveStatus || PLANNED_STATUSES.has(effectiveStatus)) {
-    // Vérifier le silence prolongé sur un objet planifié depuis longtemps si demandé
-    if (silentDays > 0 && input.plannedSince) {
-      const plannedTs =
-        input.plannedSince instanceof Date
-          ? input.plannedSince.getTime()
-          : Date.parse(String(input.plannedSince));
-      if (Number.isFinite(plannedTs)) {
-        const waitDays = (now.getTime() - plannedTs) / (1000 * 60 * 60 * 24);
-        if (waitDays > silentDays && !evidence.realizedAt) {
-          return {
-            state: 'unverified',
-            reason: `Aucun retour connecteur depuis ${Math.floor(waitDays)} j (seuil : ${silentDays} j).`,
-            observedStatus,
-            evidence
-          };
-        }
+    // Détecte tout silence connecteur prolongé, y compris si l'objet est resté bloqué en `staged`/`provisioning`
+    // avec une ancienne date `realized_at` et un `evidence_ref` provisoire (ex. PR non fusionnée).
+    const lastActivityTs =
+      realizedAtMs ??
+      parseValidTimestampMs(input.plannedSince) ??
+      parseValidTimestampMs(input.observedObject.last_updated as string | undefined) ??
+      parseValidTimestampMs(input.observedObject.created as string | undefined);
+    if (silentDays > 0 && lastActivityTs !== null) {
+      const waitDays = (nowMs - lastActivityTs) / MS_PER_DAY;
+      if (waitDays > silentDays) {
+        return {
+          state: 'unverified',
+          reason: `Aucun retour connecteur depuis ${Math.floor(waitDays)} j (seuil : ${silentDays} j).`,
+          observedStatus,
+          evidence
+        };
       }
     }
     return {
@@ -262,6 +322,36 @@ export function evaluateRealizationStatus(input: {
     observedStatus,
     evidence
   };
+}
+
+/**
+ * Réévalue à la lecture le seuil de silence connecteur (`connectorSilentDays`) sur un élément `planned`.
+ * Permet un basculement immédiat vers `unverified` lorsque le seuil est abaissé ou que le temps s'écoule
+ * entre deux passes de réconciliation.
+ */
+export function applyConnectorSilenceToRealizationItem(
+  item: RealizationItem,
+  options: { connectorSilentDays: number; now?: Date }
+): RealizationItem {
+  if (item.state !== 'planned') return item;
+  const silentDays = Number.isFinite(options.connectorSilentDays) ? options.connectorSilentDays : 7;
+  if (silentDays <= 0) return item;
+
+  const nowMs = (options.now ?? new Date()).getTime();
+  const lastActivityTs =
+    parseValidTimestampMs(item.evidence?.realizedAt) ??
+    parseValidTimestampMs(item.plannedSince);
+  if (lastActivityTs === null) return item;
+
+  const waitDays = (nowMs - lastActivityTs) / MS_PER_DAY;
+  if (waitDays > silentDays) {
+    return {
+      ...item,
+      state: 'unverified',
+      reason: `Aucun retour connecteur depuis ${Math.floor(waitDays)} j (seuil : ${silentDays} j).`
+    };
+  }
+  return item;
 }
 
 /**

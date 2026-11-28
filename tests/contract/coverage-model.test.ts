@@ -68,6 +68,55 @@ describe('Issue #401 — Modèle unique de complétude de la couverture des exig
 			plannedObjects: [{ id: 'nb-1', kind: 'device', label: 'cluster-ha-01', realizedProven: true, realizedAt: '2026-10-01T10:00:00Z' }]
 		};
 		expect(computeRequirementCoverage(proven).stage).toBe('realized_proven');
+
+		// Garde stricte #399 : sans evidenceRef ou avec état declared_unproven, reste à `planned`
+		const unprovenMissingRef: CoverageRequirementInput = {
+			...decided,
+			plannedObjects: [
+				{
+					id: 'nb-1',
+					kind: 'device',
+					label: 'cluster-ha-01',
+					realizedProven: true,
+					realizationState: 'realized_proven',
+					evidenceRef: '',
+					realizedRevision: 1
+				}
+			]
+		};
+		expect(computeRequirementCoverage(unprovenMissingRef).stage).toBe('planned');
+
+		const unprovenState: CoverageRequirementInput = {
+			...decided,
+			plannedObjects: [
+				{
+					id: 'nb-1',
+					kind: 'device',
+					label: 'cluster-ha-01',
+					realizedProven: true,
+					realizationState: 'declared_unproven',
+					evidenceRef: 'https://ci.example/runs/1',
+					realizedRevision: 1
+				}
+			]
+		};
+		expect(computeRequirementCoverage(unprovenState).stage).toBe('planned');
+
+		const unprovenNullRev: CoverageRequirementInput = {
+			...decided,
+			plannedObjects: [
+				{
+					id: 'nb-1',
+					kind: 'device',
+					label: 'cluster-ha-01',
+					realizedProven: true,
+					realizationState: 'realized_proven',
+					evidenceRef: 'https://ci.example/runs/1',
+					realizedRevision: null
+				}
+			]
+		};
+		expect(computeRequirementCoverage(unprovenNullRev).stage).toBe('planned');
 	});
 
 	it('vérifie la propriété de monotonie : aucune régression sans événement explicite', () => {

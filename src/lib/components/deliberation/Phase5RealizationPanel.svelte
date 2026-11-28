@@ -6,13 +6,14 @@
 		ExternalLink,
 		Wrench,
 		FileEdit,
+		FileWarning,
 		ShieldAlert
 	} from 'lucide-svelte';
 
 	export interface RealizationDriftItem {
 		id: string;
 		label: string;
-		state: 'planned' | 'realized_proven' | 'unverified';
+		state: 'planned' | 'realized_proven' | 'declared_unproven' | 'unverified';
 		staleDecision?: boolean;
 		detail?: string;
 	}
@@ -36,6 +37,9 @@
 
 	const plannedCount = $derived(items.filter((i) => i.state === 'planned').length);
 	const provenCount = $derived(items.filter((i) => i.state === 'realized_proven').length);
+	const declaredUnprovenCount = $derived(
+		items.filter((i) => i.state === 'declared_unproven').length
+	);
 	const unverifiedCount = $derived(items.filter((i) => i.state === 'unverified').length);
 	const staleCount = $derived(items.filter((i) => i.staleDecision).length);
 
@@ -85,7 +89,7 @@
 	</div>
 
 	<!-- Indicateurs de lecture seule -->
-	<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+	<div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
 		<div class="rounded-lg border bg-muted/20 p-2.5">
 			<div class="text-[10px] uppercase text-muted-foreground font-semibold">Planifié</div>
 			<div class="text-lg font-bold font-mono text-foreground">{plannedCount}</div>
@@ -93,6 +97,10 @@
 		<div class="rounded-lg border bg-emerald-500/10 border-emerald-500/30 p-2.5">
 			<div class="text-[10px] uppercase text-emerald-800 dark:text-emerald-200 font-semibold">Réalisé prouvé</div>
 			<div class="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-300">{provenCount}</div>
+		</div>
+		<div class="rounded-lg border bg-orange-500/10 border-orange-500/30 p-2.5">
+			<div class="text-[10px] uppercase text-orange-800 dark:text-orange-200 font-semibold">Déclaré, non prouvé</div>
+			<div class="text-lg font-bold font-mono text-orange-700 dark:text-orange-300" data-testid="phase5-count-declared-unproven">{declaredUnprovenCount}</div>
 		</div>
 		<div class="rounded-lg border bg-amber-500/10 border-amber-500/30 p-2.5">
 			<div class="text-[10px] uppercase text-amber-800 dark:text-amber-200 font-semibold">Non vérifié</div>
@@ -163,6 +171,9 @@
 									{#if item.state === 'realized_proven'}
 										<CheckCircle2 class="h-3 w-3 text-emerald-600" aria-hidden="true" />
 										<span>Réalisé prouvé</span>
+									{:else if item.state === 'declared_unproven'}
+										<FileWarning class="h-3 w-3 text-orange-600" aria-hidden="true" />
+										<span>Déclaré, non prouvé</span>
 									{:else if item.state === 'planned'}
 										<Clock class="h-3 w-3 text-sky-600" aria-hidden="true" />
 										<span>Planifié</span>

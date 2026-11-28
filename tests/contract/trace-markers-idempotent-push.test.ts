@@ -4,6 +4,7 @@ import { composeMultiAxisHydration, type MultiAxisHydratedInventory } from '../.
 import { syncHydratedInventoryToNautobot, payloadAlreadyApplied } from '../../src/lib/server/edp/nautobotSync.js';
 import {
   INTENT_HASH_VERSION,
+  REALIZATION_FIELD_KEYS,
   TRACE_FIELD_KEYS,
   buildTraceCustomFields,
   computeObjectIntentHash,
@@ -157,7 +158,11 @@ describe('Push idempotent et marquage sur un Nautobot à état (#376)', () => {
     expect(summary.errors).toEqual([]);
 
     const cfPosts = nb.calls.filter((c) => c.method === 'POST' && c.path === '/api/extras/custom-fields/');
-    expect(cfPosts.map((c) => c.body.key).sort()).toEqual(Object.values(TRACE_FIELD_KEYS).sort());
+    const expectedFieldKeys = [
+      ...Object.values(TRACE_FIELD_KEYS),
+      ...Object.values(REALIZATION_FIELD_KEYS)
+    ].sort();
+    expect(cfPosts.map((c) => c.body.key).sort()).toEqual(expectedFieldKeys);
     expect(cfPosts[0].body.content_types).toEqual(expect.arrayContaining(['dcim.device', 'tenancy.tenant', 'ipam.prefix', 'ipam.vlan', 'ipam.ipaddress']));
 
     const owned = nb.calls.filter((c) => c.method === 'POST' && OWNED_PATHS.includes(c.path));

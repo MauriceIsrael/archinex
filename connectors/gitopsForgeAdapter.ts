@@ -447,7 +447,7 @@ export class GitopsForgeAdapter implements GitopsForgePort {
       connectorName: GITOPS_FORGE_CONNECTOR_NAME,
       connectorVersion: GITOPS_FORGE_CONNECTOR_VERSION,
       evidenceRef:
-        pushResult.pullRequestUrl ||
+        pushResult.pullRequestUrl ??
         `${pushResult.baseUrl}/${pushResult.owner}/${pushResult.repo}/src/branch/${pushResult.branchName}`,
       realizedAt: pushResult.checkedAt
     });

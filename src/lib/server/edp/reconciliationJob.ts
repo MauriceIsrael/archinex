@@ -602,6 +602,14 @@ export async function reconcileProject(
           name: entry.name
         };
 
+        const plannedSinceRaw = edpRow.validatedAt ?? edpRow.createdAt;
+        const plannedSinceIso =
+          plannedSinceRaw instanceof Date
+            ? plannedSinceRaw.toISOString()
+            : typeof plannedSinceRaw === 'string' && plannedSinceRaw.trim()
+              ? plannedSinceRaw
+              : null;
+
         // 3a. Évaluation de l'état de réalisation (#399)
         const realizationEval = evaluateRealizationStatus({
           nautobotReachable: true,
@@ -610,7 +618,7 @@ export async function reconcileProject(
           expectedDecisionRevision: edpRow.revision,
           now,
           connectorSilentDays,
-          plannedSince: edpRow.validatedAt ?? edpRow.createdAt
+          plannedSince: plannedSinceIso
         });
 
         realizationItems.push({
@@ -625,7 +633,8 @@ export async function reconcileProject(
           reason: realizationEval.reason,
           observedStatus: realizationEval.observedStatus,
           evidence: realizationEval.evidence,
-          nautobotUrl: buildNautobotObjectUrl(nautobotBaseUrl, objectRef)
+          nautobotUrl: buildNautobotObjectUrl(nautobotBaseUrl, objectRef),
+          plannedSince: plannedSinceIso
         });
 
         // 3b. Détection d'écart contre l'intention figée

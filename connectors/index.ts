@@ -1,5 +1,7 @@
 export * from './adapterTypes.js';
+export * from './connectorAuth.js';
 export * from './writeBackContract.js';
+export * from './complianceKit.js';
 export * from './batfishAdapter.js';
 export * from './openbaoAdapter.js';
 export * from './keycloakAdapter.js';

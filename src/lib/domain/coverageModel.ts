@@ -73,6 +73,9 @@ export interface CoveragePlannedObject {
 	/** Preuve d'exécution / write-back confirmé depuis Nautobot ou un connecteur aval. */
 	realizedProven?: boolean;
 	realizedAt?: string | null;
+	realizationState?: 'planned' | 'realized_proven' | 'declared_unproven' | 'unverified';
+	evidenceRef?: string | null;
+	realizedRevision?: number | null;
 }
 
 export interface CoverageDecisionFact {
@@ -330,7 +333,24 @@ export function computeRequirementCoverage(
 	const isPlanned = isDecided && plannedObjects.length > 0;
 
 	// 5. Réalisation prouvée (write-back confirmé sur au moins un objet planifié)
-	const isRealizedProven = isPlanned && plannedObjects.some((o) => o.realizedProven === true);
+	const isRealizedProven =
+		isPlanned &&
+		plannedObjects.some((o) => {
+			if (o.realizedProven !== true) return false;
+			if (o.realizationState !== undefined && o.realizationState !== 'realized_proven') {
+				return false;
+			}
+			if (o.evidenceRef !== undefined && (!o.evidenceRef || !o.evidenceRef.trim())) {
+				return false;
+			}
+			if (
+				o.realizedRevision !== undefined &&
+				(o.realizedRevision === null || !Number.isFinite(o.realizedRevision) || o.realizedRevision <= 0)
+			) {
+				return false;
+			}
+			return true;
+		});
 
 	let stage: CoverageStage = 'unqualified';
 	if (isRealizedProven) stage = 'realized_proven';

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 vi.mock('$app/environment', () => ({
 	browser: false,
@@ -208,5 +210,16 @@ describe('Issue #379 — Vue Dérive (Phase 5) et pastille dans l’en-tête', (
 		const { html } = render(Phase5ConsolidationHub);
 		expect(html).toContain('data-testid="phase5-jump-drift-view-btn"');
 		expect(html).toContain('data-testid="phase5-drift-view"');
+	});
+
+	it('expose le réglage accessible Silence connecteur (jours) dans Phase5DriftView (#399)', () => {
+		const driftViewSrc = readFileSync(
+			resolve(process.cwd(), 'src/lib/components/deliberation/Phase5DriftView.svelte'),
+			'utf-8'
+		);
+		expect(driftViewSrc).toContain('id="drift-silent-days"');
+		expect(driftViewSrc).toContain('for="drift-silent-days"');
+		expect(driftViewSrc).toContain('Silence connecteur (jours)');
+		expect(driftViewSrc).toContain('connectorSilentDays');
 	});
 });

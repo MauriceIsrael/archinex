@@ -107,7 +107,7 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
     ).rejects.toThrow(/Export GitOps Sylva refusé/);
   });
 
-  it('#240 — instancie de manière idempotente les objets natifs du module VPN Nautobot 2.2+ (IKEProposal, IPSecProposal, VPNProfile, VPNTunnel)', async () => {
+  it('#240 — instancie de manière idempotente les objets natifs du module VPN Nautobot 3.x (VPNPhase1Policy, VPNPhase2Policy, VPNProfile + assignments, VPNTunnel)', async () => {
     const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
     const hydrated = composeMultiAxisHydration('sub_lot3_interco', fullBindings, catalog);
 
@@ -120,7 +120,7 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
       calledEndpoints.push({ path, method, body });
 
       if (url.pathname === '/api/status/') {
-        return new Response(JSON.stringify({ 'nautobot-version': '2.2.4' }), { status: 200 });
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
       }
       if (url.pathname === '/api/extras/statuses/') {
         return new Response(
@@ -179,26 +179,40 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
     expect(summary.vpnTunnelsSynced).toBe(1);
     expect(summary.urls.vpnTunnels).toBe('http://localhost:8080/vpn/vpn-tunnels/');
 
-    const ikePost = calledEndpoints.find(
-      (c) => c.path === '/api/vpn/ike-proposals/' && c.method === 'POST'
+    const phase1Post = calledEndpoints.find(
+      (c) => c.path === '/api/vpn/vpn-phase-1-policies/' && c.method === 'POST'
     );
-    expect(ikePost).toBeDefined();
-    expect(ikePost?.body.name).toBe('ike-prop-tun-ipsec-esp-lot3-secgw1'); // dérivé de l'identifiant du tunnel (vpnObjectLogicalNames)
-    expect(ikePost?.body.encryption_algorithm).toBe('AES-256-GCM');
+    expect(phase1Post).toBeDefined();
+    expect(phase1Post?.body.name).toBe('ike-prop-tun-ipsec-esp-lot3-secgw1');
+    expect(phase1Post?.body.ike_version).toBe('IKEv2');
+    expect(phase1Post?.body.encryption_algorithm).toEqual(['AES-256-GCM']);
+    expect(phase1Post?.body.integrity_algorithm).toEqual(['SHA384']);
+    expect(phase1Post?.body.dh_group).toEqual(['20']);
 
-    const ipsecPost = calledEndpoints.find(
-      (c) => c.path === '/api/vpn/ipsec-proposals/' && c.method === 'POST'
+    const phase2Post = calledEndpoints.find(
+      (c) => c.path === '/api/vpn/vpn-phase-2-policies/' && c.method === 'POST'
     );
-    expect(ipsecPost).toBeDefined();
-    expect(ipsecPost?.body.name).toBe('ipsec-prop-tun-ipsec-esp-lot3-secgw1');
-    expect(ipsecPost?.body.protocol).toBe('ESP');
-    expect(ipsecPost?.body.encryption_algorithm).toBe('AES-256-GCM');
+    expect(phase2Post).toBeDefined();
+    expect(phase2Post?.body.name).toBe('ipsec-prop-tun-ipsec-esp-lot3-secgw1');
+    expect(phase2Post?.body.encryption_algorithm).toEqual(['AES-256-GCM']);
+    expect(phase2Post?.body.integrity_algorithm).toEqual(['SHA384']);
+    expect(phase2Post?.body.pfs_group).toEqual(['20']);
+    expect(phase2Post?.body.lifetime).toBe(3600);
 
     const profilePost = calledEndpoints.find(
       (c) => c.path === '/api/vpn/vpn-profiles/' && c.method === 'POST'
     );
     expect(profilePost).toBeDefined();
     expect(profilePost?.body.name).toBe('vpn-prof-tun-ipsec-esp-lot3-secgw1');
+
+    const p1Assign = calledEndpoints.find(
+      (c) => c.path === '/api/vpn/vpn-profile-phase-1-policy-assignments/' && c.method === 'POST'
+    );
+    expect(p1Assign).toBeDefined();
+    const p2Assign = calledEndpoints.find(
+      (c) => c.path === '/api/vpn/vpn-profile-phase-2-policy-assignments/' && c.method === 'POST'
+    );
+    expect(p2Assign).toBeDefined();
 
     const tunnelPost = calledEndpoints.find(
       (c) => c.path === '/api/vpn/vpn-tunnels/' && c.method === 'POST'
@@ -208,19 +222,23 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
     expect(tunnelPost?.body.tunnel_id).toBe('tun-ipsec-esp-lot3-secgw1');
   });
 
-  it('#239 & #240 — collecte en direct (Pull SSoT) l’état courant de Nautobot 2.x et déclenche immédiatement VIOLATED dans l’Oracle OPA sur dérive manuelle opérateur (Device, Tenant, Circuit ou Cipher VPN)', async () => {
+  it('#239 & #240 — collecte en direct (Pull SSoT) l’état courant de Nautobot 3.x (depth=1) et déclenche immédiatement VIOLATED dans l’Oracle OPA sur dérive manuelle opérateur (Device, Tenant, Circuit ou Cipher VPN)', async () => {
     const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
     const baseline = composeMultiAxisHydration('sub_lot3_live', fullBindings, catalog);
     const primaryDeviceName = String(baseline.nautobot_planned_devices[0].name);
 
-    // Simuler une instance Nautobot dans laquelle un opérateur a effectué 3 modifications sauvages :
+    const capturedGetUrls: string[] = [];
+    // Simuler une instance Nautobot 3.x dans laquelle un opérateur a effectué 3 modifications sauvages :
     // 1. Remplacement du serveur Dell PowerEdge R750 par un serveur Whitebox non homologué
     // 2. Suppression du tenant partenaire 'org-lot3-mno' (seul 'org-lot2-ran' subsiste)
-    // 3. Dégradation de la proposition IPsec 'ipsec-prop-tun-ipsec-esp-lot3-secgw1' vers '3DES-CBC'
+    // 3. Dégradation de la politique Phase 2 'ipsec-prop-tun-ipsec-esp-lot3-secgw1' vers ['3DES']
     const mockDriftedNautobotFetch: typeof fetch = async (input) => {
       const url = new URL(String(input));
+      capturedGetUrls.push(url.pathname + url.search);
+      const isDepth1 = url.searchParams.get('depth') === '1';
+
       if (url.pathname === '/api/status/') {
-        return new Response(JSON.stringify({ 'nautobot-version': '2.2.4' }), { status: 200 });
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
       }
       if (url.pathname === '/api/tenancy/tenants/') {
         return new Response(
@@ -236,8 +254,12 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
             results: [
               {
                 name: primaryDeviceName,
-                device_type: { model: 'Supermicro-Whitebox-ManualEdit' },
-                status: { name: 'Planned' }
+                device_type: isDepth1
+                  ? { id: 'dt-1', model: 'Supermicro-Whitebox-ManualEdit' }
+                  : { id: 'dt-1', object_type: 'dcim.devicetype', url: 'http://localhost:8080/api/dcim/device-types/dt-1/' },
+                status: isDepth1
+                  ? { id: 'st-1', name: 'Planned' }
+                  : { id: 'st-1', object_type: 'extras.status', url: 'http://localhost:8080/api/extras/statuses/st-1/' }
               }
             ]
           }),
@@ -257,13 +279,13 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
           { status: 200 }
         );
       }
-      if (url.pathname === '/api/vpn/ipsec-proposals/') {
+      if (url.pathname === '/api/vpn/vpn-phase-2-policies/') {
         return new Response(
           JSON.stringify({
             results: [
               {
                 name: 'ipsec-prop-tun-ipsec-esp-lot3-secgw1',
-                encryption_algorithm: '3DES-CBC'
+                encryption_algorithm: ['3DES']
               }
             ]
           }),
@@ -290,6 +312,9 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
     expect(livePull.reachable).toBe(true);
     expect(livePull.source).toBe('nautobot_live');
     expect(livePull.detectedDrifts.length).toBeGreaterThanOrEqual(3);
+    expect(capturedGetUrls.some((u) => u.startsWith('/api/dcim/devices/') && u.includes('depth=1'))).toBe(true);
+    expect(capturedGetUrls.some((u) => u.startsWith('/api/circuits/circuits/') && u.includes('depth=1'))).toBe(true);
+    expect(capturedGetUrls.some((u) => u.startsWith('/api/vpn/vpn-phase-2-policies/') && u.includes('depth=1'))).toBe(true);
 
     // Évaluation réelle par le binaire OPA sur l'inventaire collecté depuis Nautobot
     const opaResult = await evaluateMultiAxisOracle(livePull.inventory, fullBindings, catalog);
@@ -318,7 +343,7 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
       calledEndpoints.push({ path: url.pathname, method, body });
 
       if (url.pathname === '/api/status/') {
-        return new Response(JSON.stringify({ 'nautobot-version': '2.2.4' }), { status: 200 });
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
       }
       if (url.pathname === '/api/extras/statuses/') {
         return new Response(

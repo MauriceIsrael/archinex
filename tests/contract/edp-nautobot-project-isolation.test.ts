@@ -48,9 +48,11 @@ function createInMemoryNautobotFetch() {
     '/api/dcim/platforms/': [],
     '/api/dcim/devices/': [],
     '/api/dcim/interfaces/': [],
-    '/api/vpn/ike-proposals/': [],
-    '/api/vpn/ipsec-proposals/': [],
+    '/api/vpn/vpn-phase-1-policies/': [],
+    '/api/vpn/vpn-phase-2-policies/': [],
     '/api/vpn/vpn-profiles/': [],
+    '/api/vpn/vpn-profile-phase-1-policy-assignments/': [],
+    '/api/vpn/vpn-profile-phase-2-policy-assignments/': [],
     '/api/vpn/vpn-tunnels/': []
   };
 
@@ -63,7 +65,7 @@ function createInMemoryNautobotFetch() {
     const method = (init?.method || 'GET').toUpperCase();
 
     if (path === '/api/status/') {
-      return new Response(JSON.stringify({ 'nautobot-version': '2.3.0' }), { status: 200 });
+      return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
     }
 
     // PATCH /api/.../<id>/
@@ -84,9 +86,12 @@ function createInMemoryNautobotFetch() {
     const list = store[path] || (store[path] = []);
 
     if (method === 'GET') {
-      // Simule STRICT_FILTERING = True de Nautobot 2.x : `tag` (singulier) est rejeté en HTTP 400
+      // Simule STRICT_FILTERING = True de Nautobot 3.x : `tag` (singulier) et `custom-fields?key=` sont rejetés en HTTP 400
       if (url.searchParams.has('tag')) {
         return new Response(JSON.stringify({ tag: ['Unknown filter field'] }), { status: 400 });
+      }
+      if (path === '/api/extras/custom-fields/' && url.searchParams.has('key')) {
+        return new Response(JSON.stringify({ key: ['Unknown filter field'] }), { status: 400 });
       }
       let results = [...list];
       const tagsParam = url.searchParams.get('tags');
@@ -119,20 +124,43 @@ function createInMemoryNautobotFetch() {
           Array.isArray(r.tags) && r.tags.some((t: any) => t?.name === tagsParam || t === tagsParam)
         );
       }
-      for (const key of ['name', 'cid', 'model', 'vid', 'prefix', 'address', 'namespace', 'vlan_group', 'device_id', 'circuit', 'term_side']) {
+      for (const key of ['name', 'cid', 'model', 'vid', 'prefix', 'address', 'namespace', 'vlan_group', 'device_id', 'circuit', 'term_side', 'vpn_profile', 'vpn_phase1_policy', 'vpn_phase2_policy']) {
         const val = url.searchParams.get(key);
         if (val !== null) {
           results = results.filter((r) => String(r[key]) === val);
         }
       }
+      // Simule fidèlement Nautobot 3.x depth=0 vs depth=1 sur les relations imbriquées
+      const isDepth1 = url.searchParams.get('depth') === '1';
       if (path === '/api/dcim/devices/') {
         results = results.map((r) => {
           const dt = store['/api/dcim/device-types/'].find((x) => x.id === r.device_type);
           const st = store['/api/extras/statuses/'].find((x) => x.id === r.status);
           return {
             ...r,
-            device_type: dt ? { id: dt.id, model: dt.model } : r.device_type,
-            status: st ? { id: st.id, value: st.name.toLowerCase(), name: st.name } : r.status
+            device_type: dt
+              ? isDepth1
+                ? { id: dt.id, model: dt.model }
+                : { id: dt.id, object_type: 'dcim.devicetype', url: `http://localhost:8080/api/dcim/device-types/${dt.id}/` }
+              : r.device_type,
+            status: st
+              ? isDepth1
+                ? { id: st.id, value: st.name.toLowerCase(), name: st.name }
+                : { id: st.id, object_type: 'extras.status', url: `http://localhost:8080/api/extras/statuses/${st.id}/` }
+              : r.status
+          };
+        });
+      }
+      if (path === '/api/circuits/circuits/') {
+        results = results.map((r) => {
+          const ten = r.tenant ? store['/api/tenancy/tenants/'].find((x) => x.id === r.tenant) : null;
+          return {
+            ...r,
+            tenant: ten
+              ? isDepth1
+                ? { id: ten.id, name: ten.name, display: ten.name }
+                : { id: ten.id, object_type: 'tenancy.tenant', url: `http://localhost:8080/api/tenancy/tenants/${ten.id}/` }
+              : r.tenant
           };
         });
       }
@@ -152,7 +180,7 @@ function createInMemoryNautobotFetch() {
   return { store, fetchImpl };
 }
 
-describe('EDP Nautobot 2.x Multi-Project Isolation & Per-Project Configuration', () => {
+describe('EDP Nautobot 3.x Multi-Project Isolation & Per-Project Configuration', () => {
   it('résout le scope logique sur instance partagée et le désactive par défaut sur instance dédiée', () => {
     const shared = resolveProjectNautobotOptions({
       id: 'proj_abc123',
@@ -293,7 +321,7 @@ describe('EDP Nautobot 2.x Multi-Project Isolation & Per-Project Configuration',
     expect(alphaTag!.content_types).toContain('ipam.ipaddress');
   });
 
-  it('utilise le filtre Nautobot 2.x `tags` (pluriel) et tolère un tag projet inexistant sans HTTP 400', async () => {
+  it('utilise le filtre Nautobot 3.x `tags` (pluriel) et tolère un tag projet inexistant sans HTTP 400', async () => {
     const { store, fetchImpl } = createInMemoryNautobotFetch();
 
     // Avant toute synchro, le tag `project-nouveau` n'existe pas encore dans Nautobot

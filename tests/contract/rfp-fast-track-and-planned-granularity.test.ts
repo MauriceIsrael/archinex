@@ -242,7 +242,7 @@ describe('RFP Fast-Track G3, Triage Objections & Granularité CMDB Planned (#442
 				const url = String(input);
 				const method = (init?.method || 'GET').toUpperCase();
 				if (url.endsWith('/api/status/')) {
-					return new Response(JSON.stringify({ 'nautobot-version': '2.2.0' }), { status: 200 });
+					return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
 				}
 				if (method === 'GET') {
 					if (url.includes('/api/extras/statuses/')) {

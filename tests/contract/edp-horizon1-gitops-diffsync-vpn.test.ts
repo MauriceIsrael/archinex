@@ -7,7 +7,9 @@ import {
 import { exportSylvaWorkloadClusterGitops } from '../../src/lib/server/edp/sylvaGitopsExport.js';
 import {
   syncHydratedInventoryToNautobot,
-  pullLiveInventoryFromNautobot
+  pullLiveInventoryFromNautobot,
+  normalizeVpnEncryptionChoices,
+  normalizeVpnDhGroupChoices
 } from '../../src/lib/server/edp/nautobotSync.js';
 
 describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautobot -> OPA (#239) & Module VPN 2.2+ (#240)', () => {
@@ -446,5 +448,242 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
       (c) => c.path.startsWith('/api/dcim/devices/') && c.method === 'PATCH' && c.body?.primary_ip4
     );
     expect(primaryIpPatch).toBeDefined();
+  });
+
+  it('#454 — normalise les chaînes VPN compactes et composées (`DH14/20`, `AES-256-GCM / SHA384`) sans perte ni repli erroné', async () => {
+    expect(normalizeVpnDhGroupChoices('DH14')).toEqual(['14']);
+    expect(normalizeVpnDhGroupChoices('DH14/20')).toEqual(['14', '20']);
+    expect(normalizeVpnDhGroupChoices('DH-20-ECP384')).toEqual(['20']);
+    expect(normalizeVpnDhGroupChoices('DH14 / DH14 / 99 / 5')).toEqual(['14', '5']);
+    expect(normalizeVpnDhGroupChoices('X25519')).toEqual(['20']);
+    expect(normalizeVpnDhGroupChoices('unspecified')).toEqual(['20']);
+
+    expect(normalizeVpnEncryptionChoices('AES-256-GCM / SHA384')).toEqual(['AES-256-GCM']);
+    expect(normalizeVpnEncryptionChoices('AES-256-GCM / 3DES-CBC')).toEqual(['AES-256-GCM', '3DES']);
+    expect(normalizeVpnEncryptionChoices('3DES-CBC')).toEqual(['3DES']);
+    expect(normalizeVpnEncryptionChoices('DES')).toEqual(['DES']);
+    expect(normalizeVpnEncryptionChoices('DESCRIBED')).toEqual([]);
+    expect(normalizeVpnEncryptionChoices('unspecified')).toEqual([]);
+
+    const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
+    const hydrated = composeMultiAxisHydration('sub_vpn_compound', fullBindings, catalog);
+    hydrated.reconciliation_graph!.ipsec_tunnels = [
+      {
+        ...hydrated.reconciliation_graph!.ipsec_tunnels![0],
+        id: 'tun-multi',
+        cipher_suite: 'AES-256-GCM / SHA384',
+        pfs_dh_group: 'DH14/20'
+      }
+    ];
+
+    const calledEndpoints: Array<{ path: string; method: string; body?: any }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method || 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calledEndpoints.push({ path: url.pathname, method, body });
+
+      if (url.pathname === '/api/status/') {
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
+      }
+      if (url.pathname === '/api/extras/statuses/') {
+        return new Response(
+          JSON.stringify({
+            results: [
+              { id: 'uuid-status-planned', name: 'Planned' },
+              { id: 'uuid-status-active', name: 'Active' }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.pathname === '/api/dcim/locations/') {
+        return new Response(
+          JSON.stringify({
+            results: [{ id: 'uuid-loc', name: 'pop-valmondois', location_type: { id: 'uuid-lt' } }]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.pathname === '/api/ipam/namespaces/') {
+        return new Response(JSON.stringify({ results: [{ id: 'uuid-ns-global' }] }), { status: 200 });
+      }
+      if (method === 'GET') {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ id: `uuid-${calledEndpoints.length}`, ...(body || {}) }),
+        { status: method === 'POST' ? 201 : 200 }
+      );
+    };
+
+    const summary = await syncHydratedInventoryToNautobot(hydrated, {
+      baseUrl: 'http://localhost:8080',
+      token: 'mock-token',
+      fetchImpl: mockFetch
+    });
+
+    expect(summary.errors).toEqual([]);
+    const phase1Post = calledEndpoints.find(
+      (c) => c.path === '/api/vpn/vpn-phase-1-policies/' && c.method === 'POST'
+    );
+    const phase2Post = calledEndpoints.find(
+      (c) => c.path === '/api/vpn/vpn-phase-2-policies/' && c.method === 'POST'
+    );
+    expect(phase1Post?.body.encryption_algorithm).toEqual(['AES-256-GCM']);
+    expect(phase1Post?.body.dh_group).toEqual(['14', '20']);
+    expect(phase2Post?.body.encryption_algorithm).toEqual(['AES-256-GCM']);
+    expect(phase2Post?.body.pfs_group).toEqual(['14', '20']);
+
+    // Pull avec la politique Phase 2 normalisée (`['AES-256-GCM']`) vs `cipher_suite: 'AES-256-GCM / SHA384'` -> aucune fausse dérive
+    const pullNoFalseDrift = await pullLiveInventoryFromNautobot(
+      {
+        subject_id: 'sub_vpn_compound',
+        nautobot_planned_devices: [],
+        reconciliation_graph: {
+          ipsec_tunnels: [
+            {
+              id: 'tun-multi',
+              cipher_suite: 'AES-256-GCM / SHA384',
+              pfs_dh_group: 'DH14/20'
+            }
+          ]
+        }
+      } as any,
+      {
+        baseUrl: 'http://localhost:8080',
+        token: 'mock-token',
+        fetchImpl: async (input) => {
+          const url = new URL(String(input));
+          if (url.pathname === '/api/status/') {
+            return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
+          }
+          if (url.pathname === '/api/vpn/vpn-phase-2-policies/') {
+            return new Response(
+              JSON.stringify({
+                results: [
+                  {
+                    name: 'ipsec-prop-tun-multi',
+                    encryption_algorithm: ['AES-256-GCM']
+                  }
+                ]
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response(JSON.stringify({ results: [] }), { status: 200 });
+        }
+      }
+    );
+    expect(pullNoFalseDrift.detectedDrifts).toEqual([]);
+  });
+
+  it('#454 — respecte les frontières de jeton r750/dl380 lors du pull live pour ne pas masquer de dérive entre Cisco-ASR-R7500 et PowerEdge R750', async () => {
+    const buildMockFetch = (liveModel: string, deviceName: string): typeof fetch => async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/status/') {
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
+      }
+      if (url.pathname === '/api/dcim/devices/') {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: 'dev-1',
+                name: deviceName,
+                device_type: { id: 'dt-1', model: liveModel },
+                status: { id: 'st-1', name: 'Planned' }
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    };
+
+    // Cas 1 : prévu `Cisco-ASR-R7500` vs live `PowerEdge R750` -> dérive OBLIGATOIRE (pas de faux match r750)
+    const pullMismatch = await pullLiveInventoryFromNautobot(
+      {
+        subject_id: 'sub_r7500',
+        nautobot_planned_devices: [
+          { name: 'router-core-01', device_type: 'Cisco-ASR-R7500', status: 'Planned' }
+        ]
+      } as any,
+      {
+        baseUrl: 'http://localhost:8080',
+        token: 'mock-token',
+        fetchImpl: buildMockFetch('PowerEdge R750', 'router-core-01')
+      }
+    );
+    expect(pullMismatch.detectedDrifts.some((d) => d.includes('device_type'))).toBe(true);
+    expect(pullMismatch.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'attribute_mismatch',
+          attributeKey: 'device_type',
+          expected: 'Cisco-ASR-R7500',
+          observed: 'Dell-PowerEdge-R750-Telco'
+        })
+      ])
+    );
+
+    // Cas 2 : prévu `Dell-PowerEdge-R750-Telco` vs live `Cisco-ASR-R7500` -> dérive OBLIGATOIRE
+    const pullReverseMismatch = await pullLiveInventoryFromNautobot(
+      {
+        subject_id: 'sub_r750',
+        nautobot_planned_devices: [
+          { name: 'srv-bm-01', device_type: 'Dell-PowerEdge-R750-Telco', status: 'Planned' }
+        ]
+      } as any,
+      {
+        baseUrl: 'http://localhost:8080',
+        token: 'mock-token',
+        fetchImpl: buildMockFetch('Cisco-ASR-R7500', 'srv-bm-01')
+      }
+    );
+    expect(pullReverseMismatch.detectedDrifts.some((d) => d.includes('device_type'))).toBe(true);
+    expect(pullReverseMismatch.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'attribute_mismatch',
+          attributeKey: 'device_type',
+          expected: 'Dell-PowerEdge-R750-Telco',
+          observed: 'Cisco-ASR-R7500'
+        })
+      ])
+    );
+
+    // Cas 3 : prévu `Cisco-DL3800` vs live `ProLiant DL380` -> dérive OBLIGATOIRE (pas de faux match dl380)
+    const pullDl3800Mismatch = await pullLiveInventoryFromNautobot(
+      {
+        subject_id: 'sub_dl3800',
+        nautobot_planned_devices: [
+          { name: 'srv-dl-01', device_type: 'Cisco-DL3800', status: 'Planned' }
+        ]
+      } as any,
+      {
+        baseUrl: 'http://localhost:8080',
+        token: 'mock-token',
+        fetchImpl: buildMockFetch('ProLiant DL380', 'srv-dl-01')
+      }
+    );
+    expect(pullDl3800Mismatch.detectedDrifts.some((d) => d.includes('device_type'))).toBe(true);
+
+    // Cas 4 : famille légitime `Dell-PowerEdge-R750-Telco` vs `PowerEdge R750` -> aucune dérive
+    const pullFamilyOk = await pullLiveInventoryFromNautobot(
+      {
+        subject_id: 'sub_r750_ok',
+        nautobot_planned_devices: [
+          { name: 'srv-bm-01', device_type: 'Dell-PowerEdge-R750-Telco', status: 'Planned' }
+        ]
+      } as any,
+      {
+        baseUrl: 'http://localhost:8080',
+        token: 'mock-token',
+        fetchImpl: buildMockFetch('PowerEdge R750', 'srv-bm-01')
+      }
+    );
+    expect(pullFamilyOk.detectedDrifts).toEqual([]);
   });
 });

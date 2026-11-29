@@ -554,21 +554,38 @@ const NAUTOBOT_VPN_DH_GROUP_CHOICES = new Set([
   '26', '27', '28', '29', '30', '31', '32', '33', '34'
 ]);
 
-function normalizeVpnEncryptionChoices(raw: string): string[] {
-  const cleaned = raw.trim().toUpperCase();
+const VPN_ENCRYPTION_TOKEN_REGEX =
+  /(?<![A-Z0-9])(AES-256-GCM|AES-256-CBC|AES-192-GCM|AES-192-CBC|AES-128-GCM|AES-128-CBC|3DES-CBC|3DES|DES)(?![A-Z0-9])/g;
+
+export function normalizeVpnEncryptionChoices(raw: string): string[] {
+  const cleaned = String(raw || '').trim().toUpperCase();
   if (!cleaned || cleaned === 'UNSPECIFIED') return [];
-  const exact = NAUTOBOT_VPN_ENCRYPTION_CHOICES.find((c) => c.toUpperCase() === cleaned);
-  if (exact) return [exact];
-  if (cleaned === '3DES-CBC') return ['3DES'];
-  return [];
+  const choices: string[] = [];
+  const seen = new Set<string>();
+  for (const match of cleaned.matchAll(VPN_ENCRYPTION_TOKEN_REGEX)) {
+    const token = match[1] === '3DES-CBC' ? '3DES' : match[1];
+    if (
+      (NAUTOBOT_VPN_ENCRYPTION_CHOICES as readonly string[]).includes(token) &&
+      !seen.has(token)
+    ) {
+      seen.add(token);
+      choices.push(token);
+    }
+  }
+  return choices;
 }
 
-function normalizeVpnDhGroupChoices(raw: string): string[] {
-  const match = raw.match(/\b(\d{1,2})\b/);
-  if (match && NAUTOBOT_VPN_DH_GROUP_CHOICES.has(match[1])) {
-    return [match[1]];
+export function normalizeVpnDhGroupChoices(raw: string): string[] {
+  const groups: string[] = [];
+  const seen = new Set<string>();
+  for (const match of String(raw || '').matchAll(/(?<![0-9])(\d{1,2})(?![0-9])/g)) {
+    const token = String(Number(match[1]));
+    if (NAUTOBOT_VPN_DH_GROUP_CHOICES.has(token) && !seen.has(token)) {
+      seen.add(token);
+      groups.push(token);
+    }
   }
-  return ['20'];
+  return groups.length > 0 ? groups : ['20'];
 }
 
 /**
@@ -783,21 +800,36 @@ export async function syncHydratedInventoryToNautobot(
     let projectVlanGroupId: string | undefined;
     if (scope) {
       const vgName = `vg-${scope}`;
+      const vgBasePayload: Record<string, unknown> = {
+        name: vgName,
+        description: `VLAN Group isolé pour le projet ${scope}`
+      };
       try {
         const vgObj = await getOrCreateByQuery(
           '/api/ipam/vlan-groups/',
           `name=${encodeURIComponent(vgName)}`,
-          {
-            name: vgName,
-            ...(defaultLocationId ? { location: defaultLocationId } : {}),
-            description: `VLAN Group isolé pour le projet ${scope}`
-          },
+          defaultLocationId ? { ...vgBasePayload, location: defaultLocationId } : vgBasePayload,
           true,
           clientOpts
         );
         if (vgObj?.id) projectVlanGroupId = String(vgObj.id);
       } catch {
-        // Optionnel selon la version/mock Nautobot
+        // Nautobot 3.x : LocationType("Site") peut refuser ipam.vlangroup (HTTP 400).
+        // Dans ce cas, on retente sans `location` pour garantir l'isolation VLAN du projet.
+        if (defaultLocationId) {
+          try {
+            const vgObj = await getOrCreateByQuery(
+              '/api/ipam/vlan-groups/',
+              `name=${encodeURIComponent(vgName)}`,
+              vgBasePayload,
+              true,
+              clientOpts
+            );
+            if (vgObj?.id) projectVlanGroupId = String(vgObj.id);
+          } catch {
+            // Optionnel selon la version/mock Nautobot
+          }
+        }
       }
     }
 
@@ -1877,15 +1909,17 @@ export async function pullLiveInventoryFromNautobot(
         liveDev.device_type?.display ||
         (typeof liveDev.device_type === 'string' ? liveDev.device_type : undefined);
       if (liveModel) {
-        const normalizedModel = String(liveModel).toLowerCase();
-        const plannedLower = String(plannedDev.device_type || '').toLowerCase();
-        let mappedType = String(liveModel);
-        if (normalizedModel.includes('r750')) {
-          mappedType = plannedLower.includes('r750')
+        const r750TokenRe = /(?:^|[-_\s])r750(?:$|[-_\s])/i;
+        const dl380TokenRe = /(?:^|[-_\s])dl380(?:$|[-_\s])/i;
+        const liveModelStr = String(liveModel);
+        const plannedStr = String(plannedDev.device_type || '');
+        let mappedType = liveModelStr;
+        if (r750TokenRe.test(liveModelStr)) {
+          mappedType = r750TokenRe.test(plannedStr)
             ? String(plannedDev.device_type)
             : 'Dell-PowerEdge-R750-Telco';
-        } else if (normalizedModel.includes('dl380')) {
-          mappedType = plannedLower.includes('dl380')
+        } else if (dl380TokenRe.test(liveModelStr)) {
+          mappedType = dl380TokenRe.test(plannedStr)
             ? String(plannedDev.device_type)
             : 'HPE-ProLiant-DL380-Gen11';
         }
@@ -2124,19 +2158,28 @@ export async function pullLiveInventoryFromNautobot(
           )
         : undefined;
       if (targetProp && cloned.reconciliation_graph?.ipsec_tunnels?.[0]) {
-        const rawEnc = Array.isArray(targetProp.encryption_algorithm)
-          ? targetProp.encryption_algorithm[0]
-          : targetProp.encryption_algorithm;
-        const liveAlgo =
-          rawEnc?.value ||
-          rawEnc?.name ||
-          rawEnc;
+        const liveChoices = (Array.isArray(targetProp.encryption_algorithm)
+          ? targetProp.encryption_algorithm
+          : targetProp.encryption_algorithm
+            ? [targetProp.encryption_algorithm]
+            : []
+        )
+          .map((item: any) => String(item?.value || item?.name || item || '').trim().toUpperCase())
+          .filter(Boolean);
         const expectedAlgo = String(cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite || '');
-        if (liveAlgo && expectedAlgo && String(liveAlgo).toUpperCase() !== expectedAlgo.toUpperCase()) {
+        const expectedChoices = normalizeVpnEncryptionChoices(expectedAlgo).map((c) => c.toUpperCase());
+        const liveMatchesExpected =
+          liveChoices.length > 0 &&
+          (expectedChoices.length > 0
+            ? expectedChoices.every((c) => liveChoices.includes(c)) &&
+              liveChoices.length === expectedChoices.length
+            : liveChoices[0] === expectedAlgo.trim().toUpperCase());
+        if (liveChoices.length > 0 && expectedAlgo && !liveMatchesExpected) {
+          const liveSummary = liveChoices.join(', ');
           result.detectedDrifts.push(
-            `Politique VPN Phase 2 '${targetProp.name}' dégradée dans Nautobot : encryption_algorithm='${liveAlgo}' (attendu: '${expectedAlgo}')`
+            `Politique VPN Phase 2 '${targetProp.name}' dégradée dans Nautobot : encryption_algorithm='${liveSummary}' (attendu: '${expectedAlgo}')`
           );
-          cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite = String(liveAlgo);
+          cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite = liveSummary;
         }
       }
 

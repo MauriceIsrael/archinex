@@ -364,4 +364,83 @@ describe('EDP Nautobot 3.x Multi-Project Isolation & Per-Project Configuration',
     expect(present.forModel('dcim.device')).toBe('&tags=project-nouveau');
     expect(present.forModel('ipam.vlan')).toBe('');
   });
+
+  it('retente la création du VLAN group projet sans `location` si Nautobot 3.x rejette LocationType("Site") en HTTP 400', async () => {
+    const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
+    const coverage = computeRefinementCoverage(
+      {
+        subjectId: 'sub_vg_fallback',
+        title: 'Interconnexion IPsec & VLAN group sans location',
+        problem: 'Garantir l’isolation VLAN quand LocationType("Site") refuse ipam.vlangroup',
+        decisionText: 'Substrat Bare-Metal Sylva, OOB Redfish, chiffrement IPsec ESP AES-256-GCM',
+        autoBindFromText: true
+      },
+      catalog
+    );
+    const hydrated = composeMultiAxisHydration('sub_vg_fallback', coverage.composedBindings, catalog, {});
+
+    const { store, fetchImpl: baseFetch } = createInMemoryNautobotFetch();
+    const vgPostPayloads: Array<Record<string, any>> = [];
+    const strictLocationFetch: typeof fetch = async (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/ipam/vlan-groups/' && method === 'POST') {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        vgPostPayloads.push(body);
+        if (body.location) {
+          return new Response(
+            JSON.stringify({
+              location: ['VLAN groups may not associate to locations of type "Site".']
+            }),
+            { status: 400 }
+          );
+        }
+      }
+      if (url.pathname.startsWith('/api/ipam/vlan-groups/') && method === 'PATCH') {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (body.location) {
+          return new Response(
+            JSON.stringify({
+              location: ['VLAN groups may not associate to locations of type "Site".']
+            }),
+            { status: 400 }
+          );
+        }
+      }
+      return baseFetch(input, init);
+    };
+
+    const summary1 = await syncHydratedInventoryToNautobot(hydrated, {
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      projectScope: 'proj-vg-fallback',
+      fetchImpl: strictLocationFetch
+    });
+
+    expect(summary1.reachable).toBe(true);
+    expect(summary1.errors).toEqual([]);
+    expect(summary1.vlansSynced).toBeGreaterThanOrEqual(1);
+    expect(vgPostPayloads).toHaveLength(2);
+    expect(vgPostPayloads[0].location).toBe('loc-1');
+    expect(vgPostPayloads[1].location).toBeUndefined();
+
+    const vgList = store['/api/ipam/vlan-groups/'];
+    expect(vgList).toHaveLength(1);
+    expect(vgList[0].name).toBe('vg-proj-vg-fallback');
+    expect(vgList[0].location).toBeUndefined();
+
+    const vlans = store['/api/ipam/vlans/'];
+    expect(vlans.length).toBeGreaterThanOrEqual(1);
+    expect(vlans[0].vlan_group).toBe(vgList[0].id);
+
+    // 2e synchro : idempotente et sans erreur malgré l'absence de `location` sur le VLAN group
+    const summary2 = await syncHydratedInventoryToNautobot(hydrated, {
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      projectScope: 'proj-vg-fallback',
+      fetchImpl: strictLocationFetch
+    });
+    expect(summary2.errors).toEqual([]);
+    expect(store['/api/ipam/vlan-groups/']).toHaveLength(1);
+  });
 });

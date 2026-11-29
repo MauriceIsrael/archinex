@@ -190,6 +190,27 @@ describe('Issue #379 / #399 — État de réalisation (contrat write-back)', () 
     });
     expect(bad.valid).toBe(false);
     expect(bad.errors.length).toBeGreaterThan(0);
+
+    const infRev = validateWriteBackRecord({
+      schema_version: '1.0',
+      realized_status: 'active',
+      realized_at: '2026-11-21T11:30:00.000Z',
+      realized_revision: Number.POSITIVE_INFINITY,
+      realized_by: 'connector-gitops@1.2.0',
+      evidence_ref: 'https://git.example/org/repo/commit/abc123'
+    });
+    expect(infRev.valid).toBe(false);
+    expect(infRev.errors.some((e) => e.includes('realized_revision'))).toBe(true);
+
+    const negInfRev = validateWriteBackRecord({
+      schema_version: '1.0',
+      realized_status: 'active',
+      realized_at: '2026-11-21T11:30:00.000Z',
+      realized_revision: Number.NEGATIVE_INFINITY,
+      realized_by: 'connector-gitops@1.2.0',
+      evidence_ref: 'https://git.example/org/repo/commit/abc123'
+    });
+    expect(negInfRev.valid).toBe(false);
   });
 
   it('détecte les cas limites de connecteur muet (staged figé, objet absent > N j, realized_at invalide, réévaluation à la lecture)', () => {

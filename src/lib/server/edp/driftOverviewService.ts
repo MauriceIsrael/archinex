@@ -416,9 +416,18 @@ export function resolveCoveragePlannedObjectsForEdp(
     (item) => item.subjectId === edpMeta.subjectId
   );
   const byKey = new Map<string, RealizationItem>();
+  const untypedByKey = new Map<string, RealizationItem>();
   for (const item of subjectItems) {
-    if (item.objectId) byKey.set(item.objectId.trim().toLowerCase(), item);
-    if (item.objectName) byKey.set(item.objectName.trim().toLowerCase(), item);
+    const itemType = String(item.objectType || '').trim().toLowerCase();
+    const cleanId = item.objectId ? item.objectId.trim().toLowerCase() : '';
+    const cleanName = item.objectName ? item.objectName.trim().toLowerCase() : '';
+    if (itemType) {
+      if (cleanId) byKey.set(`${itemType}|${cleanId}`, item);
+      if (cleanName) byKey.set(`${itemType}|${cleanName}`, item);
+    } else {
+      if (cleanId) untypedByKey.set(cleanId, item);
+      if (cleanName) untypedByKey.set(cleanName, item);
+    }
   }
 
   const rawRefs = extractRawPlannedRefsFromEdp(edpContent);
@@ -454,9 +463,12 @@ export function resolveCoveragePlannedObjectsForEdp(
       };
     }
 
-    const expectedRevision = matched.decisionRevision ?? edpMeta.revision;
+    const expectedRevision = edpMeta.revision;
+    const snapshotRevisionMatchesEdp =
+      matched.decisionRevision === null || matched.decisionRevision === edpMeta.revision;
     const hasEvidence = Boolean(matched.evidence.evidenceRef?.trim());
     const revisionMatches =
+      snapshotRevisionMatchesEdp &&
       matched.evidence.realizedRevision !== null &&
       matched.evidence.realizedRevision === expectedRevision;
     const isProven =
@@ -494,8 +506,22 @@ export function resolveCoveragePlannedObjectsForEdp(
   }
 
   return rawRefs.map((ref) => {
+    const cleanKind = ref.kind.trim().toLowerCase();
+    const cleanId = ref.id.trim().toLowerCase();
+    const cleanLabel = ref.label.trim().toLowerCase();
+    const typedMatch = cleanKind
+      ? (byKey.get(`${cleanKind}|${cleanId}`) ?? byKey.get(`${cleanKind}|${cleanLabel}`))
+      : undefined;
+    const untypedCandidate = typedMatch
+      ? undefined
+      : (untypedByKey.get(cleanId) ?? untypedByKey.get(cleanLabel));
     const matched =
-      byKey.get(ref.id.trim().toLowerCase()) ?? byKey.get(ref.label.trim().toLowerCase());
+      typedMatch ??
+      (untypedCandidate &&
+      (!untypedCandidate.objectType?.trim() ||
+        untypedCandidate.objectType.trim().toLowerCase() === cleanKind)
+        ? untypedCandidate
+        : undefined);
     return toCoverageObj(ref, matched);
   });
 }

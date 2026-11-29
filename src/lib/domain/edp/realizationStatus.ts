@@ -33,15 +33,26 @@ export interface WriteBackRecordValidationResult {
  * contre le schéma JSON versionné `write-back-contract.v1.schema.json` (Ajv Draft-07).
  */
 export function validateWriteBackRecord(payload: unknown): WriteBackRecordValidationResult {
-  const valid = Boolean(validateWriteBackSchema(payload));
-  if (valid) {
-    return { valid: true, errors: [] };
+  const schemaOk = Boolean(validateWriteBackSchema(payload));
+  const errors = schemaOk
+    ? []
+    : (validateWriteBackSchema.errors || []).map((err) => {
+        const path = err.instancePath || '#';
+        return `${path}: ${err.message || 'Erreur de validation du contrat write-back'}`;
+      });
+
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const rev = (payload as Record<string, unknown>).realized_revision;
+    if (
+      typeof rev === 'number' &&
+      (!Number.isFinite(rev) || !Number.isInteger(rev) || rev < 1) &&
+      !errors.some((e) => e.startsWith('/realized_revision:'))
+    ) {
+      errors.push('/realized_revision: must be a finite integer >= 1');
+    }
   }
-  const errors = (validateWriteBackSchema.errors || []).map((err) => {
-    const path = err.instancePath || '#';
-    return `${path}: ${err.message || 'Erreur de validation du contrat write-back'}`;
-  });
-  return { valid: false, errors };
+
+  return { valid: errors.length === 0, errors };
 }
 
 export type RealizationState =

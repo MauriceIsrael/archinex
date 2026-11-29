@@ -173,7 +173,11 @@ export function assertConnectorPatchLeastPrivilege(patchBody: unknown): LeastPri
     errors.push('Le PATCH connecteur doit contenir un objet custom_fields limité au contrat write-back.');
   } else {
     const cf = record.custom_fields as Record<string, unknown>;
-    for (const cfKey of Object.keys(cf)) {
+    const cfKeys = Object.keys(cf);
+    if (cfKeys.length === 0) {
+      errors.push('Le champ custom_fields du PATCH connecteur doit contenir au moins un champ du contrat write-back.');
+    }
+    for (const cfKey of cfKeys) {
       if (cfKey.startsWith('archinex_')) {
         errors.push(`Mutation interdite du marqueur d'intention "${cfKey}" par un connecteur.`);
       } else if (!ALLOWED_CONNECTOR_CUSTOM_FIELD_KEYS.has(cfKey)) {

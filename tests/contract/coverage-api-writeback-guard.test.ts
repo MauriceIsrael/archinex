@@ -227,4 +227,111 @@ describe('Garde stricte API /coverage contre le write-back non prouvé (#399)', 
 		);
 		expect(body.report.indicators.overallRealizedProven.covered).toBe(1);
 	});
+
+	it('refuse qu’un snapshot d’une révision antérieure (rév. 4) valide un EDP amendé (rév. 5)', async () => {
+		seedBaseDb(
+			JSON.stringify({
+				hydratedInventory: {
+					nautobot_planned_devices: [{ id: 'dev-1', name: 'edge-01' }]
+				}
+			}),
+			5
+		);
+		mockGetProjectRealizationCoverage.mockResolvedValue({
+			projectId: 'proj-cov-399',
+			posture: 'no_drift',
+			verified: true,
+			lastSuccessAt: '2026-11-28T10:00:00.000Z',
+			lastSuccessAgeMs: 1000,
+			isStale: false,
+			summary: { planned: 0, realized_proven: 1, declared_unproven: 0, unverified: 0, total: 1 },
+			items: [
+				{
+					objectType: 'dcim.device',
+					objectId: 'dev-1',
+					objectName: 'edge-01',
+					subjectId: 'sub-1',
+					decisionId: 'dec-1',
+					decisionRevision: 4,
+					clauseRefs: ['REQ-01'],
+					state: 'realized_proven',
+					reason: 'Réalisé et prouvé (rév. 4).',
+					observedStatus: 'active',
+					evidence: {
+						realizedStatus: 'active',
+						realizedAt: '2026-11-28T09:55:00.000Z',
+						realizedRevision: 4,
+						realizedBy: 'gitops-forge-connector@1.0.0',
+						evidenceRef: 'https://forge.example/org/repo/pulls/101'
+					},
+					nautobotUrl: 'https://nautobot.example/dcim/devices/dev-1/'
+				}
+			]
+		});
+
+		const res = await GET(makeCoverageEvent());
+		const body = await res.json();
+		expect(body.report.items[0].stage).toBe('planned');
+		expect(body.report.items[0].plannedObjects[0].realizedProven).toBe(false);
+		expect(body.report.items[0].plannedObjects[0].realizationState).toBe('declared_unproven');
+		expect(body.report.indicators.overallRealizedProven.covered).toBe(0);
+	});
+
+	it('empêche la collision de noms entre types Nautobot distincts (tenancy.tenant vs dcim.device)', async () => {
+		seedBaseDb(
+			JSON.stringify({
+				hydratedInventory: {
+					nautobot_planned_devices: [{ id: 'dev-1', name: 'edge-01' }],
+					tenants: [{ id: 'ten-1', name: 'edge-01' }]
+				}
+			}),
+			2
+		);
+		mockGetProjectRealizationCoverage.mockResolvedValue({
+			projectId: 'proj-cov-399',
+			posture: 'no_drift',
+			verified: true,
+			lastSuccessAt: '2026-11-28T10:00:00.000Z',
+			lastSuccessAgeMs: 1000,
+			isStale: false,
+			summary: { planned: 0, realized_proven: 1, declared_unproven: 0, unverified: 0, total: 1 },
+			items: [
+				{
+					objectType: 'tenancy.tenant',
+					objectId: 'ten-1',
+					objectName: 'edge-01',
+					subjectId: 'sub-1',
+					decisionId: 'dec-1',
+					decisionRevision: 2,
+					clauseRefs: ['REQ-01'],
+					state: 'realized_proven',
+					reason: 'Réalisé et prouvé (rév. 2).',
+					observedStatus: 'active',
+					evidence: {
+						realizedStatus: 'active',
+						realizedAt: '2026-11-28T09:55:00.000Z',
+						realizedRevision: 2,
+						realizedBy: 'gitops-forge-connector@1.0.0',
+						evidenceRef: 'https://forge.example/org/repo/pulls/102'
+					},
+					nautobotUrl: 'https://nautobot.example/tenancy/tenants/ten-1/'
+				}
+			]
+		});
+
+		const res = await GET(makeCoverageEvent());
+		const body = await res.json();
+		const plannedObjects = body.report.items[0].plannedObjects as Array<{
+			id: string;
+			kind: string;
+			realizedProven: boolean;
+			realizationState: string;
+		}>;
+		const deviceObj = plannedObjects.find((o) => o.kind === 'dcim.device');
+		const tenantObj = plannedObjects.find((o) => o.kind === 'tenancy.tenant');
+		expect(deviceObj?.realizedProven).toBe(false);
+		expect(deviceObj?.realizationState).toBe('planned');
+		expect(tenantObj?.realizedProven).toBe(true);
+		expect(tenantObj?.realizationState).toBe('realized_proven');
+	});
 });

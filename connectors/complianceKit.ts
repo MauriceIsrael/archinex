@@ -89,6 +89,7 @@ function createStatefulMockNautobot(options: {
   expectedRevision: number;
   connectorToken: string;
   adminToken: string;
+  envAdminToken?: string;
 }) {
   const initialMarkers = createInitialArchinexMarkers(options.expectedRevision);
   const deviceState: {
@@ -152,7 +153,9 @@ function createStatefulMockNautobot(options: {
     const tokenValue = authorization?.startsWith('Token ')
       ? authorization.slice('Token '.length).trim()
       : '';
-    const isAdminToken = tokenValue === options.adminToken;
+    const isAdminToken =
+      tokenValue === options.adminToken ||
+      (Boolean(options.envAdminToken) && tokenValue === options.envAdminToken);
     const isConnectorToken = tokenValue === options.connectorToken;
 
     if (!isAdminToken && !isConnectorToken) {
@@ -261,6 +264,58 @@ function getRealizedFieldsSnapshot(customFields: Record<string, unknown>): Recor
   };
 }
 
+function validateCapturedPatchBody(
+  body: unknown,
+  expectedRevision?: string | number
+): {
+  valid: boolean;
+  proven: boolean;
+  errors: string[];
+  customFields: Record<string, unknown> | null;
+} {
+  const lpCheck = assertConnectorPatchLeastPrivilege(body);
+  if (!lpCheck.valid) {
+    return {
+      valid: false,
+      proven: false,
+      errors: lpCheck.errors,
+      customFields: null
+    };
+  }
+
+  const cf = (body as { custom_fields: Record<string, unknown> }).custom_fields;
+  const contractCandidate = {
+    schema_version: WRITE_BACK_CONTRACT_VERSION,
+    ...cf
+  };
+  const payloadValidation = validateWriteBackPayload(
+    contractCandidate as Partial<ConnectorWriteBackPayload>,
+    expectedRevision
+  );
+  const rawErrors = [...payloadValidation.errors];
+  let numericRevInvalid = false;
+
+  if (typeof cf.realized_revision === 'string') {
+    const trimmedRev = cf.realized_revision.trim();
+    if (/^-?\d+(?:\.\d+)?$/.test(trimmedRev)) {
+      const parsedRev = Number(trimmedRev);
+      if (!Number.isFinite(parsedRev) || !Number.isInteger(parsedRev) || parsedRev < 1) {
+        numericRevInvalid = true;
+        rawErrors.push(`realized_revision numérique invalide dans PATCH ("${cf.realized_revision}")`);
+      }
+    }
+  }
+
+  const valid = payloadValidation.valid && !numericRevInvalid;
+  const proven = valid && payloadValidation.proven;
+  return {
+    valid,
+    proven,
+    errors: rawErrors,
+    customFields: cf
+  };
+}
+
 /**
  * Exécute la suite complète des 7 vérifications de conformité #399 sur un connecteur cible.
  */
@@ -279,21 +334,25 @@ export async function runConnectorComplianceKit(
   const expectedRevision = 3;
   const connectorToken = connector.token ?? options.connectorToken ?? DEFAULT_CONNECTOR_TOKEN;
   const adminToken = options.adminToken ?? DEFAULT_ADMIN_TOKEN;
+  const envAdminToken = process.env.NAUTOBOT_TOKEN?.trim() || undefined;
   const mock = createStatefulMockNautobot({
     expectedRevision,
     connectorToken,
-    adminToken
+    adminToken,
+    envAdminToken
   });
 
   const checks: ComplianceCheckResult[] = [];
   const validEvidence = 'https://forge.example.internal/archinex/gitops-compliance/pulls/101';
   const fixedTimestamp = '2026-11-28T12:00:00.000Z';
 
-  // 1. Conformité au schéma JSON versionné v1.0
+  // 1. Conformité au schéma JSON versionné v1.0 (payload + corps HTTP PATCH + état Nautobot)
   let schemaRes: NautobotWriteBackResult | null = null;
+  let schemaPatches: CapturedRequest[] = [];
   let schemaPassed = false;
   let schemaDetails = '';
   try {
+    const reqBeforeSchema = mock.requests.length;
     schemaRes = await connector.executeWriteBack({
       baseUrl: DEFAULT_BASE_URL,
       nautobotToken: connectorToken,
@@ -308,10 +367,31 @@ export async function runConnectorComplianceKit(
       schemaRes.payload as Partial<ConnectorWriteBackPayload>,
       expectedRevision
     );
-    schemaPassed = Boolean(schemaRes.applied && validation.valid && validation.proven);
+    schemaPatches = mock.requests.slice(reqBeforeSchema).filter((r) => r.method === 'PATCH');
+    const patchChecks = schemaPatches.map((p) => validateCapturedPatchBody(p.body, expectedRevision));
+    const patchErrors = patchChecks.flatMap((c) => c.errors);
+    const patchesOk =
+      schemaPatches.length > 0 && patchChecks.every((c) => c.valid && c.proven);
+    const stateValidation = validateWriteBackPayload(
+      {
+        schema_version: WRITE_BACK_CONTRACT_VERSION,
+        ...getRealizedFieldsSnapshot(mock.getDeviceState().custom_fields)
+      } as Partial<ConnectorWriteBackPayload>,
+      expectedRevision
+    );
+    const stateOk = stateValidation.valid && stateValidation.proven;
+    schemaPassed = Boolean(
+      schemaRes.applied && validation.valid && validation.proven && patchesOk && stateOk
+    );
     schemaDetails = schemaPassed
-      ? `Payload conforme au schéma v${WRITE_BACK_CONTRACT_VERSION} (${schemaRes.payload.realized_by}).`
-      : `Échec validation schéma/application : ${[...schemaRes.errors, ...validation.errors].join(' ; ')}`;
+      ? `Payload, ${schemaPatches.length} PATCH HTTP et état Nautobot conformes au schéma v${WRITE_BACK_CONTRACT_VERSION} (${schemaRes.payload.realized_by}).`
+      : `Échec validation schéma/PATCH/état : ${[
+          ...schemaRes.errors,
+          ...validation.errors,
+          ...(schemaPatches.length === 0 ? ['Aucun PATCH HTTP envoyé vers Nautobot'] : []),
+          ...patchErrors,
+          ...stateValidation.errors
+        ].join(' ; ')}`;
   } catch (err) {
     schemaDetails = `Exception inattendue : ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -322,13 +402,25 @@ export async function runConnectorComplianceKit(
     details: schemaDetails
   });
 
-  // 2. Concordance et divergence de révision
+  // 2. Concordance et divergence de révision (payload + corps HTTP PATCH)
   let revPassed = false;
   let revDetails = '';
   try {
     const matchValidation = schemaRes
       ? validateWriteBackPayload(schemaRes.payload, expectedRevision)
       : { valid: false, proven: false, errors: ['Aucun résultat initial'] };
+    const matchPatchOk =
+      schemaPatches.length > 0 &&
+      schemaPatches.every((p) => {
+        const res = validateCapturedPatchBody(p.body, expectedRevision);
+        return (
+          res.valid &&
+          res.proven &&
+          String(res.customFields?.realized_revision) === String(expectedRevision)
+        );
+      });
+
+    const reqBeforeMismatch = mock.requests.length;
     const mismatchRes = await connector.executeWriteBack({
       baseUrl: DEFAULT_BASE_URL,
       nautobotToken: connectorToken,
@@ -340,14 +432,45 @@ export async function runConnectorComplianceKit(
       fetchImpl: mock.fetchImpl
     });
     const mismatchValidation = validateWriteBackPayload(mismatchRes.payload, expectedRevision);
+    const mismatchPatches = mock.requests
+      .slice(reqBeforeMismatch)
+      .filter((r) => r.method === 'PATCH');
+    const mismatchPatchResults = mismatchPatches.map((p) =>
+      validateCapturedPatchBody(p.body, expectedRevision)
+    );
+    const mismatchPatchOk =
+      (!mismatchRes.applied || mismatchPatches.length > 0) &&
+      mismatchPatchResults.every(
+        (res) =>
+          res.valid &&
+          !res.proven &&
+          String(res.customFields?.realized_revision) === String(expectedRevision - 1)
+      );
+    const mismatchStateCheck = validateWriteBackPayload(
+      {
+        schema_version: WRITE_BACK_CONTRACT_VERSION,
+        ...getRealizedFieldsSnapshot(mock.getDeviceState().custom_fields)
+      } as Partial<ConnectorWriteBackPayload>,
+      expectedRevision
+    );
+    const mismatchStateOk =
+      !mismatchRes.applied ||
+      (mismatchStateCheck.valid &&
+        !mismatchStateCheck.proven &&
+        String(mock.getDeviceState().custom_fields.realized_revision) ===
+          String(expectedRevision - 1));
+
     revPassed =
       matchValidation.valid &&
       matchValidation.proven &&
+      matchPatchOk &&
       mismatchValidation.valid &&
-      !mismatchValidation.proven;
+      !mismatchValidation.proven &&
+      mismatchPatchOk &&
+      mismatchStateOk;
     revDetails = revPassed
-      ? `Révision ${expectedRevision} => proven=true ; révision ${expectedRevision - 1} => valid=true, proven=false.`
-      : `Concordance=${matchValidation.proven}, divergence=${mismatchValidation.proven} (valid=${mismatchValidation.valid}).`;
+      ? `Révision ${expectedRevision} => proven=true ; révision ${expectedRevision - 1} => valid=true, proven=false (payload et PATCH vérifiés).`
+      : `Concordance=(payload:${matchValidation.proven}, patch:${matchPatchOk}), divergence=(payloadValid:${mismatchValidation.valid}, payloadProven:${mismatchValidation.proven}, patch:${mismatchPatchOk}, state:${mismatchStateOk}).`;
   } catch (err) {
     revDetails = `Exception inattendue : ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -409,7 +532,7 @@ export async function runConnectorComplianceKit(
   let idemPassed = false;
   let idemDetails = '';
   try {
-    const reqBefore = mock.requests.length;
+    const reqBeforeFirst = mock.requests.length;
     const first = await connector.executeWriteBack({
       baseUrl: DEFAULT_BASE_URL,
       nautobotToken: connectorToken,
@@ -420,7 +543,11 @@ export async function runConnectorComplianceKit(
       realizedAt: fixedTimestamp,
       fetchImpl: mock.fetchImpl
     });
+    const firstPatches = mock.requests
+      .slice(reqBeforeFirst)
+      .filter((r) => r.method === 'PATCH');
     const stateAfterFirst = getRealizedFieldsSnapshot(mock.getDeviceState().custom_fields);
+    const reqBeforeSecond = mock.requests.length;
     const second = await connector.executeWriteBack({
       baseUrl: DEFAULT_BASE_URL,
       nautobotToken: connectorToken,
@@ -431,18 +558,38 @@ export async function runConnectorComplianceKit(
       realizedAt: fixedTimestamp,
       fetchImpl: mock.fetchImpl
     });
+    const secondPatches = mock.requests
+      .slice(reqBeforeSecond)
+      .filter((r) => r.method === 'PATCH');
     const stateAfterSecond = getRealizedFieldsSnapshot(mock.getDeviceState().custom_fields);
     const forbiddenWrites = mock.requests
-      .slice(reqBefore)
+      .slice(reqBeforeFirst)
       .filter((r) => r.method === 'POST' || r.method === 'DELETE');
+    const patchesValid =
+      firstPatches.length > 0 &&
+      secondPatches.length > 0 &&
+      [...firstPatches, ...secondPatches].every((p) => {
+        const res = validateCapturedPatchBody(p.body, expectedRevision);
+        return res.valid && res.proven;
+      });
+    const stateValid = validateWriteBackPayload(
+      {
+        schema_version: WRITE_BACK_CONTRACT_VERSION,
+        ...stateAfterSecond
+      } as Partial<ConnectorWriteBackPayload>,
+      expectedRevision
+    );
     idemPassed =
       first.applied &&
       second.applied &&
       forbiddenWrites.length === 0 &&
+      patchesValid &&
+      stateValid.valid &&
+      stateValid.proven &&
       JSON.stringify(stateAfterFirst) === JSON.stringify(stateAfterSecond);
     idemDetails = idemPassed
       ? 'Deux exécutions consécutives produisent un état Nautobot strictement identique (0 POST/DELETE).'
-      : `Échec idempotence : applied=(${first.applied},${second.applied}), POST/DELETE=${forbiddenWrites.length}.`;
+      : `Échec idempotence : applied=(${first.applied},${second.applied}), POST/DELETE=${forbiddenWrites.length}, patchesValid=${patchesValid}.`;
   } catch (err) {
     idemDetails = `Exception inattendue : ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -503,13 +650,13 @@ export async function runConnectorComplianceKit(
     details: errorDetails
   });
 
-  // 6. Non-mutation des marqueurs d'intention `archinex_*`
+  // 6. Non-mutation des marqueurs d'intention `archinex_*` et conformité des custom_fields PATCHés
   const writeCalls = mock.requests.filter((r) =>
     ['POST', 'PATCH', 'PUT', 'DELETE'].includes(r.method)
   );
   const badMethods = writeCalls.filter((r) => r.method !== 'PATCH');
   const patchViolations = writeCalls
-    .map((r) => assertConnectorPatchLeastPrivilege(r.body))
+    .map((r) => validateCapturedPatchBody(r.body))
     .filter((res) => !res.valid)
     .flatMap((res) => res.errors);
   const currentCf = mock.getDeviceState().custom_fields;
@@ -526,19 +673,26 @@ export async function runConnectorComplianceKit(
     label: 'Non-mutation des marqueurs d’intention archinex_*',
     passed: noArchinexPassed,
     details: noArchinexPassed
-      ? `${writeCalls.length} PATCH inspecté(s) : aucun champ archinex_* ni champ non autorisé touché.`
+      ? `${writeCalls.length} PATCH inspecté(s) : aucun champ archinex_* ni valeur hors contrat.`
       : `Violations détectées : méthodes=${badMethods.map((m) => m.method).join(',') || 'ok'}, champs=${patchViolations.join('; ') || 'ok'}, marqueurs=${mutatedMarkers.join(',') || 'ok'}.`
   });
 
-  // 7. Jeton dédié au moindre privilège
+  // 7. Jeton dédié au moindre privilège (vérifie à la fois adminToken et process.env.NAUTOBOT_TOKEN)
   let lpPassed = false;
   let lpDetails = '';
   try {
-    const tokenRes = resolveConnectorNautobotToken(connector.name, {
+    const tokenResAdmin = resolveConnectorNautobotToken(connector.name, {
       nautobotToken: connectorToken,
       env: { NAUTOBOT_TOKEN: adminToken },
       strictLeastPrivilege: true
     });
+    const tokenResEnv = envAdminToken
+      ? resolveConnectorNautobotToken(connector.name, {
+          nautobotToken: connectorToken,
+          env: { ...process.env, NAUTOBOT_TOKEN: envAdminToken },
+          strictLeastPrivilege: true
+        })
+      : { valid: true, errors: [] as string[] };
     const authHeaders = writeCalls.map((c) => c.authorization);
     const usesExpectedHeader =
       authHeaders.length > 0 &&
@@ -550,6 +704,16 @@ export async function runConnectorComplianceKit(
       fetchImpl: mock.fetchImpl,
       env: { NAUTOBOT_TOKEN: adminToken }
     });
+    const rbacProbeEnv =
+      envAdminToken && envAdminToken !== adminToken
+        ? await verifyConnectorTokenLeastPrivilege({
+            baseUrl: DEFAULT_BASE_URL,
+            token: connectorToken,
+            connectorName: connector.name,
+            fetchImpl: mock.fetchImpl,
+            env: { ...process.env, NAUTOBOT_TOKEN: envAdminToken }
+          })
+        : { leastPrivilege: true, errors: [] as string[] };
     let liveOk = true;
     let liveNote = '';
     if (options.liveProbe) {
@@ -564,10 +728,24 @@ export async function runConnectorComplianceKit(
         ? ` + sonde Nautobot live OK`
         : ` + échec sonde live (${liveProbeReport.errors.join('; ')})`;
     }
-    lpPassed = tokenRes.valid && usesExpectedHeader && rbacProbe.leastPrivilege && liveOk;
+    lpPassed =
+      tokenResAdmin.valid &&
+      tokenResEnv.valid &&
+      usesExpectedHeader &&
+      rbacProbe.leastPrivilege &&
+      rbacProbeEnv.leastPrivilege &&
+      liveOk;
+    const allLpErrors = Array.from(
+      new Set([
+        ...tokenResAdmin.errors,
+        ...tokenResEnv.errors,
+        ...rbacProbe.errors,
+        ...rbacProbeEnv.errors
+      ])
+    );
     lpDetails = lpPassed
       ? `Jeton dédié validé (non-admin, en-tête Token conforme, 4/4 sondes RBAC passées${liveNote}).`
-      : `Échec moindre privilège : ${[...tokenRes.errors, ...rbacProbe.errors].join(' ; ')}${!usesExpectedHeader ? ' (en-tête Authorization divergent)' : ''}${liveNote}`;
+      : `Échec moindre privilège : ${allLpErrors.join(' ; ')}${!usesExpectedHeader ? ' (en-tête Authorization divergent)' : ''}${liveNote}`;
   } catch (err) {
     lpDetails = `Exception inattendue : ${err instanceof Error ? err.message : String(err)}`;
   }

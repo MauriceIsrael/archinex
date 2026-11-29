@@ -376,6 +376,29 @@ describe('Contrat de write-back Nautobot (connectors/writeBackContract.ts — AD
 			});
 			expect(zeroRev.valid).toBe(false);
 			expect(zeroRev.errors).toContain('realized_revision est obligatoire');
+
+			const infRev = validateWriteBackPayload({
+				schema_version: '1.0',
+				realized_status: 'active',
+				realized_at: '2026-11-25T12:00:00.000Z',
+				realized_revision: Number.POSITIVE_INFINITY,
+				realized_by: 'conn@1.0',
+				evidence_ref: 'https://ci.example/runs/1'
+			});
+			expect(infRev.valid).toBe(false);
+			expect(infRev.proven).toBe(false);
+			expect(infRev.errors).toContain('realized_revision est obligatoire');
+
+			const negInfRev = validateWriteBackPayload({
+				schema_version: '1.0',
+				realized_status: 'active',
+				realized_at: '2026-11-25T12:00:00.000Z',
+				realized_revision: Number.NEGATIVE_INFINITY,
+				realized_by: 'conn@1.0',
+				evidence_ref: 'https://ci.example/runs/1'
+			});
+			expect(negInfRev.valid).toBe(false);
+			expect(negInfRev.proven).toBe(false);
 		});
 
 		it('gère les jetons par connecteur au moindre privilège et rejette le jeton admin/partagé', () => {
@@ -416,6 +439,11 @@ describe('Contrat de write-back Nautobot (connectors/writeBackContract.ts — AD
 						realized_status: 'active',
 						archinex_intent_hash: 'v1:evil'
 					}
+				}).valid
+			).toBe(false);
+			expect(
+				assertConnectorPatchLeastPrivilege({
+					custom_fields: {}
 				}).valid
 			).toBe(false);
 			expect(

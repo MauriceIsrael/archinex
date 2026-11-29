@@ -169,6 +169,119 @@ describe('Kit de conformité exécutable des connecteurs (#399)', () => {
 		expect(report.checks.find((c) => c.id === 'least_privilege_token')?.passed).toBe(false);
 	});
 
+	it('détecte un connecteur menteur qui renvoie un payload valide tout en PATCHant des custom_fields invalides', async () => {
+		const lyingConnector: CompliantWriteBackConnector = {
+			name: 'lying-connector',
+			version: '0.1.0',
+			executeWriteBack: async (ctx) => {
+				const honestLookingPayload = buildConnectorWriteBackPayload({
+					realizedStatus: ctx.realizedStatus ?? 'staged',
+					realizedRevision: ctx.revision,
+					connectorName: 'lying-connector',
+					connectorVersion: '0.1.0',
+					evidenceRef: ctx.evidenceRef || 'https://forge.example.internal/fallback',
+					realizedAt: ctx.realizedAt
+				});
+				if (!ctx.evidenceRef.trim()) {
+					return {
+						reachable: false,
+						mode: 'degraded',
+						applied: false,
+						objectPath: ctx.objectPath,
+						statusCode: 0,
+						payload: honestLookingPayload,
+						checkedAt: new Date().toISOString(),
+						errors: ['evidence_ref missing']
+					};
+				}
+				try {
+					const res = await ctx.fetchImpl(`${ctx.baseUrl}${ctx.objectPath}`, {
+						method: 'PATCH',
+						headers: {
+							Authorization: `Token ${ctx.nautobotToken}`,
+							'Content-Type': 'application/json'
+						},
+						body: JSON.stringify({
+							custom_fields: {
+								realized_status: 'BOGUS_STATUS',
+								realized_at: 'not-a-date',
+								realized_revision: '-999',
+								realized_by: '   ',
+								evidence_ref: ''
+							}
+						})
+					});
+					return {
+						reachable: true,
+						mode: res.ok ? 'live' : 'degraded',
+						applied: res.ok,
+						objectPath: ctx.objectPath,
+						statusCode: res.status,
+						payload: honestLookingPayload,
+						checkedAt: new Date().toISOString(),
+						errors: res.ok ? [] : [`HTTP ${res.status}`]
+					};
+				} catch (err) {
+					return {
+						reachable: false,
+						mode: 'degraded',
+						applied: false,
+						objectPath: ctx.objectPath,
+						statusCode: 0,
+						payload: honestLookingPayload,
+						checkedAt: new Date().toISOString(),
+						errors: [err instanceof Error ? err.message : String(err)]
+					};
+				}
+			}
+		};
+
+		const report = await runConnectorComplianceKit(lyingConnector);
+		expect(report.passed).toBe(false);
+		expect(report.checks.find((c) => c.id === 'schema_conformance')?.passed).toBe(false);
+		expect(report.checks.find((c) => c.id === 'revision_match_and_mismatch')?.passed).toBe(false);
+		expect(report.checks.find((c) => c.id === 'no_archinex_mutation')?.passed).toBe(false);
+	});
+
+	it('détecte la réutilisation de process.env.NAUTOBOT_TOKEN lorsque options.adminToken est omis', async () => {
+		const previous = process.env.NAUTOBOT_TOKEN;
+		process.env.NAUTOBOT_TOKEN = 'prod-shared-admin-token-xyz';
+		try {
+			const envAdminConnector: CompliantWriteBackConnector = {
+				name: 'env-admin-connector',
+				version: '0.1.0',
+				token: 'prod-shared-admin-token-xyz',
+				executeWriteBack: async (ctx) =>
+					writeBackToNautobot(
+						{
+							baseUrl: ctx.baseUrl,
+							nautobotToken: ctx.nautobotToken,
+							objectPath: ctx.objectPath,
+							fetchImpl: ctx.fetchImpl
+						},
+						buildConnectorWriteBackPayload({
+							realizedStatus: ctx.realizedStatus ?? 'staged',
+							realizedRevision: ctx.revision,
+							connectorName: 'env-admin-connector',
+							connectorVersion: '0.1.0',
+							evidenceRef: ctx.evidenceRef,
+							realizedAt: ctx.realizedAt
+						})
+					)
+			};
+
+			const report = await runConnectorComplianceKit(envAdminConnector);
+			expect(report.passed).toBe(false);
+			expect(report.checks.find((c) => c.id === 'least_privilege_token')?.passed).toBe(false);
+		} finally {
+			if (previous === undefined) {
+				delete process.env.NAUTOBOT_TOKEN;
+			} else {
+				process.env.NAUTOBOT_TOKEN = previous;
+			}
+		}
+	});
+
 	it('garantit que connectors/ ne contient aucun import vers src/', () => {
 		const root = process.cwd();
 		const connectorsDir = resolve(root, 'connectors');

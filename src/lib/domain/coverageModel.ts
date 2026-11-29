@@ -345,7 +345,10 @@ export function computeRequirementCoverage(
 			}
 			if (
 				o.realizedRevision !== undefined &&
-				(o.realizedRevision === null || !Number.isFinite(o.realizedRevision) || o.realizedRevision <= 0)
+				(o.realizedRevision === null ||
+					!Number.isFinite(o.realizedRevision) ||
+					!Number.isInteger(o.realizedRevision) ||
+					o.realizedRevision < 1)
 			) {
 				return false;
 			}

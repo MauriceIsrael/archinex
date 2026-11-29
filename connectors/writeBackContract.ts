@@ -170,6 +170,16 @@ export function validateWriteBackPayload(
   }
 
   if (
+    !fieldErrors.has('realized_revision') &&
+    typeof record.realized_revision === 'number' &&
+    (!Number.isFinite(record.realized_revision) ||
+      !Number.isInteger(record.realized_revision) ||
+      record.realized_revision < 1)
+  ) {
+    fieldErrors.set('realized_revision', formatFieldValidationMessage('realized_revision', record));
+  }
+
+  if (
     !fieldErrors.has('realized_at') &&
     (typeof record.realized_at !== 'string' || Number.isNaN(Date.parse(record.realized_at)))
   ) {

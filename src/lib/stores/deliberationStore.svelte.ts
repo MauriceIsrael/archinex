@@ -29,25 +29,20 @@ import {
 	type SealedSnapshot,
 	type FreezeGatingResult
 } from '$lib/domain/freezeExport';
-import {
-	extractProjectionBlocks,
-	generateMermaidDiagram,
-	generateTargetArchitectureDiagram,
-	generateDeploymentSequenceDiagram,
-	generateStructurizrDSL,
-	generateStructurizrVisualMermaid,
-	generateC4xDSL,
-	generateSysMLv2,
-	generateSysMLVisualMermaid,
-	generateConfigJSON,
-	type ArchitectureProjectionPattern,
-	type ProjectionContext
+import type {
+	ArchitectureProjectionPattern,
+	ProjectionContext
 } from '$lib/domain/artifactProjections';
 import {
-	generatePetitesBriquesCanvas,
-	generatePetitesBriquesYAML,
-	type PetitesBriquesCanvas
-} from '$lib/domain/petitesBriquesBridge';
+	buildProjectionContext,
+	computeFocusedProjectionMermaid,
+	computeSubjectProjections
+} from '$lib/stores/deliberation/projectionHelpers';
+import {
+	buildHydratedLLMOpsDrafts,
+	mergeLLMOpsBoardSubjects,
+	mergeLLMOpsStatements
+} from '$lib/stores/deliberation/llmopsSyncHelpers';
 import {
 	type CorpusDocument,
 	type CorpusStats,
@@ -1682,50 +1677,17 @@ class DeliberationStore {
 	}
 
 	getProjectionContext(subjectId: string): ProjectionContext {
-		const eng = this.activeEngagement;
-		const subject = this.subjects.find((s) => s.id === subjectId);
-		const { decision, options = [] } = this.decisionContexts[subjectId] ?? {};
-		const edpCtx = this.edpContexts[subjectId];
-		const baseRequirements = (subject?.requirement_ids || []).map((id) => ({
-			clauseRef: id.split(':').pop() || id,
-			title: id
-		}));
-		const clauseRequirements = (edpCtx?.clauses || []).map((c: any) => ({
-			clauseRef: c.matchedRequirementId || c.clauseId || c.text,
-			title: c.text || c.clauseId,
-			axisUrn: c.matchedAxisUrn,
-			status: c.status,
-			matchedLeafTitle: c.matchedLeafTitle
-		}));
-
-		return {
-			projectId: eng?.id || this.activeEngagementId || 'default-project',
-			projectName: eng?.title || 'Engagement Archinex',
-			enterpriseName: eng?.title || 'Organisation',
-			// Les participants de l'engagement sont les architectes qui délibèrent, pas les utilisateurs du système : ils ne sont pas
-			// des acteurs du diagramme. Le modèle ne porte pas encore d'acteurs du système ; on n'en invente pas.
-			actors: [],
-			// Sans décision enregistrée, aucune option n'est « retenue » : le schéma ne l'invente pas. L'identifiant de l'arbitre n'est
-			// pas transmis (les projections n'en ont pas besoin et elles sont scellées, donc diffusées).
-			decision: decision
-				? {
-						retainedOptionId: decision.retainedOptionId,
-						retainedOptionTitle: options.find((o) => o.id === decision.retainedOptionId)?.title ?? decision.retainedOptionId,
-						rationale: decision.rationale,
-						reversibility: decision.reversibility,
-						decidedAt: decision.decidedAt,
-						arbiterRole: decision.arbiterRole
-					}
-				: null,
-			options: options.map((o) => ({ id: o.id, title: o.title, summary: o.summary, status: o.status })),
-			requirements: clauseRequirements.length > 0 ? clauseRequirements : baseRequirements,
-			decisionSlots: edpCtx?.decisionSlots,
-			ontologyAxes: edpCtx?.ontologyAxes,
-			catalogComponents: edpCtx?.catalogComponents,
-			sealSha256: this.frozenSnapshots[subjectId]?.sealSha256,
+		return buildProjectionContext({
+			subjectId,
+			activeEngagement: this.activeEngagement,
+			activeEngagementId: this.activeEngagementId,
+			subject: this.subjects.find((s) => s.id === subjectId),
+			decisionContext: this.decisionContexts[subjectId],
+			edpContext: this.edpContexts[subjectId],
+			frozenSnapshot: this.frozenSnapshots[subjectId],
 			detailedSpecText: this.getDetailedSpec(subjectId),
 			resolvedPattern: this.resolvedPatterns[subjectId]
-		};
+		});
 	}
 
 	/**
@@ -1828,27 +1790,13 @@ class DeliberationStore {
 		const draft = this.drafts[subjectId];
 		if (!subject || !draft) return null;
 
-		const sectionStatements = this.statements.filter(
-			(s) => s.section === subject.section_ref || s.triplet.subject === subject.id
+		return computeSubjectProjections(
+			subject,
+			draft,
+			this.statements,
+			this.getProjectionContext(subjectId),
+			this.frozenSnapshots[subjectId]?.sealedAt
 		);
-
-		const sealedAt = this.frozenSnapshots[subjectId]?.sealedAt;
-		const context = this.getProjectionContext(subjectId);
-
-		return {
-			mermaid: generateMermaidDiagram(subject, draft, sectionStatements, context),
-			targetArchitectureMermaid: generateTargetArchitectureDiagram(subject, draft, sectionStatements, context),
-			deploymentSequenceMermaid: generateDeploymentSequenceDiagram(subject, draft, sectionStatements, context),
-			structurizrDSL: generateStructurizrDSL(subject, draft, sectionStatements, context),
-			structurizrVisual: generateStructurizrVisualMermaid(subject, draft, sectionStatements, context),
-			c4xDSL: generateC4xDSL(subject, draft, sectionStatements, context),
-			sysmlV2: generateSysMLv2(subject, draft, sectionStatements, context),
-			sysmlVisual: generateSysMLVisualMermaid(subject, draft, sectionStatements, context),
-			configJSON: generateConfigJSON(subject, draft, sectionStatements, sealedAt, context),
-			petitesBriquesCanvas: generatePetitesBriquesCanvas(subject, draft, sectionStatements, context),
-			petitesBriquesYAML: generatePetitesBriquesYAML(generatePetitesBriquesCanvas(subject, draft, sectionStatements, context)),
-			projectionBlocks: extractProjectionBlocks(subject, draft, sectionStatements, context)
-		};
 	}
 
 	/**
@@ -1859,13 +1807,14 @@ class DeliberationStore {
 		const draft = this.drafts[subjectId];
 		if (!subject || !draft) return null;
 
-		const sectionStatements = this.statements.filter(
-			(s) => s.section === subject.section_ref || s.triplet.subject === subject.id
+		return computeFocusedProjectionMermaid(
+			subject,
+			draft,
+			this.statements,
+			this.getProjectionContext(subjectId),
+			kind,
+			axisId
 		);
-		const context = this.getProjectionContext(subjectId);
-		return kind === 'structurizr'
-			? generateStructurizrVisualMermaid(subject, draft, sectionStatements, context, axisId)
-			: generateSysMLVisualMermaid(subject, draft, sectionStatements, context, axisId);
 	}
 
 	openWhyInspector(statement: Statement) {
@@ -1944,114 +1893,10 @@ class DeliberationStore {
 				}
 			}
 
-			// Fusionner / hydrater les sujets de LLMOps dans le board
-			if (payload.board && payload.board.length > 0) {
-				const updatedSubjects = [...this.subjects];
-
-				for (const item of payload.board) {
-					const existingIndex = updatedSubjects.findIndex((s) => s.id === item.subject);
-					const sectionRef = item.dependent_sections?.[0] ? `§${item.dependent_sections[0]}` : '§4.x';
-					const role: ArchitectRole = (item.assigned_role as ArchitectRole) || 'lead_architect';
-
-					if (existingIndex >= 0) {
-						updatedSubjects[existingIndex] = {
-							...updatedSubjects[existingIndex],
-							name: item.name,
-							level: item.level as MaturityLevel,
-							is_stalled: item.is_stalled,
-							stall_days: item.days_at_level
-						};
-					} else {
-						updatedSubjects.push({
-							id: item.subject,
-							name: item.name,
-							section_ref: sectionRef,
-							level: item.level as MaturityLevel,
-							blocking_count: 0,
-							unlocks_count: 1,
-							waiting_for_role: role,
-							relative_effort: 'M',
-							last_transition_date: item.updated_at || new Date().toISOString(),
-							stall_days: item.days_at_level,
-							is_stalled: item.is_stalled,
-							dependent_subject_ids: []
-						});
-					}
-				}
-				this.subjects = updatedSubjects;
-			}
-
-			// Fusionner / hydrater les énoncés
-			if (payload.statements && payload.statements.length > 0) {
-				const existingStatementIds = new Set(this.statements.map((s) => s.id));
-				const newStatements: Statement[] = [];
-
-				for (const s of payload.statements) {
-					if (!existingStatementIds.has(s.id)) {
-						newStatements.push({
-							id: s.id,
-							section: s.section.startsWith('§') ? s.section : `§${s.section}`,
-							triplet: {
-								subject: s.subject,
-								predicate: s.predicate,
-								value: s.value
-							},
-							justification: {
-								basedOn: s.based_on || []
-							},
-							authority: {
-								author: s.author,
-								role: (s.role as ArchitectRole) || 'infra_expert_architect',
-								productionMode: 'human-authored'
-							},
-							maturity: {
-								subjectLevel: 'L2_decomposed',
-								confidence: s.confidence as any
-							},
-							revisability: {
-								antecedents: s.based_on || []
-							},
-							status: s.status === 'retracted' ? 'superseded' : (s.status as 'active' | 'under_review' | 'contested') || 'active',
-							createdAt: new Date().toISOString(),
-							updatedAt: new Date().toISOString()
-						});
-					}
-				}
-				if (newStatements.length > 0) {
-					this.statements = [...this.statements, ...newStatements];
-				}
-			}
-
-			// Hydrater les brouillons télégraphiques pour les sujets LLMOps
-			for (const bItem of payload.board || []) {
-				const stmts = (payload.statements || []).filter((s) => s.subject === bItem.subject);
-				const subConflicts = (payload.conflicts || []).filter((c) => c.detail.includes(bItem.subject));
-
-				if (!this.drafts[bItem.subject] || this.drafts[bItem.subject].retenu.length === 0) {
-					this.drafts[bItem.subject] = {
-						section_id: bItem.dependent_sections?.[0] ? `§${bItem.dependent_sections[0]}` : '§4.x',
-						subject: bItem.name,
-						maturity: bItem.level as MaturityLevel,
-						is_provisional: bItem.level !== 'L4_specified',
-						retenu: stmts.map((s) => `${s.predicate} : ${s.value}`),
-						suppose: [],
-						conflit: subConflicts.map((c) => ({
-							text: c.detail,
-							opposing_reference: c.id,
-							requires_arbitration: c.status === 'open'
-						})),
-						manque: bItem.open_question_ref
-							? [
-									{
-										id: bItem.open_question_ref,
-										question: `Question bloquante ${bItem.open_question_ref}`,
-										assigned_role: (bItem.assigned_role as ArchitectRole) || 'lead_architect'
-									}
-								]
-							: []
-					};
-				}
-			}
+			// Fusionner / hydrater les sujets, énoncés et brouillons télégraphiques de LLMOps
+			this.subjects = mergeLLMOpsBoardSubjects(this.subjects, payload.board);
+			this.statements = mergeLLMOpsStatements(this.statements, payload.statements);
+			this.drafts = buildHydratedLLMOpsDrafts(this.drafts, payload);
 
 			const sourceLabel = payload.source === 'live' ? 'Cloud Run (Direct)' : 'Instantané Hors-Ligne';
 			if (!options.silent) {

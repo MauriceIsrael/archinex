@@ -3,27 +3,42 @@
 	import ProjectEngagementHeader from '$lib/components/deliberation/ProjectEngagementHeader.svelte';
 	import DeliberationDashboardKpis from '$lib/components/deliberation/DeliberationDashboardKpis.svelte';
 	import MaturityBoardTable from '$lib/components/deliberation/MaturityBoardTable.svelte';
-	import DeliberationWorkbench from '$lib/components/deliberation/DeliberationWorkbench.svelte';
-	import CorpusAppropriationHub from '$lib/components/deliberation/CorpusAppropriationHub.svelte';
-	import RegulatoryFrameworksPanel from '$lib/components/deliberation/RegulatoryFrameworksPanel.svelte';
-	import ArtifactRegenerationHub from '$lib/components/deliberation/ArtifactRegenerationHub.svelte';
-	import HldFragmentView from '$lib/components/deliberation/HldFragmentView.svelte';
-	import Phase3SubjectSelector from '$lib/components/deliberation/Phase3SubjectSelector.svelte';
-	import Phase4RefinementHub from '$lib/components/deliberation/Phase4RefinementHub.svelte';
-	import Phase5ConsolidationHub from '$lib/components/deliberation/Phase5ConsolidationHub.svelte';
-	import LiveArchitectureLockView from '$lib/components/deliberation/LiveArchitectureLockView.svelte';
-	import WhyInspector from '$lib/components/deliberation/WhyInspector.svelte';
-	import FreezeSectionDialog from '$lib/components/deliberation/FreezeSectionDialog.svelte';
-	import ImpactGraphExplorer from '$lib/components/deliberation/ImpactGraphExplorer.svelte';
-	import CoverageMatrixView from '$lib/components/deliberation/CoverageMatrixView.svelte';
-	import RequirementsQuickAskModal from '$lib/components/deliberation/RequirementsQuickAskModal.svelte';
 	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 	import { page } from '$app/stores';
-	import { Layers, MessagesSquare, CheckCircle2, Cpu } from 'lucide-svelte';
 
 	let { data } = $props();
 	let isQuickAskOpen = $state(false);
 	let isLiveLockModalOpen = $state(false);
+
+	// Lazy-loaded posture hubs & modals to split the /deliberation server & client bundle into on-demand chunks
+	const loadRegulatoryFrameworksPanel = () =>
+		import('$lib/components/deliberation/RegulatoryFrameworksPanel.svelte');
+	const loadCorpusAppropriationHub = () =>
+		import('$lib/components/deliberation/CorpusAppropriationHub.svelte');
+	const loadImpactGraphExplorer = () =>
+		import('$lib/components/deliberation/ImpactGraphExplorer.svelte');
+	const loadCoverageMatrixView = () =>
+		import('$lib/components/deliberation/CoverageMatrixView.svelte');
+	const loadDeliberationWorkbench = () =>
+		import('$lib/components/deliberation/DeliberationWorkbench.svelte');
+	const loadPhase3SubjectSelector = () =>
+		import('$lib/components/deliberation/Phase3SubjectSelector.svelte');
+	const loadHldFragmentView = () =>
+		import('$lib/components/deliberation/HldFragmentView.svelte');
+	const loadArtifactRegenerationHub = () =>
+		import('$lib/components/deliberation/ArtifactRegenerationHub.svelte');
+	const loadPhase4RefinementHub = () =>
+		import('$lib/components/deliberation/Phase4RefinementHub.svelte');
+	const loadPhase5ConsolidationHub = () =>
+		import('$lib/components/deliberation/Phase5ConsolidationHub.svelte');
+	const loadWhyInspector = () =>
+		import('$lib/components/deliberation/WhyInspector.svelte');
+	const loadFreezeSectionDialog = () =>
+		import('$lib/components/deliberation/FreezeSectionDialog.svelte');
+	const loadRequirementsQuickAskModal = () =>
+		import('$lib/components/deliberation/RequirementsQuickAskModal.svelte');
+	const loadLiveArchitectureLockView = () =>
+		import('$lib/components/deliberation/LiveArchitectureLockView.svelte');
 
 	function handleGlobalKeydown(e: KeyboardEvent) {
 		const isCmdOrCtrlK = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k';
@@ -95,8 +110,12 @@
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
 	{#if deliberationStore.activePosture === 'appropriation'}
 		<div class="space-y-4 animate-in fade-in duration-150">
-			<RegulatoryFrameworksPanel />
-			<CorpusAppropriationHub />
+			{#await loadRegulatoryFrameworksPanel() then { default: RegulatoryFrameworksPanel }}
+				<RegulatoryFrameworksPanel />
+			{/await}
+			{#await loadCorpusAppropriationHub() then { default: CorpusAppropriationHub }}
+				<CorpusAppropriationHub />
+			{/await}
 		</div>
 
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
@@ -115,28 +134,34 @@
 			<!-- 2. Vue Graphe Causal & Analyse d'Impact (Périmètre Projet) -->
 			{:else if deliberationStore.deliberationViewMode === 'graph'}
 				<div class="space-y-4">
-					<ImpactGraphExplorer />
+					{#await loadImpactGraphExplorer() then { default: ImpactGraphExplorer }}
+						<ImpactGraphExplorer />
+					{/await}
 				</div>
 			<!-- 2b. Vue Couverture visuelle des exigences (Issue #402) -->
 			{:else if deliberationStore.deliberationViewMode === 'coverage'}
 				<div class="space-y-4">
-					<CoverageMatrixView
-						projectId={deliberationStore.activeEngagement?.id || deliberationStore.activeEngagementId || ''}
-						onNavigateSubject={(sid) => deliberationStore.selectSubject(sid)}
-						onNavigateDecision={(sid) => deliberationStore.selectSubject(sid)}
-						onNavigateNautobot={(url) => {
-							if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener,noreferrer');
-						}}
-					/>
+					{#await loadCoverageMatrixView() then { default: CoverageMatrixView }}
+						<CoverageMatrixView
+							projectId={deliberationStore.activeEngagement?.id || deliberationStore.activeEngagementId || ''}
+							onNavigateSubject={(sid) => deliberationStore.selectSubject(sid)}
+							onNavigateDecision={(sid) => deliberationStore.selectSubject(sid)}
+							onNavigateNautobot={(url) => {
+								if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener,noreferrer');
+							}}
+						/>
+					{/await}
 				</div>
 			<!-- 3. Vue Délibération par sujet (Périmètre Sujet) -->
 			{:else}
 				<div class="space-y-4">
-					<DeliberationWorkbench
-						sessionRole={data?.sessionRole}
-						sessionUser={data?.sessionUser}
-						onBackToBoard={() => deliberationStore.setDeliberationViewMode('board')}
-					/>
+					{#await loadDeliberationWorkbench() then { default: DeliberationWorkbench }}
+						<DeliberationWorkbench
+							sessionRole={data?.sessionRole}
+							sessionUser={data?.sessionUser}
+							onBackToBoard={() => deliberationStore.setDeliberationViewMode('board')}
+						/>
+					{/await}
 				</div>
 			{/if}
 		</div>
@@ -146,9 +171,15 @@
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
 	{:else if deliberationStore.activePosture === 'rendu'}
 		<div class="space-y-4 animate-in fade-in duration-150">
-			<Phase3SubjectSelector />
-			<HldFragmentView />
-			<ArtifactRegenerationHub />
+			{#await loadPhase3SubjectSelector() then { default: Phase3SubjectSelector }}
+				<Phase3SubjectSelector />
+			{/await}
+			{#await loadHldFragmentView() then { default: HldFragmentView }}
+				<HldFragmentView />
+			{/await}
+			{#await loadArtifactRegenerationHub() then { default: ArtifactRegenerationHub }}
+				<ArtifactRegenerationHub />
+			{/await}
 		</div>
 
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
@@ -156,10 +187,12 @@
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
 	{:else if deliberationStore.activePosture === 'refinement'}
 		<div class="space-y-4 animate-in fade-in duration-150">
-			<Phase4RefinementHub
-				sessionRole={data?.sessionRole}
-				sessionUser={data?.sessionUser}
-			/>
+			{#await loadPhase4RefinementHub() then { default: Phase4RefinementHub }}
+				<Phase4RefinementHub
+					sessionRole={data?.sessionRole}
+					sessionUser={data?.sessionUser}
+				/>
+			{/await}
 		</div>
 
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
@@ -167,14 +200,30 @@
 	<!-- ═════════════════════════════════════════════════════════════════════════ -->
 	{:else if deliberationStore.activePosture === 'consolidation'}
 		<div class="space-y-4 animate-in fade-in duration-150">
-			<Phase5ConsolidationHub />
+			{#await loadPhase5ConsolidationHub() then { default: Phase5ConsolidationHub }}
+				<Phase5ConsolidationHub />
+			{/await}
 		</div>
 	{/if}
 
-	<!-- Modales d'Inspection & Scellement -->
-	<WhyInspector />
-	<FreezeSectionDialog />
-	<RequirementsQuickAskModal open={isQuickAskOpen} onClose={() => (isQuickAskOpen = false)} />
+	<!-- Modales d'Inspection & Scellement (chargées uniquement à l'ouverture) -->
+	{#if deliberationStore.isWhyInspectorOpen}
+		{#await loadWhyInspector() then { default: WhyInspector }}
+			<WhyInspector />
+		{/await}
+	{/if}
+
+	{#if deliberationStore.isFreezeDialogOpen}
+		{#await loadFreezeSectionDialog() then { default: FreezeSectionDialog }}
+			<FreezeSectionDialog />
+		{/await}
+	{/if}
+
+	{#if isQuickAskOpen}
+		{#await loadRequirementsQuickAskModal() then { default: RequirementsQuickAskModal }}
+			<RequirementsQuickAskModal open={isQuickAskOpen} onClose={() => (isQuickAskOpen = false)} />
+		{/await}
+	{/if}
 
 	{#if isLiveLockModalOpen}
 		<div
@@ -195,9 +244,11 @@
 						✕ Fermer
 					</button>
 				</div>
-				<LiveArchitectureLockView
-					projectId={deliberationStore.activeEngagement?.id || deliberationStore.activeEngagementId || 'default'}
-				/>
+				{#await loadLiveArchitectureLockView() then { default: LiveArchitectureLockView }}
+					<LiveArchitectureLockView
+						projectId={deliberationStore.activeEngagement?.id || deliberationStore.activeEngagementId || 'default'}
+					/>
+				{/await}
 			</div>
 		</div>
 	{/if}

@@ -42,7 +42,7 @@ export async function seedDemo(client?: any) {
   console.log('🚀 ARCHINEX SEED:DEMO — Parcours Complet Bout-en-Bout (§14 Lulu Lot 3 ↔ Lot 1)');
   console.log('══════════════════════════════════════════════════════════════════════════════');
 
-  // 0. Auto-initialisation si la base est neuve/vierge (Mode Autonome Self-Contained)
+  // 0. Auto-initialisation si la base est neuve/vierge (Mode Autonome Self-Contained — SSOT relationnel #386)
   await db.project.upsert({
     where: { id: PROJECT_ID },
     create: {
@@ -53,6 +53,7 @@ export async function seedDemo(client?: any) {
       badge: 'Lulu · Démo Bout-en-Bout',
       description:
         "Programme national large bande PPDR (Mission Critical) au Luxembourg. Parcours complet d'arbitrage §14 Lot 3 ↔ Lot 1.",
+      defaultSubjectId: SUBJECT_ID,
       status: 'active',
       strategy: JSON.stringify({
         objectives: [
@@ -70,25 +71,9 @@ export async function seedDemo(client?: any) {
         ]
       })
     },
-    update: {}
-  });
-
-  await db.engagement.upsert({
-    where: { id: PROJECT_ID },
-    create: {
-      id: PROJECT_ID,
-      title: 'Lulu (avec options et critères proposés)',
-      shortName: 'Lulu §14 Démo',
-      type: 'project_rfp',
-      badge: 'Lulu · Démo Bout-en-Bout',
-      description:
-        "Programme national large bande PPDR (Mission Critical) au Luxembourg. Parcours complet d'arbitrage §14 Lot 3 ↔ Lot 1.",
-      status: 'active',
-      defaultSubjectId: SUBJECT_ID,
-      drafts: '{}',
-      subjects: '[]'
-    },
-    update: {}
+    update: {
+      defaultSubjectId: SUBJECT_ID
+    }
   });
 
   await db.subject.upsert({
@@ -101,8 +86,8 @@ export async function seedDemo(client?: any) {
       domain: 'general',
       problemStatement:
         'Comment le Lot 1 expose-t-il aux Lots 2/3, aux RAN tiers (FRMCS, in-house) et aux cellules intermittentes un point d\'accès unique, sécurisé et supervisé, qui couvre l\'hébergement physique en datacentre et la connectivité logique, sans élargir le périmètre de sécurité du Lot 1 ni dégrader la supervision NOC ?',
-      maturityLevel: 'L1_framed',
-      deliberationStatus: 'open',
+      maturityLevel: 'L3_decided',
+      deliberationStatus: 'arbitrated',
       waitingForRole: 'lead_architect',
       requirementRefs: JSON.stringify([
         'REQ-Lot1-557',
@@ -118,7 +103,10 @@ export async function seedDemo(client?: any) {
         'REQ-Lot1-1343'
       ])
     },
-    update: {}
+    update: {
+      maturityLevel: 'L3_decided',
+      deliberationStatus: 'arbitrated'
+    }
   });
 
   // Si la base ne contient aucun utilisateur démo, initialiser l'admin pour l'accès IHM direct
@@ -197,95 +185,60 @@ export async function seedDemo(client?: any) {
   });
   console.log(`✅ [Phase 2 · Délibération] Décision arbitrée : "${RETAINED_OPTION_TITLE}" (Motivation : "${decisionRecord.rationale}")`);
 
-  // 3. Mettre à jour la Spécification Détaillée (Phase 3 HLD) dans l'Engagement JSON
-  const engagement = await db.engagement.findUnique({
-    where: { id: PROJECT_ID }
+  // 3. Mettre à jour la Spécification Détaillée (Phase 3 HLD) dans SubjectDraft (SSOT relationnel #386)
+  const existingDraft = await db.subjectDraft.findUnique({
+    where: { subjectId: SUBJECT_ID }
   });
+  const existingRetenu = existingDraft ? JSON.parse(existingDraft.retenu || '[]') : [];
+  const existingSuppose = existingDraft ? JSON.parse(existingDraft.suppose || '[]') : [];
+  const existingConflit = existingDraft ? JSON.parse(existingDraft.conflit || '[]') : [];
+  const existingManque = existingDraft ? JSON.parse(existingDraft.manque || '[]') : [];
 
-  if (engagement) {
-    const drafts = JSON.parse(engagement.drafts || '{}');
-    const existingDraft = drafts[SUBJECT_ID] || {};
-    drafts[SUBJECT_ID] = {
-      section_id: '§14',
-      subject: 'Hébergement Lots 2/3, RAN tiers et cellules mobiles : sécurité contre souplesse',
-      maturity: 'L3_decided',
-      is_provisional: false,
-      ...existingDraft,
-      retainedOptionId: RETAINED_OPTION_ID,
-      retainedOption: RETAINED_OPTION_TITLE,
-      rationale: "c'est la bonne",
-      reversibility: 'reversible',
-      regulatoryStatus: 'Compliant',
+  const retenu =
+    Array.isArray(existingRetenu) && existingRetenu.length > 0 ? existingRetenu : [RETAINED_OPTION_TITLE];
+  const suppose =
+    Array.isArray(existingSuppose) && existingSuppose.length > 0
+      ? existingSuppose
+      : [
+          {
+            text: 'Chiffrement IPsec ESP et médiation DEA S6a obligatoires',
+            consequence: 'Terminaison IPsec sur SecGW-Lot1 et filtrage Diameter S6a sur DEA-Lot1',
+            cost_hint: '+45 k€'
+          }
+        ];
+  const conflit = Array.isArray(existingConflit) ? existingConflit : [];
+  const manque = Array.isArray(existingManque) ? existingManque : [];
+
+  await db.subjectDraft.upsert({
+    where: { subjectId: SUBJECT_ID },
+    create: {
+      subjectId: SUBJECT_ID,
+      isProvisional: false,
+      retenu: JSON.stringify(retenu),
+      suppose: JSON.stringify(suppose),
+      conflit: JSON.stringify(conflit),
+      manque: JSON.stringify(manque),
       detailedSpec: DETAILED_SPEC_MARKDOWN,
       updatedBy: 'Directeur Programme (seed:demo)',
-      updatedAt: new Date().toISOString(),
-      retenu:
-        Array.isArray(existingDraft.retenu) && existingDraft.retenu.length > 0
-          ? existingDraft.retenu
-          : [RETAINED_OPTION_TITLE],
-      suppose:
-        Array.isArray(existingDraft.suppose) && existingDraft.suppose.length > 0
-          ? existingDraft.suppose
-          : [
-              {
-                text: 'Chiffrement IPsec ESP et médiation DEA S6a obligatoires',
-                consequence:
-                  'Terminaison IPsec sur SecGW-Lot1 et filtrage Diameter S6a sur DEA-Lot1',
-                cost_hint: '+45 k€'
-              }
-            ],
-      conflit: Array.isArray(existingDraft.conflit) ? existingDraft.conflit : [],
-      manque: Array.isArray(existingDraft.manque) ? existingDraft.manque : []
-    };
-
-    const parsed = JSON.parse(engagement.subjects || '[]');
-    let subjectsList: any[] = Array.isArray(parsed)
-      ? parsed
-      : typeof parsed === 'object' && parsed !== null
-      ? Object.values(parsed)
-      : [];
-
-    let targetSubject = subjectsList.find((s) => s.id === SUBJECT_ID);
-    if (!targetSubject) {
-      targetSubject = {
-        id: SUBJECT_ID,
-        section_ref: '§14',
-        name: 'Hébergement Lots 2/3, RAN tiers et cellules mobiles : sécurité contre souplesse',
-        level: 'L3_decided',
-        blocking_count: 0,
-        unlocks_count: 0,
-        waiting_for_role: 'lead_architect',
-        relative_effort: 'M',
-        last_transition_date: new Date().toISOString(),
-        stall_days: 0,
-        is_stalled: false,
-        dependent_subject_ids: [],
-        status: 'decided',
-        requirement_ids: ['REQ-Lot1-1274', 'REQ-Lot1-1343'],
-        problem_statement:
-          'Comment héberger et interconnecter les équipements des Lots 2/3 tout en garantissant le chiffrement IPsec ESP, la médiation DEA S6a et la réconciliation SLA/NOC ?'
-      };
-      subjectsList.push(targetSubject);
+      version: 1
+    },
+    update: {
+      isProvisional: false,
+      retenu: JSON.stringify(retenu),
+      suppose: JSON.stringify(suppose),
+      conflit: JSON.stringify(conflit),
+      manque: JSON.stringify(manque),
+      detailedSpec: DETAILED_SPEC_MARKDOWN,
+      updatedBy: 'Directeur Programme (seed:demo)'
     }
+  });
 
-    targetSubject.decision = {
-      retainedOptionId: RETAINED_OPTION_ID,
-      retainedOptionTitle: RETAINED_OPTION_TITLE,
-      rationale: "c'est la bonne",
-      reversibility: 'reversible',
-      regulatoryStatus: 'Compliant',
-      detailedSpec: DETAILED_SPEC_MARKDOWN
-    };
-
-    await db.engagement.update({
-      where: { id: PROJECT_ID },
-      data: {
-        defaultSubjectId: SUBJECT_ID,
-        drafts: JSON.stringify(drafts),
-        subjects: JSON.stringify(subjectsList)
-      }
-    });
-  }
+  await db.project.update({
+    where: { id: PROJECT_ID },
+    data: {
+      defaultSubjectId: SUBJECT_ID
+    }
+  });
   console.log(`✅ [Phase 3 · Spécification HLD] Spécification L3/L4 enregistrée (4 sections + objets cibles)`);
 
   // 4. Phase 4 : Raffinement Ontologique Multi-Axes, Hydratation Exhaustive (7 classes d'objets) & Oracle OPA

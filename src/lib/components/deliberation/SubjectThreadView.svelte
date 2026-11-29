@@ -29,7 +29,6 @@
 	} from './thread/types';
 	import type { CascadeResult, DiscoveryTreeData } from '$lib/domain/cascade';
 	import {
-		computeMaturityCriteria,
 		type MaturityTransitionsReport,
 		type MaturityCriterion,
 		type MilestoneContextualAction
@@ -186,8 +185,17 @@
 					await loadArgumentsAndContext();
 					return;
 				}
-				deliberationStore.setSubjectLevel(subjectId, 'L4_specified');
-				await loadArgumentsAndContext();
+				const data = await res.json().catch(() => ({}));
+				if (data?.subject?.maturityLevel || data?.maturityResult || data?.criteriaReport) {
+					deliberationStore.applyServerMaturity(subjectId, {
+						maturityLevel: data.subject?.maturityLevel,
+						awaitingReview: data.subject?.awaitingReview,
+						deliberationStatus: data.subject?.deliberationStatus,
+						maturityResult: data.maturityResult,
+						criteriaReport: data.criteriaReport
+					});
+				}
+				await loadArgumentsAndContext({ force: true });
 			} catch (err) {
 				console.warn('[Homologation L4] Erreur backend :', err);
 				deliberationStore.logNotification(
@@ -245,79 +253,9 @@
 		return [...groups.entries()];
 	});
 
-	const computedReport = $derived.by<MaturityTransitionsReport | null>(() => {
-		if (!activeSubject) return null;
-		const problem = activeDraft?.manque?.[0]?.question || activeSubject.name;
-		const doctrineCount = (activeDraft?.retenu?.length || 0) + (allowedKbRefs?.length || 0) + 1;
-		return computeMaturityCriteria({
-			subject: {
-				id: activeSubject.id,
-				name: activeSubject.name,
-				problemStatement: problem,
-				scope: activeSubject.section_ref,
-				sectionRef: activeSubject.section_ref,
-				level: activeSubject.level,
-				hubLevel: activeSubject.level,
-				is_stalled: activeSubject.is_stalled,
-				stall_days: activeSubject.stall_days
-			},
-			criteria: matrixCriteria.map((c) => ({ id: c.id, name: c.name })),
-			options: subjectOptions.map((o) => ({ id: o.id, title: o.title, status: o.status })),
-			arguments: argumentsList,
-			doctrineConstraintsCount: doctrineCount,
-			specificationPresent: Boolean(detailedSpecText && detailedSpecText.trim().length > 0),
-			derivedSubjects: deliberationStore.subjects
-				.filter(
-					(s) =>
-						s.id !== activeSubject.id &&
-						(s.parent_subject_id === activeSubject.id ||
-							(activeSubject.section_ref && s.section_ref?.startsWith(activeSubject.section_ref + '.')))
-				)
-				.map((s) => ({ id: s.id, level: s.level })),
-			decision: subjectDecision
-				? {
-						retainedOptionId: subjectDecision.retainedOptionId,
-						authorId: subjectDecision.arbiterId,
-						authorRole: subjectDecision.arbiterRole,
-						affirmedBy: subjectDecision.validatedBy,
-						status: subjectDecision.validatedBy ? 'active' : 'proposed'
-					}
-				: null,
-			actor: {
-				userId: sessionUser?.id || 'current-user',
-				role: userRole,
-				isHuman: isHumanUser
-			}
-		});
-	});
-
+	// La maturité affichée provient strictement du rapport serveur unique (`workbench` / `deliberationStore.subjectMaturityReports`) (#386).
 	const effectiveReport = $derived.by<MaturityTransitionsReport | null>(() => {
-		const base = computedReport || criteriaReport;
-		if (!base) return null;
-		if (!detailedSpecText || detailedSpecText.trim().length === 0) return base;
-		const l4 = base.transitions?.L4_specified;
-		if (!l4) return base;
-		const specCrit = l4.criteria.find((c) => c.id === 'specification_drafted');
-		if (!specCrit || specCrit.satisfied) return base;
-
-		const updatedCriteria = l4.criteria.map((c) =>
-			c.id === 'specification_drafted' ? { ...c, satisfied: true } : c
-		);
-		const updatedMissing = l4.missingReasons.filter(
-			(r) => !r.includes('Spécification technique rédigée')
-		);
-		return {
-			...base,
-			transitions: {
-				...base.transitions,
-				L4_specified: {
-					...l4,
-					criteria: updatedCriteria,
-					missingReasons: updatedMissing,
-					allowed: updatedMissing.length === 0
-				}
-			}
-		};
+		return deliberationStore.subjectMaturityReports[subjectId]?.criteriaReport ?? criteriaReport;
 	});
 
 	const openObjections = $derived(
@@ -398,6 +336,14 @@
 			requirementsUnresolvedRefs = cachedWb.requirementsUnresolvedRefs;
 			requirementsDossierPresent = cachedWb.requirementsDossierPresent;
 			isLoadingArguments = false;
+			if (cachedWb.subjectLevel || cachedWb.maturityResult || cachedWb.criteriaReport) {
+				deliberationStore.applyServerMaturity(targetSubjectId, {
+					level: cachedWb.subjectLevel,
+					awaitingReview: cachedWb.awaitingReview,
+					maturityResult: cachedWb.maturityResult,
+					criteriaReport: cachedWb.criteriaReport
+				});
+			}
 		} else if (!force) {
 			argumentsList = [];
 			subjectOptions = [];
@@ -494,6 +440,9 @@
 
 				const nextWb: CachedWorkbench = {
 					singleOptionRationale: wb.subject?.singleOptionRationale ?? null,
+					subjectLevel: wb.subject?.maturityLevel,
+					awaitingReview: Boolean(wb.subject?.awaitingReview),
+					maturityResult: wb.maturityResult || null,
 					arguments: Array.isArray(wb.arguments) ? wb.arguments : [],
 					options: Array.isArray(wb.options) ? wb.options : [],
 					criteria: Array.isArray(wb.criteria) ? wb.criteria : [],
@@ -521,12 +470,14 @@
 				requirementsDossierPresent = nextWb.requirementsDossierPresent;
 				workbenchCache.set(cacheKey, nextWb);
 
-				if (wb.subject?.maturityLevel) {
-					deliberationStore.applyServerSubjectLevel(
-						targetSubjectId,
-						wb.subject.maturityLevel,
-						wb.subject.deliberationStatus
-					);
+				if (wb.subject?.maturityLevel || wb.maturityResult || wb.criteriaReport) {
+					deliberationStore.applyServerMaturity(targetSubjectId, {
+						maturityLevel: wb.subject?.maturityLevel,
+						awaitingReview: wb.subject?.awaitingReview,
+						deliberationStatus: wb.subject?.deliberationStatus,
+						maturityResult: wb.maturityResult || null,
+						criteriaReport: wb.criteriaReport || null
+					});
 				}
 			}
 		} catch (err: any) {
@@ -572,6 +523,13 @@
 			if (dRes.ok) {
 				const dData = await dRes.json();
 				subjectDecision = dData.decision || null;
+				if (dData.maturityResult || dData.subjectLevel) {
+					deliberationStore.applyServerMaturity(subjectId, {
+						subjectLevel: dData.subjectLevel,
+						awaitingReview: dData.awaitingReview,
+						maturityResult: dData.maturityResult
+					});
+				}
 			}
 		} catch (err) {
 			console.warn('[Matrice] Erreur rafraîchissement:', err);
@@ -647,8 +605,17 @@
 				await loadArgumentsAndContext();
 				return;
 			}
-			deliberationStore.setSubjectLevel(subjectId, targetLevel);
-			await loadArgumentsAndContext();
+			const data = await res.json().catch(() => ({}));
+			if (data?.subject?.maturityLevel || data?.maturityResult || data?.criteriaReport) {
+				deliberationStore.applyServerMaturity(subjectId, {
+					maturityLevel: data.subject?.maturityLevel,
+					awaitingReview: data.subject?.awaitingReview,
+					deliberationStatus: data.subject?.deliberationStatus,
+					maturityResult: data.maturityResult,
+					criteriaReport: data.criteriaReport
+				});
+			}
+			await loadArgumentsAndContext({ force: true });
 			deliberationStore.logNotification(`Jalon ${targetLevel} validé avec succès !`, 'success');
 		} catch {
 			deliberationStore.logNotification(
@@ -865,13 +832,21 @@
 			const updated = await res.json();
 			const idx = argumentsList.findIndex((a) => a.id === arg.id);
 			if (idx !== -1) argumentsList[idx] = updated;
+			if (updated?.subjectLevel || updated?.maturityResult) {
+				deliberationStore.applyServerMaturity(subjectId, {
+					subjectLevel: updated.subjectLevel,
+					awaitingReview: updated.awaitingReview,
+					maturityResult: updated.maturityResult
+				});
+			}
+			void loadArgumentsAndContext({ force: true });
 			deliberationStore.logNotification(`Statut de l'objection mis à jour : ${resolution}`, 'success');
 		} catch (err: any) {
 			deliberationStore.logNotification(err.message, 'warning');
 		}
 	}
 
-	function handleArgumentCreated(created: Argument, triggeredArgs?: Argument[]) {
+	function handleArgumentCreated(created: Argument & { subjectLevel?: MaturityLevel; awaitingReview?: boolean; maturityResult?: any }, triggeredArgs?: Argument[]) {
 		argumentsList = [...argumentsList, created];
 		if (triggeredArgs && triggeredArgs.length > 0) {
 			argumentsList = [...argumentsList, ...triggeredArgs];
@@ -880,7 +855,15 @@
 				'info'
 			);
 		}
+		if (created?.subjectLevel || created?.maturityResult) {
+			deliberationStore.applyServerMaturity(subjectId, {
+				subjectLevel: created.subjectLevel,
+				awaitingReview: created.awaitingReview,
+				maturityResult: created.maturityResult
+			});
+		}
 		syncWorkbenchCache();
+		void loadArgumentsAndContext({ force: true });
 	}
 
 	async function handleInvokeAgent(role: 'challenger' | 'proposer' | 'verifier' | 'synthesizer') {
@@ -966,7 +949,6 @@
 
 	async function handleSplitCreated(childAId: string, childBId: string) {
 		isSplitDialogOpen = false;
-		await handleTransitionMaturity('L2_decomposed');
 		try {
 			const res = await fetch(`/api/projects/${projectId}/subjects/${subjectId}/arguments`, {
 				method: 'POST',
@@ -1155,6 +1137,7 @@
 	<div class="shrink-0">
 		<MaturityStepper
 			report={effectiveReport}
+			fallbackLevel={deliberationStore.subjectMaturityReports[subjectId]?.level ?? activeSubject?.level}
 			{userRole}
 			{isHumanUser}
 			{invokingAgentRole}

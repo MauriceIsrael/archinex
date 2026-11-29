@@ -41,16 +41,10 @@ export async function exportEngagementBundle(
 		}
 	});
 
-	let title: string;
-	if (project) {
-		title = project.title;
-	} else {
-		const engagementRecord = await prisma.engagement.findUnique({ where: { id: options.projectId } });
-		if (!engagementRecord) {
-			throw new Error(`NOT_FOUND: Projet ou engagement '${options.projectId}' introuvable.`);
-		}
-		title = engagementRecord.title;
+	if (!project || project.status === 'deleted') {
+		throw new Error(`NOT_FOUND: Projet '${options.projectId}' introuvable.`);
 	}
+	const title = project.title;
 
 	const sources = project ? await listRequirementSources(project.id) : [];
 	const now = options.now ?? new Date();

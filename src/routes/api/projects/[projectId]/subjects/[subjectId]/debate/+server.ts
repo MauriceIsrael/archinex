@@ -5,6 +5,7 @@ import { orchestrateDebate, invokeSpecificAgent } from '$lib/server/agents/debat
 import { StartDebateSchema } from '$lib/schemas/debateApiSchemas';
 import { getActorInfo } from '$lib/server/projects/actorHelper';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { computeSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const GET: RequestHandler = async (event) => {
 	const auth = await authorizeProjectAccess(event, event.params.projectId);
@@ -59,10 +60,21 @@ export const POST: RequestHandler = async (event) => {
 						? "Le vérificateur n'a produit aucun constat : vérifiez que le sujet comporte au moins une option d'architecture et une règle doctrinale applicable (#base)."
 						: `L'agent @${body.agentRole} n'a produit aucune contribution sur ce sujet.`
 					: undefined;
+			const maturity = await computeSubjectMaturity({
+				projectId,
+				subjectId,
+				actor,
+				includeSemanticClassification: false,
+				includeFrameworks: false,
+				syncDbIfDrifted: false
+			});
 			return json(
 				{
 					status: 'ok',
 					arguments: agentArgs,
+					subjectLevel: maturity.level,
+					awaitingReview: maturity.awaitingReview,
+					maturityResult: maturity.maturityResult,
 					...(message ? { message } : {})
 				},
 				{ status: 201 }
@@ -84,7 +96,23 @@ export const POST: RequestHandler = async (event) => {
 			maxRounds,
 			actor
 		});
-		return json(result, { status: 201 });
+		const maturity = await computeSubjectMaturity({
+			projectId,
+			subjectId,
+			actor,
+			includeSemanticClassification: false,
+			includeFrameworks: false,
+			syncDbIfDrifted: false
+		});
+		return json(
+			{
+				...result,
+				subjectLevel: maturity.level,
+				awaitingReview: maturity.awaitingReview,
+				maturityResult: maturity.maturityResult
+			},
+			{ status: 201 }
+		);
 	} catch (err: any) {
 		return json({ message: err.message }, { status: 400 });
 	}

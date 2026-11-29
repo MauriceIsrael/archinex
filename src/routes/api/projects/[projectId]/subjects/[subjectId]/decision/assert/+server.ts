@@ -11,6 +11,7 @@ import { DEFAULT_ARCHINEX_VOCABULARY } from '$lib/server/agents/factExtractor';
 import { formatDecisionAffirmedMilestone } from '$lib/domain/debate';
 import { proposeAndPersistComplementaryQuestions } from '$lib/server/cascade/cascadeService';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { computeSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const POST: RequestHandler = async (event) => {
 	const { params } = event;
@@ -261,11 +262,23 @@ export const POST: RequestHandler = async (event) => {
 		console.warn('[CascadeProposer] Erreur asynchrone post-affirmation ignorée :', err?.message || err);
 	});
 
+	const snapshot = await computeSubjectMaturity({
+		projectId,
+		subjectId,
+		actor,
+		includeSemanticClassification: false,
+		syncDbIfDrifted: true
+	});
+
 	return json({
 		status: 'ok',
 		decisionId: decision.id,
 		validatedBy: actorEmail,
 		affirmedFactsCount: affirmedFacts.length,
-		milestone: milestoneText
+		milestone: milestoneText,
+		subjectLevel: snapshot.level,
+		awaitingReview: snapshot.awaitingReview,
+		maturityResult: snapshot.maturityResult,
+		criteriaReport: snapshot.criteriaReport
 	});
 };

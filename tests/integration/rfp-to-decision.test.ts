@@ -72,7 +72,6 @@ describe('Du RFP factorisé à la décision formelle', () => {
 	afterAll(async () => {
 		vi.restoreAllMocks();
 		await prisma.project.deleteMany({ where: { id: projectId } });
-		await prisma.engagement.deleteMany({ where: { id: projectId } });
 	});
 
 	it('importe les sujets avec énoncé, nature, dépendances et la proposition du modèle', async () => {

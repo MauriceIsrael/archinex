@@ -8,8 +8,8 @@ import {
 	UnauthorizedArbitrationError
 } from '$lib/server/projects/arbitrationDb';
 import { CreateDecisionSchema } from '$lib/schemas/decisionApiSchemas';
-import { canDecideAlone } from '$lib/domain/options';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { computeSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const GET: RequestHandler = async (event) => {
 	const auth = await authorizeProjectAccess(event, event.params.projectId);
@@ -18,8 +18,11 @@ export const GET: RequestHandler = async (event) => {
 
 	const { subjectId } = params;
 	try {
-		const ctx = await getSubjectArbitrationContext(subjectId);
+		const actor = await resolveProjectActor(event, params.projectId!);
+		const ctx = await getSubjectArbitrationContext(subjectId, actor);
 		return json({
+			subjectLevel: ctx.maturityResult.level,
+			awaitingReview: Boolean(ctx.maturityResult.awaitingReview),
 			maturityResult: ctx.maturityResult,
 			decision: ctx.decision,
 			criteria: ctx.criteria,
@@ -73,9 +76,23 @@ export const POST: RequestHandler = async (event) => {
 
 	try {
 		const decision = await recordArbitrationDecision(subjectId, parsed.data, actor);
-		// Le Lead Architect décide seul ; la décision d'un autre architecte attend la revue d'un décideur distinct.
-		const awaitingReview = !canDecideAlone(actor.role);
-		return json({ decision, awaitingReview, subjectLevel: awaitingReview ? 'L2_decomposed' : 'L3_decided' }, { status: 201 });
+		const snapshot = await computeSubjectMaturity({
+			projectId,
+			subjectId,
+			actor,
+			includeSemanticClassification: false,
+			syncDbIfDrifted: false
+		});
+		return json(
+			{
+				decision,
+				awaitingReview: snapshot.awaitingReview,
+				subjectLevel: snapshot.level,
+				maturityResult: snapshot.maturityResult,
+				criteriaReport: snapshot.criteriaReport
+			},
+			{ status: 201 }
+		);
 	} catch (err: any) {
 		if (err instanceof MaturityUnreadyError) {
 			return json(

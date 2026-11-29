@@ -90,33 +90,270 @@ export async function seedProject(targetArg: string, client?: PrismaClient) {
 		});
 	}
 
-	// 2. Sauvegarder l'engagement dans Prisma (idempotent upsert)
-	const engagementData = {
-		id: projectMeta.id,
-		title: projectMeta.title || 'Projet sans titre',
-		shortName: projectMeta.shortName || projectMeta.title || 'Projet',
-		type: projectMeta.type || 'project_rfp',
-		badge: projectMeta.badge || 'PROJET',
-		description: projectMeta.description || '',
-		defaultSubjectId: projectMeta.defaultSubjectId || subjects[0]?.id || null,
-		defaultDocId: projectMeta.defaultDocId || corpusDocuments[0]?.id || null,
-		status: projectMeta.status || 'active',
-		strategy: JSON.stringify(projectMeta.strategy || {}),
-		participants: JSON.stringify(projectMeta.participants || []),
-		subjects: JSON.stringify(subjects),
-		drafts: JSON.stringify(drafts),
-		statements: JSON.stringify(statements),
-		dialogueMessages: JSON.stringify(dialogueMessages)
-	};
+	// 2. Sauvegarder le projet & entités relationnelles dans Prisma (SSOT #386, zéro double écriture Engagement)
+	const projectId = projectMeta.id;
+	const defaultSubjectId = projectMeta.defaultSubjectId || subjects[0]?.id || null;
+	const defaultDocId = projectMeta.defaultDocId || corpusDocuments[0]?.id || null;
 
-	await prisma.engagement.upsert({
-		where: { id: projectMeta.id },
-		create: engagementData,
-		update: engagementData
+	await prisma.project.upsert({
+		where: { id: projectId },
+		create: {
+			id: projectId,
+			title: projectMeta.title || 'Projet sans titre',
+			shortName: projectMeta.shortName || projectMeta.title || 'Projet',
+			type: projectMeta.type || 'project_rfp',
+			badge: projectMeta.badge || 'PROJET',
+			description: projectMeta.description || '',
+			defaultSubjectId,
+			defaultDocId,
+			status: projectMeta.status || 'active',
+			strategy: JSON.stringify(projectMeta.strategy || {}),
+			version: 1
+		},
+		update: {
+			title: projectMeta.title || 'Projet sans titre',
+			shortName: projectMeta.shortName || projectMeta.title || 'Projet',
+			type: projectMeta.type || 'project_rfp',
+			badge: projectMeta.badge || 'PROJET',
+			description: projectMeta.description || '',
+			defaultSubjectId,
+			defaultDocId,
+			status: projectMeta.status || 'active',
+			strategy: JSON.stringify(projectMeta.strategy || {})
+		}
 	});
 
-	console.log(`✅ [seed] Projet "${projectMeta.title}" (${projectMeta.id}) chargé avec succès :`);
+	for (const p of (projectMeta.participants || []) as Array<Record<string, any>>) {
+		const email = typeof p.email === 'string' && p.email.trim() ? p.email.trim().toLowerCase() : null;
+		const userId =
+			typeof p.userId === 'string' && p.userId.trim()
+				? p.userId.trim()
+				: typeof p.id === 'string' && p.id.trim()
+					? p.id.trim()
+					: email
+						? `pending:${email}`
+						: null;
+		if (!userId) continue;
+
+		await prisma.projectMember.upsert({
+			where: { projectId_userId: { projectId, userId } },
+			create: {
+				projectId,
+				userId,
+				name: typeof p.name === 'string' && p.name.trim() ? p.name.trim() : null,
+				email,
+				role: typeof p.role === 'string' && p.role ? p.role : 'contributor',
+				domains: JSON.stringify(Array.isArray(p.domains) ? p.domains : [])
+			},
+			update: {
+				name: typeof p.name === 'string' && p.name.trim() ? p.name.trim() : null,
+				email,
+				role: typeof p.role === 'string' && p.role ? p.role : 'contributor',
+				domains: JSON.stringify(Array.isArray(p.domains) ? p.domains : [])
+			}
+		});
+	}
+
+	const validSubjectIds = new Set<string>();
+	for (const s of subjects) {
+		if (!s?.id) continue;
+		validSubjectIds.add(s.id);
+		const maturityLevel = s.level || s.maturityLevel || 'L0_named';
+		const deliberationStatus =
+			s.deliberationStatus ||
+			(maturityLevel === 'L4_specified'
+				? 'specified'
+				: maturityLevel === 'L3_decided' || maturityLevel === 'L5_archived'
+					? 'arbitrated'
+					: 'open');
+
+		await prisma.subject.upsert({
+			where: { id: s.id },
+			create: {
+				id: s.id,
+				projectId,
+				sectionRef: s.section_ref || s.sectionRef || '§0.0',
+				name: s.name || 'Sujet sans titre',
+				domain: s.domain || 'general',
+				problemStatement: s.problemStatement || s.problem_statement || '',
+				maturityLevel,
+				deliberationStatus,
+				waitingForRole: s.waiting_for_role || s.waitingForRole || 'lead_architect',
+				requirementRefs: JSON.stringify(
+					Array.isArray(s.requirement_refs || s.requirementRefs)
+						? s.requirement_refs || s.requirementRefs
+						: []
+				),
+				nature: typeof s.nature === 'string' ? s.nature : null,
+				dependsOn: JSON.stringify(
+					Array.isArray(s.depends_on || s.dependsOn) ? s.depends_on || s.dependsOn : []
+				),
+				singleOptionRationale:
+					typeof (s.singleOptionRationale || s.single_option_rationale) === 'string'
+						? s.singleOptionRationale || s.single_option_rationale
+						: null,
+				relativeEffort: s.relative_effort || s.relativeEffort || 'M',
+				blockingCount: s.blocking_count ?? s.blockingCount ?? 0,
+				unlocksCount: s.unlocks_count ?? s.unlocksCount ?? 0,
+				version: 1
+			},
+			update: {
+				sectionRef: s.section_ref || s.sectionRef || '§0.0',
+				name: s.name || 'Sujet sans titre',
+				domain: s.domain || 'general',
+				problemStatement: s.problemStatement || s.problem_statement || '',
+				maturityLevel,
+				deliberationStatus,
+				waitingForRole: s.waiting_for_role || s.waitingForRole || 'lead_architect',
+				relativeEffort: s.relative_effort || s.relativeEffort || 'M',
+				blockingCount: s.blocking_count ?? s.blockingCount ?? 0,
+				unlocksCount: s.unlocks_count ?? s.unlocksCount ?? 0
+			}
+		});
+	}
+
+	for (const [subjectId, draft] of Object.entries(drafts || {})) {
+		if (!draft || typeof draft !== 'object' || !validSubjectIds.has(subjectId)) continue;
+		const detailedSpec =
+			typeof draft.detailedSpec === 'string'
+				? draft.detailedSpec
+				: typeof draft.detailed_spec === 'string'
+					? draft.detailed_spec
+					: null;
+		await prisma.subjectDraft.upsert({
+			where: { subjectId },
+			create: {
+				subjectId,
+				isProvisional: Boolean(draft.isProvisional ?? true),
+				retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
+				suppose: JSON.stringify(Array.isArray(draft.suppose) ? draft.suppose : []),
+				conflit: JSON.stringify(Array.isArray(draft.conflit) ? draft.conflit : []),
+				manque: JSON.stringify(Array.isArray(draft.manque) ? draft.manque : []),
+				varianteB: draft.varianteB ? JSON.stringify(draft.varianteB) : null,
+				expertQuestions: JSON.stringify(
+					Array.isArray(draft.expertQuestions) ? draft.expertQuestions : []
+				),
+				expertAnswers: JSON.stringify(
+					draft.expertAnswers && typeof draft.expertAnswers === 'object' ? draft.expertAnswers : {}
+				),
+				detailedSpec,
+				updatedBy: typeof draft.updatedBy === 'string' ? draft.updatedBy : null,
+				version: 1
+			},
+			update: {
+				isProvisional: Boolean(draft.isProvisional ?? true),
+				retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
+				suppose: JSON.stringify(Array.isArray(draft.suppose) ? draft.suppose : []),
+				conflit: JSON.stringify(Array.isArray(draft.conflit) ? draft.conflit : []),
+				manque: JSON.stringify(Array.isArray(draft.manque) ? draft.manque : []),
+				varianteB: draft.varianteB ? JSON.stringify(draft.varianteB) : null,
+				expertQuestions: JSON.stringify(
+					Array.isArray(draft.expertQuestions) ? draft.expertQuestions : []
+				),
+				expertAnswers: JSON.stringify(
+					draft.expertAnswers && typeof draft.expertAnswers === 'object' ? draft.expertAnswers : {}
+				),
+				detailedSpec,
+				updatedBy: typeof draft.updatedBy === 'string' ? draft.updatedBy : null
+			}
+		});
+	}
+
+	for (let idx = 0; idx < dialogueMessages.length; idx++) {
+		const msg = dialogueMessages[idx];
+		if (!msg || typeof msg !== 'object') continue;
+		const msgId = typeof msg.id === 'string' && msg.id.trim() ? msg.id.trim() : `${projectId}-msg-${idx}`;
+		const msgSubjectId =
+			typeof msg.subjectId === 'string' && validSubjectIds.has(msg.subjectId) ? msg.subjectId : null;
+		await prisma.dialogueMessage.upsert({
+			where: { id: msgId },
+			create: {
+				id: msgId,
+				projectId,
+				subjectId: msgSubjectId,
+				channel: typeof msg.channel === 'string' && msg.channel ? msg.channel : 'internal',
+				author: String(msg.author || msg.senderName || msg.sender || 'Participant'),
+				role: String(msg.role || msg.senderRole || 'contributor'),
+				content: String(msg.content || msg.text || ''),
+				timestamp: String(msg.timestamp || msg.createdAt || new Date().toISOString()),
+				isAi: Boolean(msg.isAi ?? false)
+			},
+			update: {
+				subjectId: msgSubjectId,
+				channel: typeof msg.channel === 'string' && msg.channel ? msg.channel : 'internal',
+				author: String(msg.author || msg.senderName || msg.sender || 'Participant'),
+				role: String(msg.role || msg.senderRole || 'contributor'),
+				content: String(msg.content || msg.text || ''),
+				timestamp: String(msg.timestamp || msg.createdAt || new Date().toISOString()),
+				isAi: Boolean(msg.isAi ?? false)
+			}
+		});
+	}
+
+	for (const stmt of statements) {
+		if (!stmt?.id) continue;
+		const subjectId =
+			typeof stmt.subjectId === 'string' && validSubjectIds.has(stmt.subjectId) ? stmt.subjectId : null;
+		await prisma.statement.upsert({
+			where: { id: stmt.id },
+			create: {
+				id: stmt.id,
+				projectId,
+				subjectId,
+				section: stmt.section || '§0.0',
+				subjectRef: stmt.triplet?.subject || stmt.subjectRef || 'system',
+				predicate: stmt.triplet?.predicate || stmt.predicate || 'requires',
+				value: String(stmt.triplet?.value ?? stmt.value ?? ''),
+				unit: stmt.triplet?.unit || stmt.unit || null,
+				basedOn: JSON.stringify(stmt.justification?.basedOn || stmt.basedOn || []),
+				appliedRule: stmt.justification?.appliedRule || stmt.appliedRule || null,
+				author: stmt.authority?.author || stmt.author || 'system',
+				role: stmt.authority?.role || stmt.role || 'lead_architect',
+				productionMode: stmt.authority?.productionMode || stmt.productionMode || 'human-authored',
+				confidence: stmt.maturity?.confidence || stmt.confidence || 'assumed',
+				subjectLevel: stmt.maturity?.subjectLevel || stmt.subjectLevel || 'L1_framed',
+				consequences: stmt.revisability?.consequencesIfInvalidated || stmt.consequences || null,
+				status: stmt.status || 'active',
+				version: 1
+			},
+			update: {
+				subjectId,
+				section: stmt.section || '§0.0',
+				subjectRef: stmt.triplet?.subject || stmt.subjectRef || 'system',
+				predicate: stmt.triplet?.predicate || stmt.predicate || 'requires',
+				value: String(stmt.triplet?.value ?? stmt.value ?? ''),
+				unit: stmt.triplet?.unit || stmt.unit || null,
+				basedOn: JSON.stringify(stmt.justification?.basedOn || stmt.basedOn || []),
+				appliedRule: stmt.justification?.appliedRule || stmt.appliedRule || null,
+				author: stmt.authority?.author || stmt.author || 'system',
+				role: stmt.authority?.role || stmt.role || 'lead_architect',
+				productionMode: stmt.authority?.productionMode || stmt.productionMode || 'human-authored',
+				confidence: stmt.maturity?.confidence || stmt.confidence || 'assumed',
+				subjectLevel: stmt.maturity?.subjectLevel || stmt.subjectLevel || 'L1_framed',
+				consequences: stmt.revisability?.consequencesIfInvalidated || stmt.consequences || null,
+				status: stmt.status || 'active'
+			}
+		});
+	}
+
+	for (const stmt of statements) {
+		if (!stmt?.id) continue;
+		const antecedentList: string[] = stmt.revisability?.antecedents || stmt.antecedentIds || [];
+		for (const antId of antecedentList) {
+			const exists = await prisma.statement.findUnique({ where: { id: antId }, select: { id: true } });
+			if (exists) {
+				await prisma.statementAntecedent.upsert({
+					where: { statementId_antecedentId: { statementId: stmt.id, antecedentId: antId } },
+					create: { statementId: stmt.id, antecedentId: antId },
+					update: {}
+				});
+			}
+		}
+	}
+
+	console.log(`✅ [seed] Projet "${projectMeta.title}" (${projectMeta.id}) chargé avec succès (SSOT relationnel) :`);
 	console.log(`   - ${subjects.length} sections / sujets de maturité`);
+	console.log(`   - ${Object.keys(drafts).length} brouillons télégraphiques`);
 	console.log(`   - ${statements.length} énoncés formalisés`);
 	console.log(`   - ${corpusDocuments.length} documents versés au corpus`);
 	console.log(`   - ${dialogueMessages.length} messages dialectiques`);

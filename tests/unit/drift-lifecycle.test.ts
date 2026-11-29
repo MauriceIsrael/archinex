@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
 	DRIFT_STALE_SEVERITY_THRESHOLD,
+	normalizeProductionMode,
+	isLlmDerivedMode,
+	isAutomatedActorId,
 	normalizeDriftActorRole,
 	isAuthorizedDriftActorRole,
 	assertHumanDriftActor,
@@ -341,5 +344,92 @@ describe('Domain EDP — Drift Lifecycle (#378)', () => {
 				linkedEdpStatus: null
 			})
 		).toEqual({ allowed: true });
+	});
+
+	it('normalise productionMode et identifiants automatisés contre tout contournement casse/espaces et bloque les conflits d’amendement en cours', () => {
+		expect(normalizeProductionMode('  LLM-Derived  ')).toBe('llm-derived');
+		expect(normalizeProductionMode(null)).toBe('');
+		expect(isLlmDerivedMode('LLM-DERIVED')).toBe(true);
+		expect(isLlmDerivedMode('  llm-derived  ')).toBe(true);
+		expect(isLlmDerivedMode('human-authored')).toBe(false);
+
+		expect(isAutomatedActorId('AGENT:UPPER')).toBe(true);
+		expect(isAutomatedActorId('  AI:helper  ')).toBe(true);
+		expect(isAutomatedActorId('BOT:sync')).toBe(true);
+		expect(isAutomatedActorId('LLM')).toBe(true);
+		expect(isAutomatedActorId('alice')).toBe(false);
+		expect(isAutomatedActorId('')).toBe(false);
+
+		expect(
+			assertHumanDriftActor({
+				actorId: 'alice',
+				actorRole: 'lead_architect',
+				productionMode: 'LLM-DERIVED'
+			}).valid
+		).toBe(false);
+		expect(
+			assertHumanDriftActor({
+				actorId: 'alice',
+				actorRole: 'lead_architect',
+				productionMode: '  llm-derived  '
+			}).valid
+		).toBe(false);
+		expect(
+			assertHumanDriftActor({
+				actorId: 'AGENT:UPPER',
+				actorRole: 'lead_architect',
+				productionMode: 'human-authored'
+			}).valid
+		).toBe(false);
+
+		expect(
+			canDecisionFeedGateG4({
+				actorProductionMode: '  LLM-DERIVED  ',
+				decision: { arbiterId: 'alice', arbiterRole: 'lead_architect', productionMode: 'human-authored' }
+			}).allowed
+		).toBe(false);
+		expect(
+			canDecisionFeedGateG4({
+				actorProductionMode: 'human-authored',
+				decision: { arbiterId: 'alice', arbiterRole: 'lead_architect', productionMode: 'LLM-DERIVED' }
+			}).allowed
+		).toBe(false);
+
+		const now = new Date('2026-11-28T12:00:00.000Z');
+		const human = { actorId: 'alice', actorRole: 'lead_architect', productionMode: 'human-authored' };
+		expect(
+			validateDriftResolution({
+				action: 'remediated',
+				currentState: 'open',
+				actor: human,
+				reason: 'Tentative de court-circuit pendant amendement.',
+				amendedSubjectId: 'subj-amend-1',
+				rehydratedAt: null,
+				now
+			}).valid
+		).toBe(false);
+		expect(
+			validateDriftResolution({
+				action: 'waived',
+				currentState: 'open',
+				actor: human,
+				reason: 'Tentative de dérogation pendant amendement.',
+				expiresAt: '2026-12-10T12:00:00.000Z',
+				amendedSubjectId: 'subj-amend-1',
+				rehydratedAt: null,
+				now
+			}).valid
+		).toBe(false);
+		expect(
+			validateDriftResolution({
+				action: 'amended',
+				currentState: 'open',
+				actor: human,
+				reason: 'Idempotence amendement en cours.',
+				amendedSubjectId: 'subj-amend-1',
+				rehydratedAt: null,
+				now
+			}).valid
+		).toBe(true);
 	});
 });

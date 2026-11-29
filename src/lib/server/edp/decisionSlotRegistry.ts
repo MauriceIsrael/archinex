@@ -1047,6 +1047,12 @@ export async function batchRatifyProjectType2Slots(
   };
 }
 
+export function buildPromotedSlotSubjectId(projectId: string, slotId: string): string {
+  const safeProj = String(projectId || 'default').replace(/[^a-zA-Z0-9_-]/g, '-');
+  const safeSlot = String(slotId || 'slot').replace(/[^a-zA-Z0-9_-]/g, '-');
+  return `subj-${safeProj}-${safeSlot}`;
+}
+
 /**
  * Promeut un emplacement de commodité (Type 2) vers un véritable sujet de délibération
  * architecturale (Type 1) avec ses options candidates issues de l'ontologie.
@@ -1085,9 +1091,40 @@ export async function promoteSlotToDeliberationSubject(
     };
   });
 
+  let resolvedSubjectId =
+    state.promotions[slot.slotId]?.subjectId ||
+    buildPromotedSlotSubjectId(input.projectId, slot.slotId);
+
+  let prismaClient: any = null;
+  let projectExists = false;
+  try {
+    const { prisma } = await import('../prisma.js');
+    prismaClient = prisma;
+    const projRow = await prisma.project.findUnique({
+      where: { id: input.projectId },
+      select: { id: true }
+    });
+    projectExists = Boolean(projRow);
+    if (projectExists) {
+      const existingSubject = await prisma.subject.findUnique({
+        where: { id: resolvedSubjectId },
+        select: { id: true, projectId: true }
+      });
+      if (existingSubject && existingSubject.projectId !== input.projectId) {
+        const projHash = createHash('sha256')
+          .update(input.projectId)
+          .digest('hex')
+          .slice(0, 8);
+        resolvedSubjectId = `${buildPromotedSlotSubjectId(input.projectId, slot.slotId)}-${projHash}`;
+      }
+    }
+  } catch {
+    // Non bloquant en exécution hors-base (tests unitaires purs)
+  }
+
   const promotedAt = new Date().toISOString();
   const descriptor: PromotedSubjectDescriptor = {
-    subjectId: `subj-${slot.slotId.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+    subjectId: resolvedSubjectId,
     slotId: slot.slotId,
     axisUrn: slot.axisUrn,
     title: input.subjectTitle?.trim() || slot.axisTitle,
@@ -1104,15 +1141,10 @@ export async function promoteSlotToDeliberationSubject(
   saveProjectSlotState(input.projectId, state);
 
   // Matérialisation relationnelle dans Prisma (Subject + Options candidates) lorsque le projet existe en base
-  try {
-    const { prisma } = await import('../prisma.js');
-    const projectExists = await prisma.project.findUnique({
-      where: { id: input.projectId },
-      select: { id: true }
-    });
-    if (projectExists) {
+  if (prismaClient && projectExists) {
+    try {
       const sectionRef = `§PROM-${Object.keys(state.promotions).length}`;
-      await prisma.subject.upsert({
+      await prismaClient.subject.upsert({
         where: { id: descriptor.subjectId },
         create: {
           id: descriptor.subjectId,
@@ -1138,7 +1170,7 @@ export async function promoteSlotToDeliberationSubject(
       for (let i = 0; i < descriptor.candidateOptions.length; i++) {
         const opt = descriptor.candidateOptions[i];
         const optId = `${descriptor.subjectId}-opt-${i + 1}`;
-        await prisma.option.upsert({
+        await prismaClient.option.upsert({
           where: { id: optId },
           create: {
             id: optId,
@@ -1158,9 +1190,9 @@ export async function promoteSlotToDeliberationSubject(
           }
         });
       }
+    } catch {
+      // Non bloquant en exécution hors-base (tests unitaires purs)
     }
-  } catch {
-    // Non bloquant en exécution hors-base (tests unitaires purs)
   }
 
   return descriptor;

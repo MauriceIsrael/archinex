@@ -379,6 +379,37 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 			})
 		).rejects.toThrow(/llm-derived/);
 
+		// Rejet casse/espaces sur `x-production-mode` (Défaut 3)
+		const upperModeRes = await resolvePost(
+			buildRouteEvent({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				productionMode: 'LLM-DERIVED',
+				body: { resolution: 'remediated', reason: 'Tentative contournement majuscules' }
+			})
+		);
+		expect(upperModeRes.status).toBe(422);
+
+		const paddedModeRes = await resolvePost(
+			buildRouteEvent({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				productionMode: '  llm-derived  ',
+				body: { resolution: 'remediated', reason: 'Tentative contournement espaces' }
+			})
+		);
+		expect(paddedModeRes.status).toBe(422);
+
+		// Rejet de réhydratation avant `Amender` (Défaut 1)
+		const prematureRehydrateRes = await rehydratePost(
+			buildRouteEvent({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				body: { amendedSubjectId: SUBJECT_ID, dryRun: true }
+			})
+		);
+		expect(prematureRehydrateRes.status).toBe(422);
+
 		// Rejet d'un rôle non habilité (403)
 		const viewerRes = await resolvePost(
 			buildRouteEvent({
@@ -406,6 +437,26 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		expect(amendBody.status).toBe('ok');
 		const amendedSubjectId: string = amendBody.amendedSubject.id;
 		expect(amendedSubjectId).toBeTruthy();
+
+		// Conflit d'état : impossible de déroger ou remédier tant que l'amendement est en attente de réhydratation (Défaut 5)
+		await expect(
+			waiveDriftFinding({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+				reason: 'Tentative de dérogation concurrente',
+				expiresAt: new Date(Date.now() + 86_400_000)
+			})
+		).rejects.toThrow(/amendement.*en cours/i);
+
+		await expect(
+			remediateDriftFinding({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+				reason: 'Tentative de remédiation concurrente'
+			})
+		).rejects.toThrow(/amendement.*en cours/i);
 
 		// E. Délibération et arbitrage sur le nouveau sujet d'amendement par un expert domaine (en attente d'affirmation humaine)
 		const expertActor = {
@@ -502,7 +553,7 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		});
 		expect(g4Prep.candidates.length).toBeGreaterThanOrEqual(1);
 
-		// Mais refusée si l'acteur de soumission G4 est llm-derived
+		// Mais refusée si l'acteur de soumission G4 est llm-derived ou identifiant agent ou rôle non habilité (Défauts 2 & 3)
 		await expect(
 			submitSubjectKbCandidates(amendedSubjectId, g4Prep.candidates, {
 				userId: 'agent:g4',
@@ -510,6 +561,48 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 				productionMode: 'llm-derived'
 			})
 		).rejects.toThrow(/Invariant II violé/);
+
+		await expect(
+			prepareSubjectKbCandidates(amendedSubjectId, {
+				userId: LEAD_USER_ID,
+				role: 'lead_architect',
+				productionMode: 'LLM-DERIVED'
+			})
+		).rejects.toThrow(/Invariant II violé/);
+
+		await expect(
+			prepareSubjectKbCandidates(amendedSubjectId, {
+				userId: 'agent:bot',
+				role: 'viewer',
+				productionMode: 'human-authored'
+			})
+		).rejects.toThrow(/Identifiant non humain refusé/);
+
+		await expect(
+			submitSubjectKbCandidates(amendedSubjectId, g4Prep.candidates, {
+				userId: 'agent:bot',
+				role: 'lead_architect',
+				productionMode: 'human-authored'
+			})
+		).rejects.toThrow(/Identifiant non humain refusé/);
+
+		await expect(
+			prepareSubjectKbCandidates(amendedSubjectId, {
+				userId: LEAD_USER_ID,
+				role: 'viewer',
+				productionMode: 'human-authored'
+			})
+		).rejects.toThrow(/pas habilité/);
+
+		// Rejet de réhydratation avec un amendedSubjectId divergent (Défaut 1)
+		const mismatchRehydrateRes = await rehydratePost(
+			buildRouteEvent({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				body: { amendedSubjectId: SUBJECT_ID, dryRun: true }
+			})
+		);
+		expect(mismatchRehydrateRes.status).toBe(422);
 
 		// G. Réhydratation via API -> rétractation de l'ancien EDP stale -> clôture du finding
 		const rehydrateRes = await rehydratePost(
@@ -527,8 +620,37 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		expect(rehydrateBody.finding.state).toBe('amended');
 		expect(rehydrateBody.finding.resolvedAt).toBeTruthy();
 
+		// Double réhydratation refusée (Défaut 1)
+		const secondRehydrateRes = await rehydratePost(
+			buildRouteEvent({
+				projectId: PROJECT_ID,
+				findingId: finding!.id,
+				body: { amendedSubjectId, dryRun: true }
+			})
+		);
+		expect(secondRehydrateRes.status).toBe(422);
+
 		const oldEdpAfter = await prisma.executableDecisionPackage.findUnique({ where: { id: EDP_ID } });
 		expect(oldEdpAfter?.status).toBe('retracted');
+
+		// L'ancien sujet dont l'EDP a été rétracté ne peut plus alimenter la Porte G4 (Défaut 2)
+		await expect(
+			prepareSubjectKbCandidates(SUBJECT_ID, {
+				userId: LEAD_USER_ID,
+				role: 'lead_architect',
+				productionMode: 'human-authored'
+			})
+		).rejects.toThrow(/retracted/);
+
+		// Réconciliation post-réhydratation : aucun écart parasite missing/unexpected (Défaut 4)
+		const recAfterRehydrate = await reconcileProject(PROJECT_ID, {
+			trigger: 'manual',
+			fetchImpl: createSimulatedNautobotFetch('Alt-Server-1U', 'active'),
+			now: () => new Date('2026-11-28T10:12:00.000Z')
+		});
+		expect(recAfterRehydrate.status).toBe('succeeded');
+		expect(recAfterRehydrate.openFindingsCount).toBe(0);
+		expect(recAfterRehydrate.newFindingsCount).toBe(0);
 
 		const closedOverview = await getProjectDriftOverview(PROJECT_ID, {
 			now: new Date('2026-11-28T10:15:00.000Z')
@@ -726,5 +848,395 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		});
 		expect(createdSubj).not.toBeNull();
 		expect(createdSubj!.options.length).toBeGreaterThanOrEqual(1);
+	});
+
+	it('4. Refuse de réhydrater un écart déjà remediated/waived ou arbitré par un identifiant automatisé en majuscules (Défauts 1 & 5)', async () => {
+		const subGuardId = `sub_guard_${RUN}`;
+		await prisma.subject.create({
+			data: {
+				id: subGuardId,
+				projectId: PROJECT_ID,
+				sectionRef: '§1.3',
+				name: 'Sujet Garde Réhydratation',
+				domain: 'infrastructure',
+				problemStatement: 'Validation des gardes de machine à états.',
+				maturityLevel: 'L3_decided',
+				deliberationStatus: 'arbitrated'
+			}
+		});
+
+		const persisted = await persistDriftFindings(
+			[
+				{
+					projectId: PROJECT_ID,
+					subjectId: subGuardId,
+					decisionId: null,
+					clauseRefs: [],
+					objectRef: { type: 'dcim.device', id: 'dev-guard-rem', name: 'guard-rem-01' },
+					kind: 'status_regression',
+					attributeKey: 'status',
+					outOfDecision: false,
+					expected: 'active',
+					observed: 'offline',
+					severity: 'high',
+					sourceEvent: 'test-guard-rem'
+				},
+				{
+					projectId: PROJECT_ID,
+					subjectId: subGuardId,
+					decisionId: null,
+					clauseRefs: [],
+					objectRef: { type: 'dcim.device', id: 'dev-guard-waive', name: 'guard-waive-01' },
+					kind: 'status_regression',
+					attributeKey: 'status',
+					outOfDecision: false,
+					expected: 'active',
+					observed: 'offline',
+					severity: 'high',
+					sourceEvent: 'test-guard-waive'
+				},
+				{
+					projectId: PROJECT_ID,
+					subjectId: subGuardId,
+					decisionId: null,
+					clauseRefs: [],
+					objectRef: { type: 'dcim.device', id: 'dev-guard-agent', name: 'guard-agent-01' },
+					kind: 'attribute_mismatch',
+					attributeKey: 'device_type',
+					outOfDecision: false,
+					expected: 'Gen-2U',
+					observed: 'Alt-1U',
+					severity: 'high',
+					sourceEvent: 'test-guard-agent'
+				}
+			],
+			prisma,
+			{ now: new Date('2026-11-30T09:00:00.000Z') }
+		);
+
+		const [fRem, fWaive, fAgent] = persisted;
+		await remediateDriftFinding({
+			projectId: PROJECT_ID,
+			findingId: fRem.id,
+			actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+			reason: 'Corrigé manuellement dans Nautobot.'
+		});
+		await expect(
+			rehydrateAmendedSubjectEdp({
+				projectId: PROJECT_ID,
+				findingId: fRem.id,
+				actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+				dryRun: true
+			})
+		).rejects.toThrow(/déjà à l'état "remediated"/);
+
+		await waiveDriftFinding({
+			projectId: PROJECT_ID,
+			findingId: fWaive.id,
+			actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+			reason: 'Dérogation temporaire enregistrée.',
+			expiresAt: new Date('2026-12-20T09:00:00.000Z')
+		});
+		await expect(
+			rehydrateAmendedSubjectEdp({
+				projectId: PROJECT_ID,
+				findingId: fWaive.id,
+				actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+				dryRun: true
+			})
+		).rejects.toThrow(/déjà à l'état "waived"/);
+
+		const amendAgentRes = await amendDriftFinding({
+			projectId: PROJECT_ID,
+			findingId: fAgent.id,
+			actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+			reason: 'Ouverture amendement pour vérification arbitre agent.'
+		});
+		const agentOpt = await prisma.option.findFirst({
+			where: { subjectId: amendAgentRes.amendedSubject.id }
+		});
+		await prisma.decision.create({
+			data: {
+				id: `dec_agent_upper_${RUN}`,
+				subjectId: amendAgentRes.amendedSubject.id,
+				retainedOptionId: agentOpt!.id,
+				rejected: '[]',
+				rationale: 'Décision créée par un agent en majuscules.',
+				reversibility: 'reversible',
+				arbiterId: 'AGENT:UPPER',
+				arbiterRole: 'lead_architect',
+				decidedAt: new Date('2026-11-30T09:05:00.000Z')
+			}
+		});
+		await prisma.subject.update({
+			where: { id: amendAgentRes.amendedSubject.id },
+			data: { maturityLevel: 'L3_decided', deliberationStatus: 'arbitrated' }
+		});
+		await prisma.domainEvent.create({
+			data: {
+				projectId: PROJECT_ID,
+				entityType: 'decision',
+				entityId: `dec_agent_upper_${RUN}`,
+				type: 'DECISION_ASSERTED',
+				actorId: LEAD_USER_ID,
+				actorRole: 'lead_architect',
+				productionMode: 'human-authored',
+				payload: '{}'
+			}
+		});
+
+		await expect(
+			rehydrateAmendedSubjectEdp({
+				projectId: PROJECT_ID,
+				findingId: fAgent.id,
+				actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+				dryRun: true
+			})
+		).rejects.toThrow(/llm-derived/);
+	});
+
+	it('5. Deux projets distincts promouvant le même slot ontologique ne collisionnent pas sur Subject.id (Défaut 6)', async () => {
+		const projectBId = `proj_b_${RUN}`;
+		const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
+		const coverageInput = {
+			selectedConceptUrn: 'urn:archinex:ontology:concept:iam_security_zerotrust',
+			title: 'IAM et sécurité Zero Trust Projet B',
+			problem: 'Sélection des briques IAM Projet B.'
+		};
+
+		try {
+			await prisma.project.create({
+				data: {
+					id: projectBId,
+					title: 'Projet B Isolation Slot',
+					shortName: 'PB378',
+					type: 'generic_blueprint',
+					badge: 'TEST',
+					description: 'Test non-collision slot entre deux projets'
+				}
+			});
+
+			const ledgerB = await buildProjectCompletenessLedger(
+				{ projectId: projectBId, ...coverageInput },
+				catalog
+			);
+			const targetSlot = ledgerB.type2RatificationQueue[0];
+			expect(targetSlot).toBeDefined();
+
+			await batchRatifyProjectType2Slots(
+				{
+					projectId: projectBId,
+					actorId: LEAD_USER_ID,
+					actorRole: 'lead_architect',
+					rationale: 'Ratification IAM Projet B.',
+					slotIds: [targetSlot.slotId]
+				},
+				coverageInput,
+				catalog
+			);
+
+			const persistedB = await persistDriftFindings(
+				[
+					{
+						projectId: projectBId,
+						subjectId: null,
+						decisionId: null,
+						clauseRefs: targetSlot.coveredRequirementRefs || [],
+						objectRef: { type: 'dcim.device', id: 'dev-slot-b-01', name: 'iam-gateway-b-01' },
+						kind: 'unexpected',
+						attributeKey: 'out_of_decision',
+						outOfDecision: true,
+						expected: null,
+						observed: { name: 'iam-gateway-b-01' },
+						severity: 'high',
+						sourceEvent: 'test-slot-amend-b'
+					}
+				],
+				prisma,
+				{ now: new Date('2026-11-30T10:00:00.000Z') }
+			);
+
+			const amendB = await amendDriftFinding({
+				projectId: projectBId,
+				findingId: persistedB[0].id,
+				slotId: targetSlot.slotId,
+				actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
+				reason: 'Promotion du même slot dans Projet B sans collision avec Projet A.'
+			});
+
+			expect(amendB.usedSlotPromotion).toBe(true);
+			expect(amendB.amendedSubject.id).toContain(projectBId.replace(/[^a-zA-Z0-9_-]/g, '-'));
+
+			const subjectsSameSlot = await prisma.subject.findMany({
+				where: { id: { in: [amendB.amendedSubject.id] } }
+			});
+			expect(subjectsSameSlot).toHaveLength(1);
+			expect(subjectsSameSlot[0].projectId).toBe(projectBId);
+		} finally {
+			await prisma.domainEvent.deleteMany({ where: { projectId: projectBId } });
+			await prisma.driftFinding.deleteMany({ where: { projectId: projectBId } });
+			await prisma.executableDecisionPackage.deleteMany({ where: { subjectId: { contains: projectBId } } });
+			await prisma.project.deleteMany({ where: { id: projectBId } });
+			rmSync(resolve(process.cwd(), '.archinex-catalogs', `${projectBId}.json`), { force: true });
+		}
+	});
+
+	it('6. Adoption d’un objet hors décision (`unexpected`) via Amender -> réhydratation -> réconciliation sans écart parasite (Défaut 4)', async () => {
+		const projectCId = `proj_c_${RUN}`;
+		const scopeC = `dlc-${Date.now().toString().slice(-5)}`;
+		const customNbFetch: typeof fetch = async (input, init) => {
+			const url = new URL(String(input));
+			const method = (init?.method || 'GET').toUpperCase();
+			if (url.pathname === '/api/status/') {
+				return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+			}
+			if (url.pathname === '/api/extras/tags/') {
+				return new Response(JSON.stringify({ results: [] }), { status: 200 });
+			}
+			if (url.pathname === '/api/dcim/devices/' && method === 'GET') {
+				return new Response(
+					JSON.stringify({
+						results: [
+							{
+								id: 'cccc3333-3333-4333-8333-333333333333',
+								name: `${scopeC}--edge-unplanned-01`,
+								device_type: { model: 'Edge-Switch-1U' },
+								role: { name: 'leaf' },
+								location: { name: 'dc-east' },
+								status: { value: 'active' }
+							}
+						]
+					}),
+					{ status: 200 }
+				);
+			}
+			return new Response(JSON.stringify({ results: [] }), { status: 200 });
+		};
+
+		try {
+			await prisma.project.create({
+				data: {
+					id: projectCId,
+					title: 'Projet C Adoption Hors Décision',
+					shortName: 'PC378',
+					type: 'generic_blueprint',
+					badge: 'TEST',
+					description: 'Test adoption unexpected + rehydrate + reconcile',
+					strategy: JSON.stringify({
+						nautobot: {
+							url: 'https://nautobot.test.local',
+							token: 'tok-378-c',
+							isolationPrefix: scopeC,
+							isolateByProject: true
+						}
+					})
+				}
+			});
+			await prisma.projectMember.create({
+				data: {
+					projectId: projectCId,
+					userId: LEAD_USER_ID,
+					role: 'lead_architect',
+					domains: JSON.stringify(['infrastructure'])
+				}
+			});
+
+			const recBefore = await reconcileProject(projectCId, {
+				trigger: 'manual',
+				fetchImpl: customNbFetch,
+				now: () => new Date('2026-11-30T11:00:00.000Z')
+			});
+			expect(recBefore.openFindingsCount).toBe(1);
+
+			const unexpectedFinding = await prisma.driftFinding.findFirst({
+				where: { projectId: projectCId, state: 'open' }
+			});
+			expect(unexpectedFinding).not.toBeNull();
+			expect(unexpectedFinding!.kind).toBe('unexpected');
+
+			const leadActor = {
+				userId: LEAD_USER_ID,
+				role: 'lead_architect',
+				productionMode: 'human-authored'
+			};
+			const amendRes = await amendDriftFinding({
+				projectId: projectCId,
+				findingId: unexpectedFinding!.id,
+				actor: leadActor,
+				reason: 'Intégrer cet équipement observé dans l’architecture cible.'
+			});
+
+			const c1 = await createCriterion(
+				amendRes.amendedSubject.id,
+				{ name: 'Opérabilité', description: 'Maintien en conditions opérationnelles', kind: 'nfr', weight: 5 },
+				leadActor
+			);
+			const c2 = await createCriterion(
+				amendRes.amendedSubject.id,
+				{ name: 'Conformité', description: 'Alignement avec l’inventaire CMDB', kind: 'compliance', weight: 4 },
+				leadActor
+			);
+			const opts = await prisma.option.findMany({ where: { subjectId: amendRes.amendedSubject.id } });
+			await upsertEvaluation(
+				amendRes.amendedSubject.id,
+				{ optionId: opts[0].id, criterionId: c1.id, score: 2, justification: 'Conforme' },
+				leadActor
+			);
+			await upsertEvaluation(
+				amendRes.amendedSubject.id,
+				{ optionId: opts[0].id, criterionId: c2.id, score: 2, justification: 'Aligné CMDB' },
+				leadActor
+			);
+			await upsertEvaluation(
+				amendRes.amendedSubject.id,
+				{ optionId: opts[1].id, criterionId: c1.id, score: 0, justification: 'Moins adapté' },
+				leadActor
+			);
+			await upsertEvaluation(
+				amendRes.amendedSubject.id,
+				{ optionId: opts[1].id, criterionId: c2.id, score: -1, justification: 'Écart CMDB' },
+				leadActor
+			);
+
+			await recordArbitrationDecision(
+				amendRes.amendedSubject.id,
+				{
+					retainedOptionId: opts[0].id,
+					rejected: [{ optionId: opts[1].id, reason: 'Option secondaire' }],
+					rationale: 'Adoption de edge-unplanned-01 validée.',
+					reversibility: 'reversible',
+					complianceCheckDerogation: {
+						acknowledged: true,
+						reason: 'Validation hors ligne.'
+					}
+				},
+				leadActor
+			);
+
+			await rehydrateAmendedSubjectEdp({
+				projectId: projectCId,
+				findingId: unexpectedFinding!.id,
+				actor: leadActor,
+				dryRun: true,
+				now: new Date('2026-11-30T11:05:00.000Z')
+			});
+
+			const recAfter = await reconcileProject(projectCId, {
+				trigger: 'manual',
+				fetchImpl: customNbFetch,
+				now: () => new Date('2026-11-30T11:10:00.000Z')
+			});
+			expect(recAfter.status).toBe('succeeded');
+			expect(recAfter.openFindingsCount).toBe(0);
+			expect(recAfter.newFindingsCount).toBe(0);
+		} finally {
+			await prisma.domainEvent.deleteMany({ where: { projectId: projectCId } });
+			await prisma.driftFinding.deleteMany({ where: { projectId: projectCId } });
+			await prisma.reconciliationRun.deleteMany({ where: { projectId: projectCId } });
+			await prisma.projectReconciliationState.deleteMany({ where: { projectId: projectCId } });
+			await prisma.executableDecisionPackage.deleteMany({ where: { subjectId: { startsWith: 'subj-amend-' } } });
+			await prisma.project.deleteMany({ where: { id: projectCId } });
+			rmSync(resolve(process.cwd(), '.archinex-catalogs', `${projectCId}.json`), { force: true });
+		}
 	});
 });

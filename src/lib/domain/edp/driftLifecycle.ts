@@ -56,6 +56,33 @@ export interface DriftResolutionValidationResult extends ValidationResult {
 }
 
 /**
+ * Normalise le mode de production (trim + minuscules).
+ */
+export function normalizeProductionMode(mode: string | null | undefined): string {
+	return String(mode ?? '')
+		.trim()
+		.toLowerCase();
+}
+
+/**
+ * Indique si le mode de production correspond à `llm-derived` (insensible à la casse/espaces).
+ */
+export function isLlmDerivedMode(mode: string | null | undefined): boolean {
+	return normalizeProductionMode(mode) === 'llm-derived';
+}
+
+/**
+ * Indique si un identifiant d'acteur correspond à un agent/bot automatisé non humain.
+ */
+export function isAutomatedActorId(actorId: string | null | undefined): boolean {
+	const lowerId = String(actorId ?? '')
+		.trim()
+		.toLowerCase();
+	if (!lowerId) return false;
+	return lowerId === 'llm' || FORBIDDEN_ACTOR_PREFIXES.some((prefix) => lowerId.startsWith(prefix));
+}
+
+/**
  * Normalise un rôle d'acteur en snake_case minuscule.
  */
 export function normalizeDriftActorRole(role: string | null | undefined): string {
@@ -78,7 +105,7 @@ export function isAuthorizedDriftActorRole(role: string | null | undefined): boo
  * Interdit formellement tout traitement automatique `llm-derived` ou identifiant d'agent.
  */
 export function assertHumanDriftActor(actor: DriftActorInput): ValidationResult {
-	if (actor.productionMode === 'llm-derived') {
+	if (isLlmDerivedMode(actor.productionMode)) {
 		return {
 			valid: false,
 			reason:
@@ -94,8 +121,7 @@ export function assertHumanDriftActor(actor: DriftActorInput): ValidationResult 
 		};
 	}
 
-	const lowerId = actorId.toLowerCase();
-	if (lowerId === 'llm' || FORBIDDEN_ACTOR_PREFIXES.some((prefix) => lowerId.startsWith(prefix))) {
+	if (isAutomatedActorId(actorId)) {
 		return {
 			valid: false,
 			reason: `Identifiant non humain refusé pour la résolution de dérive : "${actorId}".`
@@ -175,6 +201,8 @@ export function validateDriftResolution(input: {
 	actor: DriftActorInput;
 	reason?: string | null;
 	expiresAt?: Date | string | null;
+	amendedSubjectId?: string | null;
+	rehydratedAt?: Date | string | null;
 	now?: Date;
 }): DriftResolutionValidationResult {
 	const actorCheck = assertHumanDriftActor(input.actor);
@@ -186,6 +214,17 @@ export function validateDriftResolution(input: {
 		return {
 			valid: false,
 			reason: `Transition "${input.action}" refusée : l'écart est déjà à l'état "${input.currentState}".`
+		};
+	}
+
+	if (
+		(input.action === 'remediated' || input.action === 'waived') &&
+		input.amendedSubjectId &&
+		!input.rehydratedAt
+	) {
+		return {
+			valid: false,
+			reason: `Transition "${input.action}" refusée : un amendement (${input.amendedSubjectId}) est déjà en cours de délibération sur cet écart.`
 		};
 	}
 
@@ -275,7 +314,7 @@ export function canDecisionFeedGateG4(input: {
 	linkedEdpStatus?: string | null;
 	hasHumanAssertion?: boolean;
 }): { allowed: boolean; reason?: string } {
-	if (input.actorProductionMode === 'llm-derived') {
+	if (isLlmDerivedMode(input.actorProductionMode)) {
 		return {
 			allowed: false,
 			reason:
@@ -290,7 +329,7 @@ export function canDecisionFeedGateG4(input: {
 		};
 	}
 
-	if (input.decision.productionMode === 'llm-derived') {
+	if (isLlmDerivedMode(input.decision.productionMode)) {
 		return {
 			allowed: false,
 			reason:

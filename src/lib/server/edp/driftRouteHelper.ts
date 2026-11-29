@@ -2,6 +2,7 @@ import { json, type RequestEvent } from '@sveltejs/kit';
 import type { ZodType } from 'zod';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
 import { resolveProjectActor } from '$lib/server/projects/actorHelper';
+import { isLlmDerivedMode } from '../../domain/edp/driftLifecycle.js';
 import { InvariantViolationError, UnauthorizedRoleError } from './edpRepository.js';
 import { DriftNotFoundError, type DriftLifecycleActor } from './driftLifecycleService.js';
 
@@ -24,7 +25,7 @@ export async function runDriftMutationRoute<TInput>(
 	if (auth.error) return auth.error;
 
 	const actorInfo = await resolveProjectActor(event, projectId);
-	if (actorInfo.productionMode === 'llm-derived') {
+	if (isLlmDerivedMode(actorInfo.productionMode)) {
 		return json(
 			{
 				status: 'error',

@@ -10,7 +10,13 @@ import {
 	normalizeTargetAssetId,
 	type AnonymizationContext
 } from '$lib/domain/capitalization';
-import { canDecisionFeedGateG4 } from '$lib/domain/edp/driftLifecycle';
+import {
+	assertHumanDriftActor,
+	canDecisionFeedGateG4,
+	isAuthorizedDriftActorRole,
+	isAutomatedActorId,
+	isLlmDerivedMode
+} from '$lib/domain/edp/driftLifecycle';
 import { canArbitrateSubject, UnauthorizedArbitrationError } from './arbitrationDb';
 import type { ActorInfo } from './projectsDb';
 import type { KbCandidate } from '$lib/types/llmops';
@@ -49,10 +55,24 @@ function extractAnonymizationContext(project: any): AnonymizationContext {
  * est validée par un acteur humain habilité et non liée à un EDP caduc (`stale`).
  */
 async function assertSubjectDecisionEligibleForGateG4(subject: any, actor: ActorInfo): Promise<void> {
-	if (actor.productionMode === 'llm-derived') {
+	if (isLlmDerivedMode(actor.productionMode)) {
 		throw new Error(
 			"Invariant II violé : La capitalisation de doctrine ne peut pas être déclenchée de façon autonome par un agent."
 		);
+	}
+
+	const actorCheck = assertHumanDriftActor({
+		actorId: actor.userId,
+		actorRole: actor.role,
+		productionMode: actor.productionMode ?? 'human-authored'
+	});
+	if (!actorCheck.valid) {
+		if (actor.role && !isAuthorizedDriftActorRole(actor.role)) {
+			throw new UnauthorizedArbitrationError(
+				actorCheck.reason || `Le rôle "${actor.role}" n'est pas habilité pour la Porte G4.`
+			);
+		}
+		throw new Error(actorCheck.reason || 'Acteur humain identifié requis pour la Porte G4.');
 	}
 
 	if (!subject.decision) {
@@ -64,8 +84,7 @@ async function assertSubjectDecisionEligibleForGateG4(subject: any, actor: Actor
 	const [linkedEdp, assertionEvent] = await Promise.all([
 		prisma.executableDecisionPackage.findFirst({
 			where: {
-				OR: [{ decisionId: subject.decision.id }, { subjectId: subject.id }],
-				status: { not: 'retracted' }
+				OR: [{ decisionId: subject.decision.id }, { subjectId: subject.id }]
 			},
 			orderBy: { revision: 'desc' },
 			select: { id: true, status: true }
@@ -82,10 +101,7 @@ async function assertSubjectDecisionEligibleForGateG4(subject: any, actor: Actor
 		})
 	]);
 
-	const arbiterId = String(subject.decision.arbiterId || '');
-	const arbiterLooksAutomated =
-		arbiterId.toLowerCase() === 'llm' ||
-		/^(agent:|llm:|llm-|llm_|ai:|bot:)/i.test(arbiterId);
+	const arbiterLooksAutomated = isAutomatedActorId(subject.decision.arbiterId);
 
 	const g4Check = canDecisionFeedGateG4({
 		actorProductionMode: actor.productionMode ?? 'human-authored',
@@ -96,7 +112,7 @@ async function assertSubjectDecisionEligibleForGateG4(subject: any, actor: Actor
 		},
 		subjectDeliberationStatus: subject.deliberationStatus,
 		linkedEdpStatus: linkedEdp?.status ?? null,
-		hasHumanAssertion: Boolean(assertionEvent && assertionEvent.productionMode !== 'llm-derived')
+		hasHumanAssertion: Boolean(assertionEvent && !isLlmDerivedMode(assertionEvent.productionMode))
 	});
 
 	if (!g4Check.allowed) {
@@ -237,7 +253,7 @@ export async function submitSubjectKbCandidates(
 	updatedCandidateIds: string[];
 }> {
 	// Invariant II : Vérification que l'auteur est humain
-	if (actor.productionMode === 'llm-derived') {
+	if (isLlmDerivedMode(actor.productionMode)) {
 		throw new Error(
 			"Invariant II violé : La capitalisation de doctrine ne peut pas être déclenchée de façon autonome par un agent."
 		);

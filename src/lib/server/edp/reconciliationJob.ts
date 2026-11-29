@@ -31,6 +31,7 @@ import {
   resolveAbsentDriftFindings
 } from './driftService';
 import type { DriftFindingDraft } from './driftTypes';
+import { pullAndEvaluateOobVrfDrift } from './oobVrfReconciliation';
 import {
   buildNautobotObjectUrl,
   evaluateRealizationStatus,
@@ -681,6 +682,45 @@ export async function reconcileProject(
             ...(delayMs !== null ? { detectedDelayMs: delayMs } : {})
           });
         }
+      }
+
+      const hydratedInv = parsedEdp?.hydratedInventory;
+      if (hydratedInv && Array.isArray(hydratedInv.oob_segments) && hydratedInv.oob_segments.length > 0) {
+        const clauseRefs: string[] = Array.isArray(parsedEdp?.decision_context?.clause_refs)
+          ? parsedEdp.decision_context.clause_refs
+              .map((c: unknown) => String(c).trim())
+              .filter(Boolean)
+          : [];
+        const liveDevicesList = Array.from(liveByModel.get('dcim.device')?.values() ?? []);
+        const livePrefixesList = Array.from(liveByModel.get('ipam.prefix')?.values() ?? []);
+        const oobDrift = await pullAndEvaluateOobVrfDrift({
+          baselineHydrated: hydratedInv,
+          scope,
+          tagFilterForVrf: resolvedTagFilter.forModel('ipam.vrf'),
+          tagFilterForPrefix: resolvedTagFilter.forModel('ipam.prefix'),
+          liveDevices: liveDevicesList,
+          livePrefixes: livePrefixesList,
+          expectedTenantName: hydratedInv.reconciliation_graph?.pivot_tenant_id || undefined,
+          expectedStatus: 'planned',
+          driftBase: {
+            projectId,
+            subjectId: edpRow.subjectId,
+            decisionId: edpRow.decisionId,
+            clauseRefs,
+            outOfDecision: false,
+            sourceEvent
+          },
+          fetchJson: async (path) => {
+            const res = await fetchNautobotJson(path, nautobotOpts);
+            if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`);
+            return res.data;
+          },
+          mutateBaseline: false
+        });
+        for (const d of oobDrift.findings) {
+          allDrafts.push(d);
+        }
+        observedObjects += oobDrift.observedCount;
       }
     }
 

@@ -14,6 +14,12 @@ import {
 import type { MultiAxisHydratedInventory } from './refinementCoverage.js';
 import type { DriftFindingDraft } from './driftTypes.js';
 import { extractArchinexMarkers, hasTraceabilityMarkers } from './driftService.js';
+import {
+  buildOobVrfPayload,
+  planOobVrfEntries,
+  pullAndEvaluateOobVrfDrift,
+  resolvePlannedInterfaceVrfId
+} from './oobVrfReconciliation.js';
 
 const DEFAULT_NAUTOBOT_URL = process.env.NAUTOBOT_URL || 'http://localhost:8080';
 const DEFAULT_NAUTOBOT_TOKEN =
@@ -67,6 +73,8 @@ export interface NautobotLivePullResult {
     circuits: number;
     tenants: number;
     vpnTunnels: number;
+    vrfs?: number;
+    interfaces?: number;
   };
   /** Écarts typés et structurés prêts à persister dans `drift_findings` (Issue #377). */
   findings: DriftFindingDraft[];
@@ -636,6 +644,11 @@ export async function syncHydratedInventoryToNautobot(
     const statusesRes = await nbFetch('/api/extras/statuses/?limit=50', {}, clientOpts);
     const statusPlannedObj = statusesRes.results?.find((s: any) => s.name === 'Planned');
     const statusPlanned = statusPlannedObj?.id || 'Planned';
+    const supportsVrfStatus =
+      Array.isArray(statusPlannedObj?.content_types) &&
+      statusPlannedObj.content_types.some(
+        (ct: unknown) => String(ct).toLowerCase() === 'ipam.vrf'
+      );
     const statusActive =
       statusesRes.results?.find((s: any) => s.name === 'Active')?.id || 'Active';
 
@@ -894,6 +907,37 @@ export async function syncHydratedInventoryToNautobot(
         }
       } catch (e: any) {
         summary.errors.push(`VRF ${vrfName}: ${e.message}`);
+      }
+    }
+
+    const oobVrfIdMap = new Map<string, string>();
+    for (const spec of planOobVrfEntries(hydrated)) {
+      const { vrfName, payload } = buildOobVrfPayload(spec, {
+        scope,
+        defaultNamespaceId,
+        pivotTenantUuid,
+        tags: withProjectTags([]),
+        statusPlanned,
+        supportsVrfStatus
+      });
+      try {
+        const vrfQuery =
+          scope && defaultNamespaceId
+            ? `name=${encodeURIComponent(vrfName)}&namespace=${encodeURIComponent(defaultNamespaceId)}`
+            : `name=${encodeURIComponent(vrfName)}`;
+        const vrfObj = await getOrCreateByQuery(
+          '/api/ipam/vrfs/',
+          vrfQuery,
+          payload,
+          true,
+          clientOpts
+        );
+        if (vrfObj?.id) {
+          oobVrfIdMap.set(spec.logicalName, String(vrfObj.id));
+          summary.vrfsSynced++;
+        }
+      } catch (e: any) {
+        summary.errors.push(`OOB VRF ${vrfName}: ${e.message}`);
       }
     }
 
@@ -1210,7 +1254,7 @@ export async function syncHydratedInventoryToNautobot(
       const syncDeviceInterfacesAndIps = async (
         deviceId: string,
         deviceName: string,
-        ifaces: Array<{ name: string; type: string; ip?: string }>,
+        ifaces: Array<{ name: string; type: string; ip?: string; vrf?: string }>,
         zoneHints: string[],
         profileLabel: string
       ): Promise<void> => {
@@ -1223,20 +1267,24 @@ export async function syncHydratedInventoryToNautobot(
             const ifaceName = String(iface.name);
             const ifaceType = String(iface.type || 'data');
             const isMgmt = ifaceType.toLowerCase() === 'management' || ifaceType.toLowerCase() === 'oob';
+            const ifaceVrfId = resolvePlannedInterfaceVrfId(iface, oobVrfIdMap, zoneVrfId);
+            const ifacePayload: Record<string, unknown> = {
+              device: deviceId,
+              name: ifaceName,
+              type: mapNautobotInterfaceType(ifaceType),
+              mgmt_only: isMgmt,
+              enabled: true,
+              status: statusPlanned,
+              description: isCapacitySizing
+                ? `Interface ${ifaceType} (${profileLabel}) [Planned-Capacity : IP différée au LLD]`
+                : `Interface ${ifaceType} (${profileLabel})`
+            };
+            if (ifaceVrfId) ifacePayload.vrf = ifaceVrfId;
+
             const ifaceObj = await getOrCreateByQuery(
               '/api/dcim/interfaces/',
               `device_id=${deviceId}&name=${encodeURIComponent(ifaceName)}`,
-              {
-                device: deviceId,
-                name: ifaceName,
-                type: mapNautobotInterfaceType(ifaceType),
-                mgmt_only: isMgmt,
-                enabled: true,
-                status: statusPlanned,
-                description: isCapacitySizing
-                  ? `Interface ${ifaceType} (${profileLabel}) [Planned-Capacity : IP différée au LLD]`
-                  : `Interface ${ifaceType} (${profileLabel})`
-              },
+              ifacePayload,
               true,
               clientOpts
             );
@@ -1258,7 +1306,6 @@ export async function syncHydratedInventoryToNautobot(
                 };
                 if (defaultNamespaceId) pfxPayload.namespace = defaultNamespaceId;
                 if (pivotTenantUuid) pfxPayload.tenant = pivotTenantUuid;
-                if (!isMgmt && zoneVrfId) pfxPayload.vrf = zoneVrfId;
                 if (projectTag) pfxPayload.tags = [projectTag];
 
                 const devPfxQuery =
@@ -1275,6 +1322,20 @@ export async function syncHydratedInventoryToNautobot(
                 if (pfxObj?.id) {
                   syncedPrefixes.add(netPrefix);
                   summary.prefixesSynced++;
+                  const targetPrefixVrfId = ifaceVrfId || (!isMgmt ? zoneVrfId : undefined);
+                  if (targetPrefixVrfId) {
+                    try {
+                      await getOrCreateByQuery(
+                        '/api/ipam/vrf-prefix-assignments/',
+                        `vrf=${encodeURIComponent(targetPrefixVrfId)}&prefix=${encodeURIComponent(String(pfxObj.id))}`,
+                        { vrf: targetPrefixVrfId, prefix: String(pfxObj.id) },
+                        false,
+                        clientOpts
+                      );
+                    } catch {
+                      // Meilleur effort : certains mocks ou versions Nautobot n'exposent pas vrf-prefix-assignments
+                    }
+                  }
                 }
               }
 
@@ -1384,7 +1445,7 @@ export async function syncHydratedInventoryToNautobot(
             summary.devicesSynced++;
 
             const rawIfaces = Array.isArray(dev.interfaces)
-              ? (dev.interfaces as Array<{ name: string; type: string; ip?: string }>)
+              ? (dev.interfaces as Array<{ name: string; type: string; ip?: string; vrf?: string }>)
               : [];
             const ifacesToSync = [...rawIfaces];
             if (dev.oob_ip && !ifacesToSync.some((i) => i.type === 'management' || i.name === 'oob0')) {
@@ -2042,6 +2103,33 @@ export async function pullLiveInventoryFromNautobot(
       result.observedCounts.vpnTunnels = liveVpnTunnels.length;
     } catch {
       // Module VPN optionnel si instance < 2.2
+    }
+
+    // 5. Preuve en dérive de la VRF OOB dédiée (VRFs, Interface.vrf, VRFPrefixAssignment) (#417)
+    if (Array.isArray(cloned.oob_segments) && cloned.oob_segments.length > 0) {
+      const oobDrift = await pullAndEvaluateOobVrfDrift({
+        baselineHydrated: cloned,
+        scope,
+        tagFilterForVrf: resolvedTagFilter.forModel('ipam.vrf'),
+        tagFilterForPrefix: resolvedTagFilter.forModel('ipam.prefix'),
+        liveDevices,
+        expectedTenantName: cloned.reconciliation_graph?.pivot_tenant_id || undefined,
+        expectedStatus: 'planned',
+        driftBase: {
+          projectId: findingProjectId,
+          subjectId: driftCtx.subjectId ?? null,
+          decisionId: driftCtx.decisionId ?? null,
+          clauseRefs: driftCtx.clauseRefs || [],
+          outOfDecision: !driftCtx.decisionId && !driftCtx.subjectId,
+          sourceEvent: findingSourceEvent
+        },
+        fetchJson: (path) => nbFetch(path, {}, clientOpts),
+        mutateBaseline: true
+      });
+      result.findings.push(...oobDrift.findings);
+      result.detectedDrifts.push(...oobDrift.detectedDrifts);
+      result.observedCounts.vrfs = oobDrift.observedVrfsCount;
+      result.observedCounts.interfaces = oobDrift.observedInterfaceVrfs.length;
     }
   } catch (e: any) {
     result.errors.push(e.message);

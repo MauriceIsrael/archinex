@@ -8,6 +8,11 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Modifié
+- **Schéma Prisma `Decision` & migration réversible (#387)** : ajout des colonnes dédiées `complianceStatus`, `complianceRationale`, `portability`, `decisionMode` et `fastTrackRationale` sur `Decision` ; `acceptedViolations` ne contient désormais strictement que les violations acceptées. Ajout du module et script de migration réversible `scripts/migrate-decision-metadata.ts` (`--up` / `--down` / `--dry-run`) testé sur copie de la base de démo.
+- **Injection de dépendance & configuration explicite hors production (#387)** : suppression des branchements `process.env.VITEST` et `process.env.NODE_ENV === 'test'` dans `src/` (`ontologyClient.ts`, `hooks.server.ts`, `localLlmClient.ts`, `transport.ts`, `agentConfig.ts`) au profit d'options injectables et de variables de configuration explicites dans `vitest.config.ts`.
+- **Documentation d'architecture (#387)** : ajout de [ADR-021](docs/adr/ADR-021-normalisation-colonnes-json-prisma.md) formalisant le plan incrémental de normalisation des colonnes JSON prioritaires (`dependsOn`, `requirementRefs`, `rejected`).
+
 ### Refactoring
 
 - **Source de vérité unique relationnelle pour sujets, décisions et maturité (`#386`)** :

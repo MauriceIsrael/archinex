@@ -1,3 +1,5 @@
+import http from 'node:http';
+import https from 'node:https';
 import type { ProjectHldDossier } from './hldFragmentDb';
 import type { HldFragment } from '$lib/domain/hldFragment';
 import type { LogicalComponent } from '$lib/domain/edp/componentCatalog';
@@ -1010,6 +1012,85 @@ export async function checkDocumentEngineHealth(timeoutMs = 1500): Promise<{ ava
 	}
 }
 
+const FALLBACK_MAX_HEADER_SIZE_BYTES = 256 * 1024;
+
+function extractErrorCode(err: unknown): string | undefined {
+	let current: unknown = err;
+	for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+		const record = current as { code?: unknown; cause?: unknown };
+		if (typeof record.code === 'string' && record.code.length > 0) {
+			return record.code;
+		}
+		current = record.cause;
+	}
+	return undefined;
+}
+
+function isHeadersOverflowError(err: unknown): boolean {
+	const code = extractErrorCode(err);
+	if (code === 'UND_ERR_HEADERS_OVERFLOW' || code === 'HPE_HEADER_OVERFLOW') {
+		return true;
+	}
+	let current: unknown = err;
+	for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+		const record = current as { name?: unknown; message?: unknown; cause?: unknown };
+		if (record.name === 'HeadersOverflowError') return true;
+		if (typeof record.message === 'string' && /headers overflow/i.test(record.message)) return true;
+		current = record.cause;
+	}
+	return false;
+}
+
+function postJsonWithNodeHttp(
+	endpoint: string,
+	body: string,
+	maxHeaderSize: number = FALLBACK_MAX_HEADER_SIZE_BYTES
+): Promise<{ ok: boolean; status: number; statusText: string; contentType: string | null; buffer: ArrayBuffer; text: string }> {
+	return new Promise((resolve, reject) => {
+		const target = new URL(endpoint);
+		const transport = target.protocol === 'https:' ? https : http;
+		const bodyBuffer = Buffer.from(body, 'utf-8');
+
+		const req = transport.request(
+			target,
+			{
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'Content-Length': bodyBuffer.byteLength
+				},
+				maxHeaderSize
+			},
+			(res) => {
+				const chunks: Buffer[] = [];
+				res.on('data', (chunk: Buffer | string) => {
+					chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+				});
+				res.on('end', () => {
+					const full = Buffer.concat(chunks);
+					const status = res.statusCode ?? 500;
+					const statusText = res.statusMessage ?? '';
+					const rawContentType = res.headers['content-type'];
+					const contentType = Array.isArray(rawContentType) ? rawContentType[0] ?? null : rawContentType ?? null;
+					const arrayBuffer = full.buffer.slice(full.byteOffset, full.byteOffset + full.byteLength);
+					resolve({
+						ok: status >= 200 && status < 300,
+						status,
+						statusText,
+						contentType,
+						buffer: arrayBuffer,
+						text: status >= 200 && status < 300 ? '' : full.toString('utf-8')
+					});
+				});
+			}
+		);
+
+		req.on('error', reject);
+		req.write(bodyBuffer);
+		req.end();
+	});
+}
+
 /**
  * Invoque l'API de Document Engine pour compiler le dossier HLD vers DOCX, Markdown ou PDF.
  */
@@ -1028,26 +1109,62 @@ export async function compileDossierWithDocumentEngine(
 	const filename = `hld-${sanitizedProject}-${dossier.generatedAt.slice(0, 10)}.${format === 'markdown' ? 'md' : format}`;
 
 	const endpoint = `${url}/compile/${format}`;
+	const body = JSON.stringify(payload);
 
-	let res: Response;
+	let status = 200;
+	let statusText = 'OK';
+	let ok = true;
+	let headerContentType: string | null = null;
+	let buffer: ArrayBuffer;
+	let errorText = '';
+
 	try {
-		res = await fetch(endpoint, {
+		const res = await fetch(endpoint, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(payload)
+			body
 		});
+		ok = res.ok;
+		status = res.status;
+		statusText = res.statusText;
+		headerContentType = res.headers.get('content-type');
+		if (ok) {
+			buffer = await res.arrayBuffer();
+		} else {
+			buffer = new ArrayBuffer(0);
+			errorText = await res.text().catch(() => '');
+		}
 	} catch (err) {
-		throw new DocumentEngineUnavailableError(url, err);
+		if (isHeadersOverflowError(err)) {
+			// Repli tolérant sur node:http/https lorsqu'un serveur Document Engine renvoie
+			// des en-têtes dépassant la limite par défaut de 16 Ko d'undici.
+			try {
+				const fallbackRes = await postJsonWithNodeHttp(endpoint, body);
+				ok = fallbackRes.ok;
+				status = fallbackRes.status;
+				statusText = fallbackRes.statusText;
+				headerContentType = fallbackRes.contentType;
+				buffer = fallbackRes.buffer;
+				errorText = fallbackRes.text;
+			} catch (fallbackErr) {
+				if (isHeadersOverflowError(fallbackErr)) {
+					throw new Error(
+						`Réponse Document Engine rejetée : les en-têtes HTTP dépassent le plafond toléré (${FALLBACK_MAX_HEADER_SIZE_BYTES} octets).`
+					);
+				}
+				throw new DocumentEngineUnavailableError(url, fallbackErr);
+			}
+		} else {
+			throw new DocumentEngineUnavailableError(url, err);
+		}
 	}
 
-	if (!res.ok) {
-		const errorText = await res.text().catch(() => '');
-		throw new Error(`Erreur Document Engine (${res.status} ${res.statusText}) : ${errorText || 'Compilation échouée'}`);
+	if (!ok) {
+		throw new Error(`Erreur Document Engine (${status} ${statusText}) : ${errorText || 'Compilation échouée'}`);
 	}
 
-	const buffer = await res.arrayBuffer();
 	const contentType =
-		res.headers.get('content-type') ||
+		headerContentType ||
 		(format === 'docx'
 			? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 			: format === 'pdf'

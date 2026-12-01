@@ -8,6 +8,11 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Refactoring & Performance
+
+- **Modularisation des fichiers EDP & Store** : découpage de `src/lib/server/edp/refinementCoverage.ts` (en `refinementCoverageTypes.ts`, `refinementConceptMatcher.ts`, `refinementMultiAxisHydration.ts`, `refinementOracleEvaluator.ts` et cœur `refinementCoverage.ts`), de `src/lib/server/edp/nautobotSync.ts` (en `nautobotClient.ts`, `nautobotLivePull.ts` et `nautobotSync.ts`) et extraction des helpers purs de `src/lib/stores/deliberationStore.svelte.ts` (`src/lib/stores/deliberation/projectionHelpers.ts`, `llmopsSyncHelpers.ts`), avec préservation intégrale des exports publics.
+- **Allègement du bundle serveur `/deliberation`** : chargement paresseux (dynamic `import()`) des hubs de postures secondaires (Phases 1, 3, 4, 5), sous-vues Phase 2 (`graph`, `coverage`, `conversation`) et modales dans `src/routes/deliberation/+page.svelte`.
+
 ### Résilience Document Engine face aux en-têtes HTTP volumineux (`UND_ERR_HEADERS_OVERFLOW`)
 - **Passerelle Document Engine (`src/lib/server/projects/documentEngineBridge.ts`)** :
   - Détection explicite des erreurs de débordement d'en-têtes HTTP (`UND_ERR_HEADERS_OVERFLOW` / `HPE_HEADER_OVERFLOW` / `HeadersOverflowError`) lors de l'appel `fetch()` vers `/compile/*`, avec repli automatique sur `node:http` / `node:https` configuré avec un plafond `maxHeaderSize` de 256 Ko au lieu de masquer l'erreur sous `DocumentEngineUnavailableError`.

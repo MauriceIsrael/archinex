@@ -1,4 +1,0 @@
-### Refactoring & Performance
-
-- **Modularisation des fichiers EDP & Store** : découpage de `src/lib/server/edp/refinementCoverage.ts` (en `refinementCoverageTypes.ts`, `refinementConceptMatcher.ts`, `refinementMultiAxisHydration.ts`, `refinementOracleEvaluator.ts` et cœur `refinementCoverage.ts`), de `src/lib/server/edp/nautobotSync.ts` (en `nautobotClient.ts`, `nautobotLivePull.ts` et `nautobotSync.ts`) et extraction des helpers purs de `src/lib/stores/deliberationStore.svelte.ts` (`src/lib/stores/deliberation/projectionHelpers.ts`, `llmopsSyncHelpers.ts`), avec préservation intégrale des exports publics.
-- **Allègement du bundle serveur `/deliberation`** : chargement paresseux (dynamic `import()`) des hubs de postures secondaires (Phases 1, 3, 4, 5), sous-vues Phase 2 (`graph`, `coverage`, `conversation`) et modales dans `src/routes/deliberation/+page.svelte`.

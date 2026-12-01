@@ -95,7 +95,12 @@ export async function prepareSubjectKbCandidates(
 		subject.decision.acceptedViolations || '[]'
 	);
 	const portabilityEntry = rawViolations.find((v) => v?.typedId?.startsWith('PORTABILITY:'));
-	const storedPortability = portabilityEntry?.typedId?.replace('PORTABILITY:', '') as Decision['portability'];
+	const dedicatedPortability = (subject.decision as { portability?: Decision['portability'] }).portability;
+	const storedPortability = (
+		dedicatedPortability && dedicatedPortability !== 'project_specific'
+			? dedicatedPortability
+			: (portabilityEntry?.typedId?.replace('PORTABILITY:', '') as Decision['portability']) || dedicatedPortability
+	) as Decision['portability'];
 	const realViolations = rawViolations.filter(
 		(v) => v?.typedId && !isDecisionMetadataViolation(v.typedId)
 	);
@@ -261,20 +266,26 @@ export async function submitSubjectKbCandidates(
 	const existingViolations: Array<{ typedId: string; justification: string }> = JSON.parse(
 		subject.decision.acceptedViolations || '[]'
 	);
-	const updatedViolations = existingViolations.some((v) => v?.typedId?.startsWith('PORTABILITY:'))
-		? existingViolations.map((v) =>
-				v?.typedId === 'PORTABILITY:project_specific'
-					? { ...v, typedId: 'PORTABILITY:reusable_architecture_doctrine' }
-					: v
-			)
-		: [...existingViolations, { typedId: 'PORTABILITY:reusable_architecture_doctrine', justification: '' }];
+	const legacyPortability = existingViolations
+		.find((v) => v?.typedId?.startsWith('PORTABILITY:'))
+		?.typedId?.replace('PORTABILITY:', '') as Decision['portability'] | undefined;
+	const currentPortability =
+		(subject.decision as { portability?: Decision['portability'] }).portability ?? legacyPortability;
+	const cleanedViolations = existingViolations.filter(
+		(v) => v?.typedId && !isDecisionMetadataViolation(v.typedId)
+	);
+	const nextPortability: Decision['portability'] =
+		currentPortability === 'reusable_product_capability'
+			? 'reusable_product_capability'
+			: 'reusable_architecture_doctrine';
 
 	await prisma.$transaction(async (tx) => {
 		await tx.decision.update({
 			where: { subjectId },
 			data: {
 				kbCandidateIds: JSON.stringify(mergedIds),
-				acceptedViolations: JSON.stringify(updatedViolations),
+				portability: nextPortability,
+				acceptedViolations: JSON.stringify(cleanedViolations),
 				version: { increment: 1 }
 			}
 		});

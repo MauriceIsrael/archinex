@@ -117,8 +117,8 @@ export async function exportEngagementBundle(
 						retainedOptionId: s.decision.retainedOptionId,
 						rejected: parseJsonArray<{ optionId: string; reason: string }>(s.decision.rejected),
 						rationale: s.decision.rationale,
-						complianceStatus: extractCompliancePosition(s.decision.acceptedViolations).status,
-						complianceRationale: extractCompliancePosition(s.decision.acceptedViolations).rationale,
+						complianceStatus: resolveCompliancePosition(s.decision).status,
+						complianceRationale: resolveCompliancePosition(s.decision).rationale,
 						complianceCheck: parseDecisionComplianceCheck(s.decision.complianceCheck) ?? null,
 						arbiterId: s.decision.arbiterId,
 						decidedAt: s.decision.decidedAt
@@ -182,6 +182,35 @@ function parseJsonArray<T>(raw: string | null | undefined): T[] {
 	} catch {
 		return [];
 	}
+}
+
+function resolveCompliancePosition(decision: {
+	acceptedViolations?: string | null;
+	complianceStatus?: string | null;
+	complianceRationale?: string | null;
+}): {
+	status: 'Compliant' | 'Partially compliant' | 'Non-compliant' | 'Provisional';
+	rationale?: string;
+} {
+	const legacy = extractCompliancePosition(decision.acceptedViolations);
+	const dedicatedStatus = decision.complianceStatus as
+		| 'Compliant'
+		| 'Partially compliant'
+		| 'Non-compliant'
+		| undefined;
+	if (dedicatedStatus) {
+		// Si une ancienne ligne non migrée contient encore un marqueur explicite différent du défaut 'Compliant', respecter le marqueur legacy.
+		const list = parseJsonArray<{ typedId: string; justification: string }>(decision.acceptedViolations);
+		const hasLegacyMarker = list.some((v) => v.typedId.startsWith('COMPLIANCE_STATUS:'));
+		if (hasLegacyMarker && dedicatedStatus === 'Compliant' && legacy.status !== 'Compliant') {
+			return legacy;
+		}
+		return {
+			status: dedicatedStatus,
+			rationale: decision.complianceRationale || legacy.rationale
+		};
+	}
+	return legacy;
 }
 
 function extractCompliancePosition(rawAcceptedViolations: string | null | undefined): {

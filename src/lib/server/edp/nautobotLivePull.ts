@@ -4,9 +4,11 @@ import type { DriftFindingDraft } from './driftTypes.js';
 import { extractArchinexMarkers, hasTraceabilityMarkers } from './driftService.js';
 import { pullAndEvaluateOobVrfDrift } from './oobVrfReconciliation.js';
 import {
+  DEFAULT_NAUTOBOT_URL,
   belongsToProjectScope,
   nbFetch,
   normalizeProjectScope,
+  normalizeVpnEncryptionChoices,
   resolveProjectTagFilter,
   unscopeNautobotName,
   vpnObjectLogicalNames,

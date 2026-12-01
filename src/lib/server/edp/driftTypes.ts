@@ -80,6 +80,15 @@ export interface DriftFindingRecord {
   detectedDelayMs?: number | null;
   state: DriftState;
   sourceEvent: string;
+  resolutionActorId?: string | null;
+  resolutionActorRole?: string | null;
+  resolutionReason?: string | null;
+  waiverExpiresAt?: string | null;
+  reopenedAt?: string | null;
+  amendedSubjectId?: string | null;
+  supersededDecisionId?: string | null;
+  revisedDecisionId?: string | null;
+  rehydratedAt?: string | null;
 }
 
 export type OracleVerdictSource =

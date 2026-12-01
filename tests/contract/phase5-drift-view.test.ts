@@ -11,6 +11,7 @@ import { render } from 'svelte/server';
 import ProjectEngagementHeader from '$lib/components/deliberation/ProjectEngagementHeader.svelte';
 import Phase5DriftView from '$lib/components/deliberation/Phase5DriftView.svelte';
 import Phase5ConsolidationHub from '$lib/components/deliberation/Phase5ConsolidationHub.svelte';
+import SubjectDriftBanner from '$lib/components/deliberation/thread/SubjectDriftBanner.svelte';
 import '$lib/i18n';
 import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 import { createTestDefaultEngagements } from '../fixtures/sample-data';
@@ -208,5 +209,70 @@ describe('Issue #379 — Vue Dérive (Phase 5) et pastille dans l’en-tête', (
 		const { html } = render(Phase5ConsolidationHub);
 		expect(html).toContain('data-testid="phase5-jump-drift-view-btn"');
 		expect(html).toContain('data-testid="phase5-drift-view"');
+	});
+
+	it('affiche les actions Remédier / Amender / Déroger, les badges de dérogation/réouverture et le bandeau fil sujet (#378)', () => {
+		const overview = buildSampleOverview();
+		overview.findings[0].reopenedAt = '2026-11-21T11:30:00.000Z';
+		overview.findings.push({
+			...overview.findings[0],
+			id: 'f3',
+			state: 'waived',
+			reopenedAt: null,
+			waiverExpiresAt: '2026-12-01T12:00:00.000Z',
+			resolutionActorId: 'alice-lead',
+			resolutionReason: 'Dérogation planifiée pour migration'
+		});
+
+		const { html } = render(Phase5DriftView, {
+			props: { projectId: 'proj-sample', initialOverview: overview }
+		});
+		expect(html).toContain('data-testid="drift-action-remediate"');
+		expect(html).toContain('data-testid="drift-action-amend"');
+		expect(html).toContain('data-testid="drift-action-derogate"');
+		expect(html).toContain('data-testid="drift-reopened-badge"');
+		expect(html).toContain('data-testid="drift-waived-badge"');
+
+		const bannerRender = render(SubjectDriftBanner, {
+			props: {
+				alerts: {
+					findings: [
+						{
+							id: 'f1',
+							severity: 'high',
+							kind: 'attribute_mismatch',
+							state: 'open',
+							objectRef: { type: 'dcim.device', id: 'dev-1', name: 'compute-01' }
+						}
+					],
+					staleEdps: [
+						{
+							id: 'edp-1',
+							decisionId: 'dec-1',
+							revision: 1,
+							status: 'stale',
+							staleReason: 'Dérive high (finding f1)',
+							updatedAt: '2026-11-21T11:56:00.000Z'
+						}
+					]
+				},
+				events: [
+					{
+						id: 'ev-1',
+						type: 'EDP_MARKED_STALE',
+						entityType: 'edp',
+						entityId: 'edp-1',
+						actorId: 'system:drift-reconciliation',
+						actorRole: 'system',
+						createdAt: '2026-11-21T11:56:00.000Z',
+						payload: {}
+					}
+				],
+				onOpenDriftView: () => {}
+			}
+		});
+		expect(bannerRender.html).toContain('data-testid="subject-drift-stale-banner"');
+		expect(bannerRender.html).toContain('Dérive high (finding f1)');
+		expect(bannerRender.html).toContain('EDP marqué caduc (stale)');
 	});
 });

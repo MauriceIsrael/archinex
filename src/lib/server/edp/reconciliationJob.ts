@@ -30,6 +30,7 @@ import {
   persistDriftFindings,
   resolveAbsentDriftFindings
 } from './driftService';
+import { reopenExpiredWaivedFindings } from './driftLifecycleService.js';
 import type { DriftFindingDraft } from './driftTypes';
 import { pullAndEvaluateOobVrfDrift } from './oobVrfReconciliation';
 import {
@@ -413,6 +414,9 @@ export async function reconcileProject(
   });
 
   try {
+    // 0. Réouvrir automatiquement les dérogations expirées avant la passe (#378)
+    await reopenExpiredWaivedFindings(projectId, startedAt, db);
+
     const nautobotOpts = resolveProjectNautobotOptions(project, {
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {})
     });
@@ -469,7 +473,7 @@ export async function reconcileProject(
       };
     }
 
-    // 2. Résolution du filtre tag Nautobot 2.x (`tags=...`) uniquement si le tag existe et couvre le content_type
+    // 2. Résolution du filtre tag Nautobot 3.x (`tags=...`) uniquement si le tag existe et couvre le content_type
     const resolvedTagFilter = await resolveProjectTagFilter(scope, nautobotOpts);
 
     // Lecture en direct des 3 familles de la tranche minimale (Tenant, Device, Prefix/VLAN/IP)
@@ -477,7 +481,7 @@ export async function reconcileProject(
       const tf = resolvedTagFilter.forModel(modelName);
       return {
         modelName,
-        path: `${basePath}?limit=200${tf}`,
+        path: `${basePath}?limit=200${tf}&depth=1`,
         required,
         usesTagFilter: tf !== ''
       };
@@ -606,7 +610,7 @@ export async function reconcileProject(
         // 3a. Évaluation de l'état de réalisation (#399)
         const realizationEval = evaluateRealizationStatus({
           nautobotReachable: true,
-          isStale: false,
+          isStale: edpRow.status === 'stale',
           observedObject: liveObj,
           expectedDecisionRevision: edpRow.revision,
           now,
@@ -787,7 +791,7 @@ export async function reconcileProject(
     ).length;
 
     if (allDrafts.length > 0) {
-      await persistDriftFindings(allDrafts, db);
+      await persistDriftFindings(allDrafts, db, { now });
     }
 
     const resolvedFindingsCount = await resolveAbsentDriftFindings(

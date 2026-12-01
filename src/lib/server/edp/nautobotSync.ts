@@ -134,16 +134,16 @@ export interface ResolvedProjectTagFilter {
   /** Types de contenu autorisés par ce tag dans Nautobot (`null` si non renseigné par l'instance). */
   contentTypes: Set<string> | null;
   /**
-   * Retourne le fragment de query string Nautobot 2.x (`&tags=<tagName>`) pour un `modelName` donné,
+   * Retourne le fragment de query string Nautobot 3.x (`&tags=<tagName>`) pour un `modelName` donné,
    * ou `''` si le tag n'existe pas encore ou ne couvre pas ce `content_type`.
    */
   forModel: (modelName: string) => string;
 }
 
 /**
- * Résout la disponibilité du tag d'isolation projet (`project-<scope>`) dans Nautobot 2.x.
+ * Résout la disponibilité du tag d'isolation projet (`project-<scope>`) dans Nautobot 3.x.
  *
- * En Nautobot 2.x (`STRICT_FILTERING = True` par défaut) :
+ * En Nautobot 3.x (`STRICT_FILTERING = True` par défaut) :
  *  - le paramètre de filtre sur les tags s'appelle `tags` (pluriel, et non `tag`) ;
  *  - filtrer par `?tags=<nom>` alors que le tag n'existe pas encore ou n'est pas autorisé
  *    pour le `content_type` de l'endpoint renvoie HTTP 400.
@@ -422,10 +422,21 @@ async function writeIntentObject(
 async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promise<{ ensured: number; errors: string[] }> {
   let ensured = 0;
   const errors: string[] = [];
+  const existingKeys = new Set<string>();
+  try {
+    // Nautobot 3.x (`STRICT_FILTERING = True`) n'expose pas le filtre `?key=` sur `/api/extras/custom-fields/`.
+    const listed = await nbFetch('/api/extras/custom-fields/?limit=200', {}, clientOpts);
+    for (const cf of Array.isArray(listed?.results) ? listed.results : []) {
+      if (typeof cf?.key === 'string') existingKeys.add(cf.key);
+    }
+  } catch (e: any) {
+    errors.push(`Lecture champs personnalisés : ${e.message}`);
+    return { ensured, errors };
+  }
+
   for (const def of TRACE_CUSTOM_FIELD_DEFINITIONS) {
+    if (existingKeys.has(def.key)) continue;
     try {
-      const found = await nbFetch(`/api/extras/custom-fields/?key=${encodeURIComponent(def.key)}`, {}, clientOpts);
-      if (found?.results && found.results.length > 0) continue;
       await nbFetch(
         '/api/extras/custom-fields/',
         {
@@ -456,7 +467,7 @@ async function getOrCreateByQuery(
   clientOpts: NautobotClientOptions = {}
 ): Promise<any> {
   const sep = listPath.includes('?') ? '&' : '?';
-  const existing = await nbFetch(`${listPath}${sep}${queryParam}`, {}, clientOpts);
+  const existing = await nbFetch(`${listPath}${sep}${queryParam}&depth=1`, {}, clientOpts);
   const ownedType = ownedTypeFromListPath(listPath);
   if (ownedType) {
     return writeIntentObject(ownedType, listPath, existing?.results?.[0] ?? null, createPayload, patchOnExisting, clientOpts);
@@ -535,6 +546,56 @@ function mapNautobotInterfaceType(ifaceType: string): string {
   return '1000base-t';
 }
 
+const NAUTOBOT_VPN_ENCRYPTION_CHOICES = [
+  'AES-128-CBC',
+  'AES-128-GCM',
+  'AES-192-CBC',
+  'AES-192-GCM',
+  'AES-256-CBC',
+  'AES-256-GCM',
+  'DES',
+  '3DES'
+] as const;
+
+const NAUTOBOT_VPN_DH_GROUP_CHOICES = new Set([
+  '1', '2', '5', '14', '19', '20', '21', '22', '23', '24', '25',
+  '26', '27', '28', '29', '30', '31', '32', '33', '34'
+]);
+
+const VPN_ENCRYPTION_TOKEN_REGEX =
+  /(?<![A-Z0-9])(AES-256-GCM|AES-256-CBC|AES-192-GCM|AES-192-CBC|AES-128-GCM|AES-128-CBC|3DES-CBC|3DES|DES)(?![A-Z0-9])/g;
+
+export function normalizeVpnEncryptionChoices(raw: string): string[] {
+  const cleaned = String(raw || '').trim().toUpperCase();
+  if (!cleaned || cleaned === 'UNSPECIFIED') return [];
+  const choices: string[] = [];
+  const seen = new Set<string>();
+  for (const match of cleaned.matchAll(VPN_ENCRYPTION_TOKEN_REGEX)) {
+    const token = match[1] === '3DES-CBC' ? '3DES' : match[1];
+    if (
+      (NAUTOBOT_VPN_ENCRYPTION_CHOICES as readonly string[]).includes(token) &&
+      !seen.has(token)
+    ) {
+      seen.add(token);
+      choices.push(token);
+    }
+  }
+  return choices;
+}
+
+export function normalizeVpnDhGroupChoices(raw: string): string[] {
+  const groups: string[] = [];
+  const seen = new Set<string>();
+  for (const match of String(raw || '').matchAll(/(?<![0-9])(\d{1,2})(?![0-9])/g)) {
+    const token = String(Number(match[1]));
+    if (NAUTOBOT_VPN_DH_GROUP_CHOICES.has(token) && !seen.has(token)) {
+      seen.add(token);
+      groups.push(token);
+    }
+  }
+  return groups.length > 0 ? groups : ['20'];
+}
+
 /**
  * Noms logiques (avant préfixage de projet) des objets VPN natifs Nautobot associés à un tunnel du graphe.
  * Dérivés de l'identifiant du tunnel : partagés par la synchronisation (écriture) et la détection de dérive (lecture),
@@ -555,9 +616,9 @@ export function vpnObjectLogicalNames(tunnelId: string): {
 /**
  * Synchronise de manière idempotente l'inventaire hydraté multi-axes et son graphe de réconciliation
  * (Tenants partenaires, Provider, CircuitType, Circuits, Terminaisons A/Z,
- * objets natifs du module VPN Nautobot 2.2+ : `vpn.IKEProposal`, `vpn.IPSecProposal`, `vpn.VPNProfile`, `vpn.VPNTunnel`,
+ * objets natifs du module VPN Nautobot 3.x : `vpn.VPNPhase1Policy`, `vpn.VPNPhase2Policy`, `vpn.VPNProfile`, `vpn.VPNTunnel`,
  * VLAN et préfixes IP des liens, équipements externes et nœuds de médiation déclarés par le graphe,
- * et serveurs Bare-Metal Sylva) dans l'instance Nautobot 2.x active.
+ * et serveurs Bare-Metal Sylva) dans l'instance Nautobot 3.x active.
  * Un graphe de réconciliation vide (aucune feuille d'ontologie liée n'en déclare) ne produit aucun de ces objets.
  */
 export async function syncHydratedInventoryToNautobot(
@@ -634,10 +695,28 @@ export async function syncHydratedInventoryToNautobot(
   };
   const ensuredFields = await ensureTraceCustomFields(clientOpts);
   summary.errors.push(...ensuredFields.errors);
-  const clauseTags = satisfiedClauses.map((c) => ({
-    name: c.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100),
-    slug: c.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 100)
-  }));
+  const clauseTags: Array<{ name: string }> = [];
+  for (const c of satisfiedClauses) {
+    const tagName = c.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
+    if (!tagName) continue;
+    try {
+      await getOrCreateByQuery(
+        '/api/extras/tags/',
+        `name=${encodeURIComponent(tagName)}`,
+        {
+          name: tagName,
+          color: '607d8b',
+          content_types: ['dcim.device', 'circuits.circuit'],
+          description: `Clause satisfaite Archinex (${c})`
+        },
+        false,
+        clientOpts
+      );
+      clauseTags.push({ name: tagName });
+    } catch (e: any) {
+      summary.errors.push(`Tag clause ${tagName}: ${e.message}`);
+    }
+  }
 
   try {
     // 0. Récupérer les référentiels de base Nautobot (Status Active/Planned, Location pop-valmondois, Namespace Global)
@@ -652,7 +731,7 @@ export async function syncHydratedInventoryToNautobot(
     const statusActive =
       statusesRes.results?.find((s: any) => s.name === 'Active')?.id || 'Active';
 
-    // S'assurer que le statut "Planned" autorise également ipam.vlan, ipam.prefix et ipam.ipaddress dans Nautobot 2.x
+    // S'assurer que le statut "Planned" autorise également ipam.vlan, ipam.prefix, ipam.ipaddress et vpn.vpntunnel dans Nautobot 3.x
     if (statusPlannedObj?.id) {
       const existingStatusTypes: string[] = Array.isArray(statusPlannedObj.content_types)
         ? statusPlannedObj.content_types
@@ -734,21 +813,36 @@ export async function syncHydratedInventoryToNautobot(
     let projectVlanGroupId: string | undefined;
     if (scope) {
       const vgName = `vg-${scope}`;
+      const vgBasePayload: Record<string, unknown> = {
+        name: vgName,
+        description: `VLAN Group isolé pour le projet ${scope}`
+      };
       try {
         const vgObj = await getOrCreateByQuery(
           '/api/ipam/vlan-groups/',
           `name=${encodeURIComponent(vgName)}`,
-          {
-            name: vgName,
-            ...(defaultLocationId ? { location: defaultLocationId } : {}),
-            description: `VLAN Group isolé pour le projet ${scope}`
-          },
+          defaultLocationId ? { ...vgBasePayload, location: defaultLocationId } : vgBasePayload,
           true,
           clientOpts
         );
         if (vgObj?.id) projectVlanGroupId = String(vgObj.id);
       } catch {
-        // Optionnel selon la version/mock Nautobot
+        // Nautobot 3.x : LocationType("Site") peut refuser ipam.vlangroup (HTTP 400).
+        // Dans ce cas, on retente sans `location` pour garantir l'isolation VLAN du projet.
+        if (defaultLocationId) {
+          try {
+            const vgObj = await getOrCreateByQuery(
+              '/api/ipam/vlan-groups/',
+              `name=${encodeURIComponent(vgName)}`,
+              vgBasePayload,
+              true,
+              clientOpts
+            );
+            if (vgObj?.id) projectVlanGroupId = String(vgObj.id);
+          } catch {
+            // Optionnel selon la version/mock Nautobot
+          }
+        }
       }
     }
 
@@ -1574,8 +1668,8 @@ export async function syncHydratedInventoryToNautobot(
       }
     }
 
-    // 5. Module VPN Natif Nautobot 2.2+ (Issue #240) :
-    //    Instanciation idempotente de vpn.IKEProposal, vpn.IPSecProposal, vpn.VPNProfile et vpn.VPNTunnel
+    // 5. Module VPN Natif Nautobot 3.x (`nautobot.vpn`, #240, #454) :
+    //    Instanciation idempotente de vpn.VPNPhase1Policy, vpn.VPNPhase2Policy, vpn.VPNProfile (+ assignments) et vpn.VPNTunnel
     if (rg?.ipsec_tunnels && rg.ipsec_tunnels.length > 0) {
       for (const tun of rg.ipsec_tunnels) {
         try {
@@ -1588,41 +1682,57 @@ export async function syncHydratedInventoryToNautobot(
           const vpnProfName = scopedNautobotName(vpnNames.profile, scope, 100);
           const cipherSuite = String(tun.cipher_suite || 'unspecified');
           const dhGroup = String(tun.pfs_dh_group || 'unspecified');
+          const encChoices = normalizeVpnEncryptionChoices(cipherSuite);
+          const dhChoices = normalizeVpnDhGroupChoices(dhGroup);
 
-          // 5a. vpn.IKEProposal
-          const ikeProposal = await getOrCreateByQuery(
-            '/api/vpn/ike-proposals/',
+          // 5a. vpn.VPNPhase1Policy
+          const phase1Payload: Record<string, unknown> = {
+            name: ikePropName,
+            ike_version: 'IKEv2',
+            aggressive_mode: false,
+            authentication_method: 'Certificate',
+            integrity_algorithm: ['SHA384'],
+            dh_group: dhChoices,
+            lifetime_seconds: 28800,
+            description: `IKEv2 Phase 1 Policy du tunnel ${logicalTunId} — ${cipherSuite} / ${dhGroup}`
+          };
+          if (encChoices.length > 0) {
+            phase1Payload.encryption_algorithm = encChoices;
+          }
+          if (pivotTenantUuid) {
+            phase1Payload.tenant = pivotTenantUuid;
+          }
+          const phase1Policy = await getOrCreateByQuery(
+            '/api/vpn/vpn-phase-1-policies/',
             `name=${encodeURIComponent(ikePropName)}`,
-            {
-              name: ikePropName,
-              authentication_method: 'Certificate',
-              encryption_algorithm: cipherSuite,
-              authentication_algorithm: 'HMAC-SHA2-384',
-              group: '20',
-              sa_lifetime: 28800,
-              description: `IKEv2 Proposal du tunnel ${logicalTunId} — ${cipherSuite} / ${dhGroup}`
-            },
+            phase1Payload,
             true,
             clientOpts
           );
 
-          // 5b. vpn.IPSecProposal
-          const ipsecProposal = await getOrCreateByQuery(
-            '/api/vpn/ipsec-proposals/',
+          // 5b. vpn.VPNPhase2Policy
+          const phase2Payload: Record<string, unknown> = {
+            name: ipsecPropName,
+            integrity_algorithm: ['SHA384'],
+            pfs_group: dhChoices,
+            lifetime: 3600,
+            description: `IPsec ESP Phase 2 Policy du tunnel ${logicalTunId} — ${cipherSuite}`
+          };
+          if (encChoices.length > 0) {
+            phase2Payload.encryption_algorithm = encChoices;
+          }
+          if (pivotTenantUuid) {
+            phase2Payload.tenant = pivotTenantUuid;
+          }
+          const phase2Policy = await getOrCreateByQuery(
+            '/api/vpn/vpn-phase-2-policies/',
             `name=${encodeURIComponent(ipsecPropName)}`,
-            {
-              name: ipsecPropName,
-              protocol: 'ESP',
-              encryption_algorithm: cipherSuite,
-              authentication_algorithm: 'HMAC-SHA2-384',
-              sa_lifetime_seconds: 3600,
-              description: `IPsec ESP Proposal du tunnel ${logicalTunId} — ${cipherSuite}`
-            },
+            phase2Payload,
             true,
             clientOpts
           );
 
-          // 5c. vpn.VPNProfile
+          // 5c. vpn.VPNProfile + assignments Phase 1 / Phase 2
           const vpnProfilePayload: Record<string, unknown> = {
             name: vpnProfName,
             description: `Profil VPN du tunnel ${logicalTunId} (${cipherSuite}, PFS ${dhGroup})`,
@@ -1630,12 +1740,6 @@ export async function syncHydratedInventoryToNautobot(
             keepalive_interval: Number(tun.dpd_timeout_sec || 10),
             keepalive_retries: 3
           };
-          if (ikeProposal?.id) {
-            vpnProfilePayload.ike_proposals = [ikeProposal.id];
-          }
-          if (ipsecProposal?.id) {
-            vpnProfilePayload.ipsec_proposals = [ipsecProposal.id];
-          }
           if (pivotTenantUuid) {
             vpnProfilePayload.tenant = pivotTenantUuid;
           }
@@ -1647,6 +1751,34 @@ export async function syncHydratedInventoryToNautobot(
             true,
             clientOpts
           );
+
+          if (vpnProfile?.id && phase1Policy?.id) {
+            await getOrCreateByQuery(
+              '/api/vpn/vpn-profile-phase-1-policy-assignments/',
+              `vpn_profile=${encodeURIComponent(String(vpnProfile.id))}&vpn_phase1_policy=${encodeURIComponent(String(phase1Policy.id))}`,
+              {
+                vpn_profile: vpnProfile.id,
+                vpn_phase1_policy: phase1Policy.id,
+                weight: 100
+              },
+              false,
+              clientOpts
+            );
+          }
+
+          if (vpnProfile?.id && phase2Policy?.id) {
+            await getOrCreateByQuery(
+              '/api/vpn/vpn-profile-phase-2-policy-assignments/',
+              `vpn_profile=${encodeURIComponent(String(vpnProfile.id))}&vpn_phase2_policy=${encodeURIComponent(String(phase2Policy.id))}`,
+              {
+                vpn_profile: vpnProfile.id,
+                vpn_phase2_policy: phase2Policy.id,
+                weight: 100
+              },
+              false,
+              clientOpts
+            );
+          }
 
           // 5d. vpn.VPNTunnel
           const tunnelPayload: Record<string, unknown> = {
@@ -1692,7 +1824,7 @@ export async function syncHydratedInventoryToNautobot(
 }
 
 /**
- * Collecte en temps réel (Pull SSoT — Issue #239) l'état courant des objets dans Nautobot 2.x
+ * Collecte en temps réel (Pull SSoT — Issue #239) l'état courant des objets dans Nautobot 3.x
  * (`GET /api/dcim/devices/`, `/api/circuits/circuits/`, `/api/tenancy/tenants/`, `/api/vpn/`)
  * lors de l'exécution de l'Oracle OPA, afin que toute modification manuelle effectuée par un opérateur
  * dans l'interface web de Nautobot (`http://localhost:8080`) soit immédiatement reflétée dans
@@ -1755,7 +1887,7 @@ export async function pullLiveInventoryFromNautobot(
 
     // 1. Lecture en direct des Tenants (/api/tenancy/tenants/)
     const tenantsRes = await nbFetch(
-      `/api/tenancy/tenants/?limit=100${resolvedTagFilter.forModel('tenancy.tenant')}`,
+      `/api/tenancy/tenants/?limit=100&depth=1${resolvedTagFilter.forModel('tenancy.tenant')}`,
       {},
       clientOpts
     );
@@ -1802,7 +1934,7 @@ export async function pullLiveInventoryFromNautobot(
 
     // 2. Lecture en direct des Équipements DCIM (/api/dcim/devices/)
     const devicesRes = await nbFetch(
-      `/api/dcim/devices/?limit=100${resolvedTagFilter.forModel('dcim.device')}`,
+      `/api/dcim/devices/?limit=100&depth=1${resolvedTagFilter.forModel('dcim.device')}`,
       {},
       clientOpts
     );
@@ -1838,12 +1970,19 @@ export async function pullLiveInventoryFromNautobot(
         liveDev.device_type?.display ||
         (typeof liveDev.device_type === 'string' ? liveDev.device_type : undefined);
       if (liveModel) {
-        const normalizedModel = String(liveModel).toLowerCase();
-        let mappedType = String(liveModel);
-        if (normalizedModel.includes('r750')) {
-          mappedType = 'Dell-PowerEdge-R750-Telco';
-        } else if (normalizedModel.includes('dl380')) {
-          mappedType = 'HPE-ProLiant-DL380-Gen11';
+        const r750TokenRe = /(?:^|[-_\s])r750(?:$|[-_\s])/i;
+        const dl380TokenRe = /(?:^|[-_\s])dl380(?:$|[-_\s])/i;
+        const liveModelStr = String(liveModel);
+        const plannedStr = String(plannedDev.device_type || '');
+        let mappedType = liveModelStr;
+        if (r750TokenRe.test(liveModelStr)) {
+          mappedType = r750TokenRe.test(plannedStr)
+            ? String(plannedDev.device_type)
+            : 'Dell-PowerEdge-R750-Telco';
+        } else if (dl380TokenRe.test(liveModelStr)) {
+          mappedType = dl380TokenRe.test(plannedStr)
+            ? String(plannedDev.device_type)
+            : 'HPE-ProLiant-DL380-Gen11';
         }
         if (mappedType !== plannedDev.device_type) {
           result.detectedDrifts.push(
@@ -2012,7 +2151,7 @@ export async function pullLiveInventoryFromNautobot(
 
     // 3. Lecture en direct des Circuits (/api/circuits/circuits/)
     const circuitsRes = await nbFetch(
-      `/api/circuits/circuits/?limit=100${resolvedTagFilter.forModel('circuits.circuit')}`,
+      `/api/circuits/circuits/?limit=100&depth=1${resolvedTagFilter.forModel('circuits.circuit')}`,
       {},
       clientOpts
     );
@@ -2058,39 +2197,55 @@ export async function pullLiveInventoryFromNautobot(
       }
     }
 
-    // 4. Lecture en direct du Module VPN Nautobot 2.2+ (/api/vpn/ipsec-proposals/ & /api/vpn/vpn-tunnels/)
+    // 4. Lecture en direct du Module VPN Nautobot 3.x (/api/vpn/vpn-phase-2-policies/ & /api/vpn/vpn-tunnels/)
     try {
-      const ipsecPropsRes = await nbFetch('/api/vpn/ipsec-proposals/?limit=50', {}, clientOpts);
-      const liveIpsecProps: any[] = Array.isArray(ipsecPropsRes?.results)
-        ? ipsecPropsRes.results
+      const phase2PoliciesRes = await nbFetch(
+        '/api/vpn/vpn-phase-2-policies/?limit=50&depth=1',
+        {},
+        clientOpts
+      );
+      const livePhase2Policies: any[] = Array.isArray(phase2PoliciesRes?.results)
+        ? phase2PoliciesRes.results
         : [];
       const firstTunnel = cloned.reconciliation_graph?.ipsec_tunnels?.[0];
       const expectedIpsecPropName = firstTunnel?.id
         ? vpnObjectLogicalNames(String(firstTunnel.id)).ipsecProposal
         : null;
       const targetProp = expectedIpsecPropName
-        ? liveIpsecProps.find(
+        ? livePhase2Policies.find(
             (p) =>
               belongsToProjectScope(String(p.name || ''), scope) &&
               unscopeNautobotName(String(p.name), scope) === expectedIpsecPropName
           )
         : undefined;
       if (targetProp && cloned.reconciliation_graph?.ipsec_tunnels?.[0]) {
-        const liveAlgo =
-          targetProp.encryption_algorithm?.value ||
-          targetProp.encryption_algorithm?.name ||
-          targetProp.encryption_algorithm;
+        const liveChoices = (Array.isArray(targetProp.encryption_algorithm)
+          ? targetProp.encryption_algorithm
+          : targetProp.encryption_algorithm
+            ? [targetProp.encryption_algorithm]
+            : []
+        )
+          .map((item: any) => String(item?.value || item?.name || item || '').trim().toUpperCase())
+          .filter(Boolean);
         const expectedAlgo = String(cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite || '');
-        if (liveAlgo && expectedAlgo && String(liveAlgo).toUpperCase() !== expectedAlgo.toUpperCase()) {
+        const expectedChoices = normalizeVpnEncryptionChoices(expectedAlgo).map((c) => c.toUpperCase());
+        const liveMatchesExpected =
+          liveChoices.length > 0 &&
+          (expectedChoices.length > 0
+            ? expectedChoices.every((c) => liveChoices.includes(c)) &&
+              liveChoices.length === expectedChoices.length
+            : liveChoices[0] === expectedAlgo.trim().toUpperCase());
+        if (liveChoices.length > 0 && expectedAlgo && !liveMatchesExpected) {
+          const liveSummary = liveChoices.join(', ');
           result.detectedDrifts.push(
-            `Proposition IPsec '${targetProp.name}' dégradée dans Nautobot : encryption_algorithm='${liveAlgo}' (attendu: '${expectedAlgo}')`
+            `Politique VPN Phase 2 '${targetProp.name}' dégradée dans Nautobot : encryption_algorithm='${liveSummary}' (attendu: '${expectedAlgo}')`
           );
-          cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite = String(liveAlgo);
+          cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite = liveSummary;
         }
       }
 
       const vpnTunnelsRes = await nbFetch(
-        `/api/vpn/vpn-tunnels/?limit=50${resolvedTagFilter.forModel('vpn.vpntunnel')}`,
+        `/api/vpn/vpn-tunnels/?limit=50&depth=1${resolvedTagFilter.forModel('vpn.vpntunnel')}`,
         {},
         clientOpts
       );
@@ -2102,7 +2257,7 @@ export async function pullLiveInventoryFromNautobot(
         : rawVpnTunnels;
       result.observedCounts.vpnTunnels = liveVpnTunnels.length;
     } catch {
-      // Module VPN optionnel si instance < 2.2
+      // Module VPN optionnel si absent
     }
 
     // 5. Preuve en dérive de la VRF OOB dédiée (VRFs, Interface.vrf, VRFPrefixAssignment) (#417)

@@ -14,6 +14,7 @@ export interface SylvaGitopsExportInput {
   repoUrl?: string;
   baseBranch?: string;
   gitToken?: string;
+  allowDeprecatedDirectGitops?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -35,6 +36,8 @@ export interface SylvaGitopsExportResult {
   mode: 'github_pr' | 'gitlab_mr' | 'local_bundle';
   pullRequestUrl?: string;
   pullRequestNumber?: number;
+  deprecationWarning?: string;
+  deprecatedDirectPushBlocked?: boolean;
   provenance: {
     edpId: string;
     subjectId: string;
@@ -361,120 +364,137 @@ export async function exportSylvaWorkloadClusterGitops(
   let mode: 'github_pr' | 'gitlab_mr' | 'local_bundle' = 'local_bundle';
   let pullRequestUrl: string | undefined;
   let pullRequestNumber: number | undefined;
+  let deprecationWarning: string | undefined;
+  let deprecatedDirectPushBlocked: boolean | undefined;
 
   if (repoUrl && gitToken) {
-    // 1. Support GitHub API (ex: https://github.com/org/sylva-core)
-    const ghMatch = repoUrl.match(/github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?$/i);
-    if (ghMatch) {
-      const [, owner, repo] = ghMatch;
-      const apiBase = `https://api.github.com/repos/${owner}/${repo}`;
-      const headers = {
-        Authorization: `Bearer ${gitToken}`,
-        Accept: 'application/vnd.github+json',
-        'Content-Type': 'application/json'
-      };
+    const allowDirectPush =
+      input.allowDeprecatedDirectGitops === true ||
+      process.env.SYLVA_ALLOW_DEPRECATED_DIRECT_GITOPS === '1';
 
-      const refRes = await fetchFn(`${apiBase}/git/ref/heads/${encodeURIComponent(baseBranch)}`, {
-        headers
-      });
-      if (refRes.ok) {
-        const refData = await refRes.json();
-        const baseSha = refData?.object?.sha;
+    if (!allowDirectPush) {
+      deprecationWarning =
+        '[DEPRECATED][ADR-017/#381] L’ouverture directe de PR/MR vers GitHub/GitLab depuis le cœur Archinex est dépréciée et bloquée par défaut. Utilisez le connecteur sylva-gitops-connector derrière Nautobot, ou passez allowDeprecatedDirectGitops: true (ou SYLVA_ALLOW_DEPRECATED_DIRECT_GITOPS=1) pour activer le mode déprécié. Retour en mode local_bundle.';
+      deprecatedDirectPushBlocked = true;
+      console.warn(deprecationWarning);
+    } else {
+      deprecationWarning =
+        '[DEPRECATED][ADR-017/#381] Mode déprécié d’ouverture directe PR/MR activé (allowDeprecatedDirectGitops). Ce chemin sera retiré après bascule complète sur sylva-gitops-connector derrière Nautobot.';
+      console.warn(deprecationWarning);
 
-        if (baseSha) {
-          await fetchFn(`${apiBase}/git/refs`, {
+      // 1. Support GitHub API (ex: https://github.com/org/sylva-core)
+      const ghMatch = repoUrl.match(/github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?$/i);
+      if (ghMatch) {
+        const [, owner, repo] = ghMatch;
+        const apiBase = `https://api.github.com/repos/${owner}/${repo}`;
+        const headers = {
+          Authorization: `Bearer ${gitToken}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        };
+
+        const refRes = await fetchFn(`${apiBase}/git/ref/heads/${encodeURIComponent(baseBranch)}`, {
+          headers
+        });
+        if (refRes.ok) {
+          const refData = await refRes.json();
+          const baseSha = refData?.object?.sha;
+
+          if (baseSha) {
+            await fetchFn(`${apiBase}/git/refs`, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                ref: `refs/heads/${branchName}`,
+                sha: baseSha
+              })
+            });
+          }
+
+          await fetchFn(`${apiBase}/contents/${targetPath}`, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              message: `feat(sylva): hydrate workload-cluster ${clusterName} from ${input.edpId}`,
+              content: Buffer.from(valuesYaml, 'utf-8').toString('base64'),
+              branch: branchName
+            })
+          });
+
+          const prRes = await fetchFn(`${apiBase}/pulls`, {
             method: 'POST',
             headers,
             body: JSON.stringify({
-              ref: `refs/heads/${branchName}`,
-              sha: baseSha
+              title: `feat(sylva): WorkloadCluster ${clusterName} (${input.edpId} rev ${input.revision})`,
+              head: branchName,
+              base: baseBranch,
+              body: [
+                `### Export GitOps Sylva Natif — \`${clusterName}\``,
+                `- **Paquet EDP** : \`${input.edpId}\` (révision \`${input.revision}\`)`,
+                `- **Sujet** : \`${input.subjectId}\``,
+                `- **Empreinte Ontologie** : \`${input.ontologyFingerprint}\``,
+                `- **Verdict Oracle OPA** : \`COMPLIANT\``,
+                `- **Fichier généré** : \`${targetPath}\` (\`sha256:${sha256.slice(0, 12)}\`)`
+              ].join('\n')
             })
           });
+
+          if (prRes.ok) {
+            const prData = await prRes.json();
+            mode = 'github_pr';
+            pullRequestUrl = prData.html_url;
+            pullRequestNumber = prData.number;
+          }
         }
+      } else if (/gitlab/i.test(repoUrl)) {
+        // 2. Support GitLab API v4 (dépôt sylva-core hébergé sur GitLab)
+        const parsed = new URL(repoUrl);
+        const projectPath = parsed.pathname.replace(/^\/+|\.git$/g, '');
+        const apiBase = `${parsed.origin}/api/v4/projects/${encodeURIComponent(projectPath)}`;
+        const headers = {
+          'PRIVATE-TOKEN': gitToken,
+          'Content-Type': 'application/json'
+        };
 
-        await fetchFn(`${apiBase}/contents/${targetPath}`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({
-            message: `feat(sylva): hydrate workload-cluster ${clusterName} from ${input.edpId}`,
-            content: Buffer.from(valuesYaml, 'utf-8').toString('base64'),
-            branch: branchName
-          })
-        });
-
-        const prRes = await fetchFn(`${apiBase}/pulls`, {
+        await fetchFn(`${apiBase}/repository/commits`, {
           method: 'POST',
           headers,
           body: JSON.stringify({
-            title: `feat(sylva): WorkloadCluster ${clusterName} (${input.edpId} rev ${input.revision})`,
-            head: branchName,
-            base: baseBranch,
-            body: [
-              `### Export GitOps Sylva Natif — \`${clusterName}\``,
-              `- **Paquet EDP** : \`${input.edpId}\` (révision \`${input.revision}\`)`,
-              `- **Sujet** : \`${input.subjectId}\``,
-              `- **Empreinte Ontologie** : \`${input.ontologyFingerprint}\``,
-              `- **Verdict Oracle OPA** : \`COMPLIANT\``,
-              `- **Fichier généré** : \`${targetPath}\` (\`sha256:${sha256.slice(0, 12)}\`)`
-            ].join('\n')
+            branch: branchName,
+            start_branch: baseBranch,
+            commit_message: `feat(sylva): hydrate workload-cluster ${clusterName} from ${input.edpId}`,
+            actions: [
+              {
+                action: 'create',
+                file_path: targetPath,
+                content: valuesYaml
+              },
+              {
+                action: 'create',
+                file_path: workloadClusterManifestPath,
+                content: workloadClusterManifestYaml
+              }
+            ]
           })
         });
 
-        if (prRes.ok) {
-          const prData = await prRes.json();
-          mode = 'github_pr';
-          pullRequestUrl = prData.html_url;
-          pullRequestNumber = prData.number;
+        const mrRes = await fetchFn(`${apiBase}/merge_requests`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            source_branch: branchName,
+            target_branch: baseBranch,
+            title: `feat(sylva): WorkloadCluster ${clusterName} (${input.edpId} rev ${input.revision})`,
+            description: `Export GitOps Sylva généré par Archinex Phase 4 (\`${targetPath}\`, SHA-256: \`${sha256}\`).`
+          })
+        });
+
+        if (mrRes.ok) {
+          const mrData = await mrRes.json();
+          mode = 'gitlab_mr';
+          pullRequestUrl = mrData.web_url;
+          pullRequestNumber = mrData.iid;
         }
-      }
-    } else if (/gitlab/i.test(repoUrl)) {
-      // 2. Support GitLab API v4 (dépôt sylva-core hébergé sur GitLab)
-      const parsed = new URL(repoUrl);
-      const projectPath = parsed.pathname.replace(/^\/+|\.git$/g, '');
-      const apiBase = `${parsed.origin}/api/v4/projects/${encodeURIComponent(projectPath)}`;
-      const headers = {
-        'PRIVATE-TOKEN': gitToken,
-        'Content-Type': 'application/json'
-      };
-
-      await fetchFn(`${apiBase}/repository/commits`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          branch: branchName,
-          start_branch: baseBranch,
-          commit_message: `feat(sylva): hydrate workload-cluster ${clusterName} from ${input.edpId}`,
-          actions: [
-            {
-              action: 'create',
-              file_path: targetPath,
-              content: valuesYaml
-            },
-            {
-              action: 'create',
-              file_path: workloadClusterManifestPath,
-              content: workloadClusterManifestYaml
-            }
-          ]
-        })
-      });
-
-      const mrRes = await fetchFn(`${apiBase}/merge_requests`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          source_branch: branchName,
-          target_branch: baseBranch,
-          title: `feat(sylva): WorkloadCluster ${clusterName} (${input.edpId} rev ${input.revision})`,
-          description: `Export GitOps Sylva généré par Archinex Phase 4 (\`${targetPath}\`, SHA-256: \`${sha256}\`).`
-        })
-      });
-
-      if (mrRes.ok) {
-        const mrData = await mrRes.json();
-        mode = 'gitlab_mr';
-        pullRequestUrl = mrData.web_url;
-        pullRequestNumber = mrData.iid;
       }
     }
   }
@@ -492,6 +512,8 @@ export async function exportSylvaWorkloadClusterGitops(
     mode,
     pullRequestUrl,
     pullRequestNumber,
+    ...(deprecationWarning ? { deprecationWarning } : {}),
+    ...(deprecatedDirectPushBlocked !== undefined ? { deprecatedDirectPushBlocked } : {}),
     provenance: {
       edpId: input.edpId,
       subjectId: input.subjectId,

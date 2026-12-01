@@ -15,6 +15,11 @@ import {
   GITOPS_FORGE_CONNECTOR_VERSION,
   GitopsForgeAdapter
 } from './gitopsForgeAdapter.js';
+import {
+  SYLVA_GITOPS_CONNECTOR_NAME,
+  SYLVA_GITOPS_CONNECTOR_VERSION,
+  SylvaGitopsConnector
+} from './sylvaGitopsConnector.js';
 
 export type ComplianceCheckId =
   | 'schema_conformance'
@@ -251,6 +256,19 @@ export function wrapGitopsForgeAdapterForCompliance(
         ctx.revision
       );
     }
+  };
+}
+
+/**
+ * Adapte `SylvaGitopsConnector` au contrat exécutable du kit de conformité #399.
+ */
+export function wrapSylvaGitopsConnectorForCompliance(
+  connector: SylvaGitopsConnector = new SylvaGitopsConnector()
+): CompliantWriteBackConnector {
+  return {
+    name: SYLVA_GITOPS_CONNECTOR_NAME,
+    version: SYLVA_GITOPS_CONNECTOR_VERSION,
+    executeWriteBack: (ctx) => connector.executeWriteBack(ctx)
   };
 }
 

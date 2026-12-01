@@ -98,16 +98,18 @@ Nautobot devient un **point critique de la boucle** (pas de l'application : la d
 | `driftService.ts`, webhook Nautobot, `DriftFinding` | livrés par #377 | **Garder** | #378, #379 |
 | `nautobotPlannedExtract.ts` (ex-`adapters/nautobotAdapter.ts`) | lecture de Nautobot | **Gardé** (module neutre de lecture) ; requête GraphQL paramétrée par `$site_slug` (site codé en dur supprimé) | #411 (fait) |
 | `manifestSanitizer.ts` (ex-`adapters/sylvaAdapter.ts`, `sanitizeManifests`) | utilitaire utilisé par l'export | **Gardé**, déplacé dans un module neutre hors `adapters/` | #411 (fait) |
-| `sylvaGitopsExport.ts` : ouverture directe de PR/MR | **écriture directe** vers une forge | **Déplacer** derrière Nautobot (connecteur de référence) ; garder `local_bundle` ; ouverture directe derrière un drapeau de dépréciation jusqu'à parité | #381 |
-| 6 adaptateurs (`connectors/` : Forgejo, OCI/Trivy, Batfish, OpenBao, Keycloak, DNS/DDI) | relocalisés hors `src/lib/server/edp/adapters/` | **Relocalisés dans `connectors/`** ; aucun import depuis `src/` ; write-back #399 implémenté sur le socle GitOps Forgejo, autres documentés « à reprendre » | #411 (fait) |
+| `sylvaGitopsExport.ts` : ouverture directe de PR/MR | **écriture directe** vers une forge | **Déplacé derrière Nautobot** (`connectors/sylvaGitopsConnector.ts` + `connectors/sylvaBundleBuilder.ts`) ; `local_bundle` conservé par défaut ; ouverture directe GitHub/GitLab **dépréciée et bloquée par défaut** derrière `allowDeprecatedDirectGitops` | #381 (fait) |
+| Connecteur de référence Sylva GitOps (`sylvaGitopsConnector.ts`) | consommateur Nautobot `archinex_*` → Sylva `values.yaml` → Forgejo/GitHub/GitLab → write-back `#399` | **Connecteur de référence derrière Nautobot** ; conforme au kit 7/7 (`npm run check:connector-compliance`) et aux 15 Golden Rules OPA | #381 (fait) |
+| 6 adaptateurs (`connectors/` : Forgejo/GitHub/GitLab, OCI/Trivy, Batfish, OpenBao, Keycloak, DNS/DDI) | relocalisés hors `src/lib/server/edp/adapters/` | **Relocalisés dans `connectors/`** ; aucun import depuis `src/` ; `gitopsForgeAdapter.ts` étendu à Forgejo/GitHub/GitLab avec write-back #399 (7/7), autres documentés « à reprendre » | #411 (fait), #381 |
 
-### 7.1 Tableau de classement des 6 adaptateurs relocalisés (#411)
+### 7.1 Tableau de classement des connecteurs et adaptateurs (#411 / #381)
 
 Voir le détail complet dans [`docs/edp/connectors-classification.md`](../edp/connectors-classification.md).
 
-| Adaptateur | Emplacement | Classement | Statut write-back (#399) |
+| Adaptateur / Connecteur | Emplacement | Classement | Statut write-back (#399) |
 |---|---|---|---|
-| Forge Git / GitOps (Forgejo) | `connectors/gitopsForgeAdapter.ts` | Connecteur derrière Nautobot *(socle référence #381)* | Implémenté (`reportRealizationToNautobot`) |
+| Connecteur de référence Sylva GitOps | `connectors/sylvaGitopsConnector.ts` + `connectors/sylvaBundleBuilder.ts` | Connecteur de référence derrière Nautobot (#381) | Implémenté (`syncNautobotToSylvaGitops`, `executeWriteBack`, kit 7/7) |
+| Forge Git / GitOps (Forgejo / GitHub / GitLab) | `connectors/gitopsForgeAdapter.ts` | Adaptateur multi-forges derrière Nautobot (#381) | Implémenté (`reportRealizationToNautobot`, kit 7/7) |
 | Registre OCI + Cosign + Trivy | `connectors/ociSupplyChainAdapter.ts` | Connecteur derrière Nautobot *(contrôle lecture seule)* | À reprendre |
 | Batfish (analyse réseau) | `connectors/batfishAdapter.ts` | Connecteur derrière Nautobot | À reprendre |
 | OpenBao / Vault / PKI | `connectors/openbaoAdapter.ts` | Connecteur derrière Nautobot | À reprendre |
@@ -153,6 +155,6 @@ Les cinq points ouverts ont été validés selon les propositions suivantes :
 
 ## 12. Plan de réalisation
 
-1. #398 : statuts et propriété des champs. 2. #376 : marquage de traçabilité et push idempotent. 3. #399 : contrat de write-back et kit de conformité. 4. #411 puis #381 : relocalisation, cadre et connecteur de référence. 5. #378, #379 : cycle de vie de la dérive et réconciliation périodique.
+1. #398 : statuts et propriété des champs (fait). 2. #376 : marquage de traçabilité et push idempotent (fait). 3. #399 : contrat de write-back et kit de conformité (fait). 4. #411 puis #381 : relocalisation, cadre et connecteur de référence Sylva GitOps (fait). 5. #378, #379 : cycle de vie de la dérive et réconciliation périodique.
 
 Voir l'épique #372 et `ARCHITECTURE.md` §16.

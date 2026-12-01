@@ -5,9 +5,11 @@ import {
 	formatComplianceReport,
 	runConnectorComplianceKit,
 	wrapGitopsForgeAdapterForCompliance,
+	wrapSylvaGitopsConnectorForCompliance,
 	type CompliantWriteBackConnector
 } from '../../connectors/complianceKit.js';
 import { GitopsForgeAdapter } from '../../connectors/gitopsForgeAdapter.js';
+import { SylvaGitopsConnector } from '../../connectors/sylvaGitopsConnector.js';
 import {
 	buildConnectorWriteBackPayload,
 	writeBackToNautobot,
@@ -28,6 +30,20 @@ describe('Kit de conformité exécutable des connecteurs (#399)', () => {
 		expect(formatted).toContain('7/7 checks (PASS)');
 		expect(formatted).toContain('schema_conformance');
 		expect(formatted).toContain('least_privilege_token');
+	});
+
+	it('valide 7/7 checks sur le connecteur de référence SylvaGitopsConnector (#381)', async () => {
+		const wrapped = wrapSylvaGitopsConnectorForCompliance(new SylvaGitopsConnector());
+		const report = await runConnectorComplianceKit(wrapped);
+
+		expect(report.passed).toBe(true);
+		expect(report.passedCount).toBe(7);
+		expect(report.totalCount).toBe(7);
+		expect(report.checks.every((c) => c.passed)).toBe(true);
+
+		const formatted = formatComplianceReport(report);
+		expect(formatted).toContain('sylva-gitops-connector@1.0.0');
+		expect(formatted).toContain('7/7 checks (PASS)');
 	});
 
 	it('détecte un connecteur qui mute les marqueurs d’intention archinex_*', async () => {
@@ -285,9 +301,13 @@ describe('Kit de conformité exécutable des connecteurs (#399)', () => {
 	it('garantit que connectors/ ne contient aucun import vers src/', () => {
 		const root = process.cwd();
 		const connectorsDir = resolve(root, 'connectors');
-		const tsFiles = readdirSync(connectorsDir, { withFileTypes: true })
-			.filter((e) => e.isFile() && /\.(ts|js)$/.test(e.name))
-			.map((e) => join(connectorsDir, e.name));
+		const walk = (dir: string): string[] =>
+			readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) return walk(full);
+				return entry.isFile() && /\.(ts|js)$/.test(entry.name) ? [full] : [];
+			});
+		const tsFiles = walk(connectorsDir);
 
 		const offenders: string[] = [];
 		for (const file of tsFiles) {
@@ -296,6 +316,7 @@ describe('Kit de conformité exécutable des connecteurs (#399)', () => {
 				offenders.push(file);
 			}
 		}
+		expect(tsFiles.length).toBeGreaterThan(0);
 		expect(offenders).toEqual([]);
 	});
 });

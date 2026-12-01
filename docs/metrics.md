@@ -9,13 +9,13 @@
 
 | Indicateur | Valeur mesurée | Source |
 | :--- | ---: | :--- |
-| Fichiers de tests Vitest (unitaires, contrat, intégration, API) | **252** | `tests/` (hors `tests/e2e/browser/`) |
-| Cas de tests Vitest (`it` / `test`) | **1698** | `tests/` (hors `tests/e2e/browser/`) |
+| Fichiers de tests Vitest (unitaires, contrat, intégration, API) | **254** | `tests/` (hors `tests/e2e/browser/`) |
+| Cas de tests Vitest (`it` / `test`) | **1705** | `tests/` (hors `tests/e2e/browser/`) |
 | Fichiers de parcours E2E Playwright | **8** | `tests/e2e/browser/` |
 | Cas de tests E2E Playwright | **29** | `tests/e2e/browser/` |
 | Politiques OPA / Rego v1 | **3** | `edp/policies/` |
 | Règles d'évaluation OPA (`deny` / `violation` / `warn`) | **86** | `edp/policies/` |
-| Décisions d'Architecture (ADR) | **5** | `docs/adr/` |
+| Décisions d'Architecture (ADR) | **6** | `docs/adr/` |
 
 ---
 

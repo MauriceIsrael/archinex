@@ -164,7 +164,11 @@ export class LLMOpsTransport {
 		this.allowedHosts = (conf.allowedHosts ?? (process.env.LLMOPS_ALLOWED_HOSTS || '').split(','))
 			.map((h) => h.trim())
 			.filter(Boolean);
-		this.cacheTtlMs = conf.cacheTtlMs ?? (process.env.VITEST ? 0 : 30_000);
+		const envCacheTtl =
+			process.env.LLMOPS_CACHE_TTL_MS !== undefined && process.env.LLMOPS_CACHE_TTL_MS.trim() !== ''
+				? Number(process.env.LLMOPS_CACHE_TTL_MS)
+				: undefined;
+		this.cacheTtlMs = conf.cacheTtlMs ?? (Number.isFinite(envCacheTtl) ? envCacheTtl! : 30_000);
 		this.contractVersion = conf.contractVersion || HUB_CONTRACT_VERSION;
 		this.lastNegotiation = {
 			clientVersion: this.contractVersion,

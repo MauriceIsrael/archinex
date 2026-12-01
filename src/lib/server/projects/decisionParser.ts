@@ -56,6 +56,13 @@ export function parseDecisionComplianceCheck(
 	}
 }
 
+import {
+	extractDecisionMetadataFromViolations,
+	type DecisionComplianceStatus,
+	type DecisionMode,
+	type DecisionPortability
+} from './decisionMetadataMigration';
+
 export interface RawDecisionRow {
 	id: string;
 	subjectId: string;
@@ -64,6 +71,11 @@ export interface RawDecisionRow {
 	rationale: string;
 	reversibility: string;
 	acceptedViolations: string;
+	complianceStatus?: string | null;
+	complianceRationale?: string | null;
+	portability?: string | null;
+	decisionMode?: string | null;
+	fastTrackRationale?: string | null;
 	complianceCheck?: string | null;
 	kbCandidateIds: string;
 	arbiterId: string;
@@ -116,37 +128,32 @@ export async function parseSubjectDecision(
 		return { parsedDecision: null, acceptedViolationsFromDecision: [] };
 	}
 
-	const acceptedViolationsFromDecision: Array<{ typedId: string; justification: string }> = JSON.parse(
-		rawDecision.acceptedViolations || '[]'
-	);
-	const complianceEntry = acceptedViolationsFromDecision.find((v) =>
-		v.typedId.startsWith('COMPLIANCE_STATUS:')
-	);
-	const portabilityEntry = acceptedViolationsFromDecision.find((v) =>
-		v.typedId.startsWith('PORTABILITY:')
-	);
-	const decisionModeEntry = acceptedViolationsFromDecision.find((v) =>
-		v.typedId.startsWith('DECISION_MODE:')
-	);
-	const realViolations = acceptedViolationsFromDecision.filter(
-		(v) =>
-			!v.typedId.startsWith('COMPLIANCE_STATUS:') &&
-			!v.typedId.startsWith('PORTABILITY:') &&
-			!v.typedId.startsWith('DECISION_MODE:')
-	);
-	const complianceStatus: 'Compliant' | 'Partially compliant' | 'Non-compliant' = complianceEntry
-		? (complianceEntry.typedId.replace('COMPLIANCE_STATUS:', '') as any)
-		: realViolations.length > 0
-			? 'Partially compliant'
-			: 'Compliant';
-	const complianceRationale = complianceEntry?.justification || undefined;
-	const portability: 'project_specific' | 'reusable_product_capability' | 'reusable_architecture_doctrine' =
-		portabilityEntry
-			? (portabilityEntry.typedId.replace('PORTABILITY:', '') as any)
-			: 'project_specific';
-	const decisionMode: 'standard' | 'fast_track' =
-		decisionModeEntry?.typedId === 'DECISION_MODE:fast_track' ? 'fast_track' : 'standard';
-	const fastTrackRationale = decisionModeEntry?.justification || undefined;
+	const extracted = extractDecisionMetadataFromViolations(rawDecision.acceptedViolations);
+	const realViolations = extracted.realViolations;
+	const acceptedViolationsFromDecision = realViolations;
+
+	const complianceStatus: DecisionComplianceStatus =
+		(rawDecision.complianceStatus as DecisionComplianceStatus | undefined) &&
+		!(extracted.complianceStatus && rawDecision.complianceStatus === 'Compliant' && extracted.complianceStatus !== 'Compliant')
+			? (rawDecision.complianceStatus as DecisionComplianceStatus)
+			: extracted.complianceStatus
+				? extracted.complianceStatus
+				: realViolations.length > 0
+					? 'Partially compliant'
+					: 'Compliant';
+	const complianceRationale =
+		rawDecision.complianceRationale ?? extracted.complianceRationale ?? undefined;
+	const portability: DecisionPortability =
+		(rawDecision.portability as DecisionPortability | undefined) &&
+		!(extracted.portability && rawDecision.portability === 'project_specific' && extracted.portability !== 'project_specific')
+			? (rawDecision.portability as DecisionPortability)
+			: extracted.portability ?? 'project_specific';
+	const decisionMode: DecisionMode =
+		rawDecision.decisionMode === 'fast_track'
+			? 'fast_track'
+			: extracted.decisionMode ?? 'standard';
+	const fastTrackRationale =
+		rawDecision.fastTrackRationale ?? extracted.fastTrackRationale ?? undefined;
 
 	let assertedEvent: { actorId: string; payload?: string | null; createdAt?: Date | string | null } | null = null;
 	if (assertionEventOverride !== undefined) {

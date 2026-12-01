@@ -1,4 +1,5 @@
 import { prisma } from '../prisma';
+import { stripMetadataFromAcceptedViolations } from './decisionMetadataMigration';
 import { type MaturityComputationResult, type MaturityBlocker } from '$lib/domain/maturityRules';
 import type { MaturityTransitionsReport } from '$lib/domain/maturityCriteria';
 import type { MaturityLevel } from '$lib/types/epistemic';
@@ -297,25 +298,17 @@ export async function recordArbitrationDecision(
 	const decisionId = `dec-${subjectId}-${Date.now()}`;
 	const decidesAlone = canDecideAlone(actor.role);
 
-	const violationsToStore = [...(data.acceptedViolations || [])];
-	if (data.complianceStatus) {
-		violationsToStore.push({
-			typedId: `COMPLIANCE_STATUS:${data.complianceStatus}`,
-			justification: data.complianceRationale || ''
-		});
-	}
-	if (data.portability) {
-		violationsToStore.push({
-			typedId: `PORTABILITY:${data.portability}`,
-			justification: ''
-		});
-	}
-	if (data.fastTrack && effectiveFastTrackRationale) {
-		violationsToStore.push({
-			typedId: 'DECISION_MODE:fast_track',
-			justification: effectiveFastTrackRationale
-		});
-	}
+	// #387 : `acceptedViolations` ne contient strictement que des violations réellement acceptées ;
+	// les métadonnées (`complianceStatus`, `complianceRationale`, `portability`, `decisionMode`, `fastTrackRationale`)
+	// sont persistées dans leurs colonnes dédiées sur `Decision`.
+	const violationsToStore = stripMetadataFromAcceptedViolations(data.acceptedViolations || []);
+	const storedComplianceStatus =
+		data.complianceStatus || (violationsToStore.length > 0 ? 'Partially compliant' : 'Compliant');
+	const storedComplianceRationale = data.complianceRationale?.trim() ? data.complianceRationale : null;
+	const storedPortability = data.portability || 'project_specific';
+	const storedDecisionMode = data.fastTrack ? 'fast_track' : 'standard';
+	const storedFastTrackRationale =
+		data.fastTrack && effectiveFastTrackRationale ? effectiveFastTrackRationale : null;
 
 	const created = await prisma.$transaction(async (tx) => {
 		// 1. Enregistrement de la décision
@@ -332,6 +325,11 @@ export async function recordArbitrationDecision(
 				arbiterRole: actor.role,
 				decidedAt,
 				acceptedViolations: JSON.stringify(violationsToStore),
+				complianceStatus: storedComplianceStatus,
+				complianceRationale: storedComplianceRationale,
+				portability: storedPortability,
+				decisionMode: storedDecisionMode,
+				fastTrackRationale: storedFastTrackRationale,
 				complianceCheck: JSON.stringify(complianceCheckRecord),
 				kbCandidateIds: '[]',
 				version: 1
@@ -345,6 +343,11 @@ export async function recordArbitrationDecision(
 				arbiterRole: actor.role,
 				decidedAt,
 				acceptedViolations: JSON.stringify(violationsToStore),
+				complianceStatus: storedComplianceStatus,
+				complianceRationale: storedComplianceRationale,
+				portability: storedPortability,
+				decisionMode: storedDecisionMode,
+				fastTrackRationale: storedFastTrackRationale,
 				complianceCheck: JSON.stringify(complianceCheckRecord),
 				version: { increment: 1 }
 			}

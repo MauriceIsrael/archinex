@@ -471,13 +471,18 @@ model Decision {
   rejected           String   @default("[]") // JSON array [{optionId, reason}]
   rationale          String
   reversibility      String   // reversible, costly, irreversible
-  arbiterId          String
-  arbiterRole        String
-  decidedAt          DateTime @default(now())
-  acceptedViolations String   @default("[]") // JSON array [{typedId, justification}]
-  complianceCheck    String?  // JSON object DecisionComplianceCheck { status, hubRevision, checkedAt, unassessedRuleIds, frameworks, derogation? }
-  kbCandidateIds     String   @default("[]") // JSON array
-  version            Int      @default(1)
+  arbiterId           String
+  arbiterRole         String
+  decidedAt           DateTime @default(now())
+  acceptedViolations  String   @default("[]") // JSON array [{typedId, justification}] — uniquement les violations acceptées (#387)
+  complianceStatus    String   @default("Compliant") // Compliant | Partially compliant | Non-compliant (#387)
+  complianceRationale String?  // Justification de la position de conformité (#387)
+  portability         String   @default("project_specific") // project_specific | reusable_product_capability | reusable_architecture_doctrine (#387)
+  decisionMode        String   @default("standard") // standard | fast_track (#387)
+  fastTrackRationale  String?  // Motivation explicite si decisionMode = fast_track (#387)
+  complianceCheck     String?  // JSON object DecisionComplianceCheck { status, hubRevision, checkedAt, unassessedRuleIds, frameworks, derogation? }
+  kbCandidateIds      String   @default("[]") // JSON array
+  version             Int      @default(1)
   
   subject            Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   

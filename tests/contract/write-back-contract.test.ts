@@ -1,13 +1,22 @@
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
 	WRITE_BACK_CONTRACT_VERSION,
 	buildConnectorWriteBackPayload,
+	getWriteBackContractSchema,
 	validateWriteBackPayload,
 	toNautobotPatchBody,
 	writeBackToNautobot,
 	type ConnectorWriteBackPayload,
 	type RealizedStatus
 } from '../../connectors/writeBackContract.js';
+import {
+	assertConnectorPatchLeastPrivilege,
+	normalizeConnectorTokenEnvKey,
+	resolveConnectorNautobotToken,
+	verifyConnectorTokenLeastPrivilege
+} from '../../connectors/connectorAuth.js';
 
 function createMockResponse(
 	body: unknown,
@@ -326,6 +335,160 @@ describe('Contrat de write-back Nautobot (connectors/writeBackContract.ts — AD
 			expect(timeoutRes.mode).toBe('degraded');
 			expect(timeoutRes.applied).toBe(false);
 			expect(timeoutRes.errors[0]).toContain('Timeout');
+		});
+	});
+
+	describe('Schéma JSON versionné v1.0 & moindre privilège (#399)', () => {
+		it('publie deux copies strictement identiques du schéma Draft-07 dans connectors/ et src/lib/schemas/', () => {
+			const root = process.cwd();
+			const connectorSchema = JSON.parse(
+				readFileSync(resolve(root, 'connectors/write-back-contract.v1.schema.json'), 'utf-8')
+			);
+			const appSchema = JSON.parse(
+				readFileSync(resolve(root, 'src/lib/schemas/write-back-contract.v1.schema.json'), 'utf-8')
+			);
+			expect(connectorSchema).toEqual(appSchema);
+			expect(getWriteBackContractSchema()).toEqual(connectorSchema);
+			expect(connectorSchema.$id).toBe('https://archinex.io/schemas/write-back-contract.v1.schema.json');
+			expect(connectorSchema.additionalProperties).toBe(false);
+		});
+
+		it('rejette tout champ inconnu (additionalProperties: false) et les révisions nulles/négatives', () => {
+			const withExtra = validateWriteBackPayload({
+				schema_version: '1.0',
+				realized_status: 'active',
+				realized_at: '2026-11-25T12:00:00.000Z',
+				realized_revision: 1,
+				realized_by: 'conn@1.0',
+				evidence_ref: 'https://ci.example/runs/1',
+				archinex_intent_hash: 'v1:tampered'
+			} as unknown as ConnectorWriteBackPayload);
+			expect(withExtra.valid).toBe(false);
+			expect(withExtra.errors.some((e) => e.includes('Champ non autorisé'))).toBe(true);
+
+			const zeroRev = validateWriteBackPayload({
+				schema_version: '1.0',
+				realized_status: 'active',
+				realized_at: '2026-11-25T12:00:00.000Z',
+				realized_revision: 0,
+				realized_by: 'conn@1.0',
+				evidence_ref: 'https://ci.example/runs/1'
+			});
+			expect(zeroRev.valid).toBe(false);
+			expect(zeroRev.errors).toContain('realized_revision est obligatoire');
+
+			const infRev = validateWriteBackPayload({
+				schema_version: '1.0',
+				realized_status: 'active',
+				realized_at: '2026-11-25T12:00:00.000Z',
+				realized_revision: Number.POSITIVE_INFINITY,
+				realized_by: 'conn@1.0',
+				evidence_ref: 'https://ci.example/runs/1'
+			});
+			expect(infRev.valid).toBe(false);
+			expect(infRev.proven).toBe(false);
+			expect(infRev.errors).toContain('realized_revision est obligatoire');
+
+			const negInfRev = validateWriteBackPayload({
+				schema_version: '1.0',
+				realized_status: 'active',
+				realized_at: '2026-11-25T12:00:00.000Z',
+				realized_revision: Number.NEGATIVE_INFINITY,
+				realized_by: 'conn@1.0',
+				evidence_ref: 'https://ci.example/runs/1'
+			});
+			expect(negInfRev.valid).toBe(false);
+			expect(negInfRev.proven).toBe(false);
+		});
+
+		it('gère les jetons par connecteur au moindre privilège et rejette le jeton admin/partagé', () => {
+			expect(normalizeConnectorTokenEnvKey('gitops-forge-connector')).toBe(
+				'NAUTOBOT_TOKEN_GITOPS_FORGE_CONNECTOR'
+			);
+
+			const fromEnv = resolveConnectorNautobotToken('gitops-forge-connector', {
+				env: {
+					NAUTOBOT_TOKEN: 'admin-intent-token',
+					NAUTOBOT_TOKEN_GITOPS_FORGE_CONNECTOR: 'lp-gitops-token'
+				}
+			});
+			expect(fromEnv.valid).toBe(true);
+			expect(fromEnv.token).toBe('lp-gitops-token');
+			expect(fromEnv.source).toBe('env_connector');
+
+			const reusedAdmin = resolveConnectorNautobotToken('gitops-forge-connector', {
+				env: {
+					NAUTOBOT_TOKEN: 'admin-intent-token',
+					NAUTOBOT_TOKEN_GITOPS_FORGE_CONNECTOR: 'admin-intent-token'
+				}
+			});
+			expect(reusedAdmin.valid).toBe(false);
+			expect(reusedAdmin.errors[0]).toContain('moindre privilège');
+
+			const devSuperuser = resolveConnectorNautobotToken('gitops-forge-connector', {
+				nautobotToken: '0123456789abcdef0123456789abcdef01234567',
+				env: {}
+			});
+			expect(devSuperuser.valid).toBe(false);
+		});
+
+		it('refuse tout PATCH connecteur touchant archinex_*, status=planned ou un champ hors contrat', async () => {
+			expect(
+				assertConnectorPatchLeastPrivilege({
+					custom_fields: {
+						realized_status: 'active',
+						archinex_intent_hash: 'v1:evil'
+					}
+				}).valid
+			).toBe(false);
+			expect(
+				assertConnectorPatchLeastPrivilege({
+					custom_fields: {}
+				}).valid
+			).toBe(false);
+			expect(
+				assertConnectorPatchLeastPrivilege({
+					status: 'Planned',
+					custom_fields: { realized_status: 'staged' }
+				}).valid
+			).toBe(false);
+			expect(
+				assertConnectorPatchLeastPrivilege({
+					status: 'Active',
+					custom_fields: {
+						realized_status: 'active',
+						realized_at: '2026-11-25T12:00:00.000Z',
+						realized_revision: '1',
+						realized_by: 'conn@1.0',
+						evidence_ref: 'https://ci.example/1'
+					}
+				}).valid
+			).toBe(true);
+
+			const probeOk = await verifyConnectorTokenLeastPrivilege({
+				baseUrl: 'http://127.0.0.1:8080',
+				token: 'lp-token-123',
+				connectorName: 'gitops-forge-connector',
+				fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+					const method = init?.method || 'GET';
+					const path = new URL(String(input)).pathname;
+					if (method === 'GET' && path === '/api/dcim/devices/') {
+						return createMockResponse({ results: [] }, { status: 200 });
+					}
+					return createMockResponse({ detail: 'Forbidden' }, { status: 403 });
+				}) as unknown as typeof fetch
+			});
+			expect(probeOk.leastPrivilege).toBe(true);
+			expect(probeOk.probes).toHaveLength(4);
+
+			const probeOverprivileged = await verifyConnectorTokenLeastPrivilege({
+				baseUrl: 'http://127.0.0.1:8080',
+				token: 'overprivileged-token',
+				connectorName: 'gitops-forge-connector',
+				fetchImpl: (async () => createMockResponse({}, { status: 201 })) as unknown as typeof fetch
+			});
+			expect(probeOverprivileged.leastPrivilege).toBe(false);
+			expect(probeOverprivileged.errors.length).toBeGreaterThan(0);
 		});
 	});
 });

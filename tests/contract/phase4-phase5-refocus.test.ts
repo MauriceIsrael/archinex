@@ -49,7 +49,8 @@ describe('Issue #405 — Phases 4 et 5 recentrées sur l’intention, la planifi
 				lastReconciliationAt: '2026-10-01T12:00:00Z',
 				items: [
 					{ id: 'obj-1', label: 'cluster-01', state: 'realized_proven' },
-					{ id: 'obj-2', label: 'gw-01', state: 'unverified', staleDecision: true, detail: 'Écart détecté' }
+					{ id: 'obj-2', label: 'gw-01', state: 'unverified', staleDecision: true, detail: 'Écart détecté' },
+					{ id: 'obj-3', label: 'edge-01', state: 'declared_unproven', detail: 'evidence_ref absent' }
 				]
 			}
 		});
@@ -58,6 +59,8 @@ describe('Issue #405 — Phases 4 et 5 recentrées sur l’intention, la planifi
 		expect(html).toContain('data-testid="phase5-nautobot-link"');
 		expect(html).toContain('Planifié');
 		expect(html).toContain('Réalisé prouvé');
+		expect(html).toContain('Déclaré, non prouvé');
+		expect(html).toContain('data-testid="phase5-count-declared-unproven"');
 		expect(html).toContain('Non vérifié');
 		expect(html).toContain('Décision caduque');
 		expect(html).toContain('data-testid="phase5-action-remediate"');

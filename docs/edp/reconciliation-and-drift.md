@@ -37,12 +37,12 @@ En cas de panne de Nautobot :
 
 Le module pur `src/lib/domain/edp/realizationStatus.ts` évalue chaque objet planifié à partir des champs personnalisés Nautobot (`realized_status`, `realized_at`, `realized_revision`, `realized_by`, `evidence_ref`) :
 
-- **`realized_proven`** : statut actif/réalisé **et** `evidence_ref` non vide **et** `realized_revision === revision` de l'EDP ;
-- **`declared_unproven`** : statut actif/réalisé sans preuve ou avec révision divergente ;
-- **`planned`** : objet planifié en attente d'exécution ;
-- **`unverified`** : Nautobot injoignable, donnée périmée ou connecteur muet au-delà du seuil.
+- **`realized_proven`** : statut actif/réalisé **et** `evidence_ref` non vide **et** `realized_revision === revision` de l'EDP (avec horodatage `realized_at` valide s'il est renseigné) ;
+- **`declared_unproven`** : statut actif/réalisé sans preuve, avec révision divergente ou horodatage invalide ;
+- **`planned`** : objet planifié en attente d'exécution dans le délai configuré ;
+- **`unverified`** : Nautobot injoignable, donnée périmée ou connecteur muet au-delà de `connectorSilentDays` (y compris sur objet `staged`/`provisioning` figé ou objet absent depuis plus de N jours).
 
-La fonction serveur `getProjectRealizationCoverage(projectId)` (`src/lib/server/edp/driftOverviewService.ts`) expose exactement cette même source de vérité pour la vue de couverture (#402).
+La fonction serveur `getProjectRealizationCoverage(projectId)` (`src/lib/server/edp/driftOverviewService.ts`) expose exactement cette même source de vérité pour la vue de couverture (#402) et l'API `GET /api/projects/[projectId]/coverage` (`resolveCoveragePlannedObjectsForEdp`), sans jamais faire confiance au booléen brut `realizedProven` du JSON de l'EDP.
 
 ---
 
@@ -50,12 +50,12 @@ La fonction serveur `getProjectRealizationCoverage(projectId)` (`src/lib/server/
 
 - **API** :
   - `GET /api/projects/[projectId]/drift` (`?includeResolved=true` optionnel) : retourne posture, ancienneté de dernière réconciliation, indicateurs (findings ouverts par sévérité, âge, délai moyen de détection, délai moyen de résolution, ratio « hors décision »), liste des écarts avec lien direct vers l'objet Nautobot, décisions `stale` et état de réalisation.
-  - `POST /api/projects/[projectId]/drift/reconcile` : lance une réconciliation immédiate (`trigger: 'manual'`) ou met à jour la configuration (`action: 'configure'`).
+  - `POST /api/projects/[projectId]/drift/reconcile` : lance une réconciliation immédiate (`trigger: 'manual'`) ou met à jour la configuration (`action: 'configure'`, incluant `connectorSilentDays`).
   - `POST /api/projects/[projectId]/drift/[findingId]/resolve` : applique une des 3 résolutions humaines tracées (`remediated`, `amended`, `waived`).
   - `POST /api/projects/[projectId]/drift/[findingId]/rehydrate` : réhydrate la nouvelle révision EDP après décision humaine sur le sujet d'amendement, rétracte l'EDP caduc et clôture l'écart.
 - **UI** :
   - Pastille dans `ProjectEngagementHeader.svelte` (`data-testid="header-drift-pill"`).
-  - Vue complète `Phase5DriftView.svelte` (`data-testid="phase5-drift-view"`) et boîte de dialogue `Phase5DriftResolutionDialog.svelte` intégrées dans `Phase5ConsolidationHub.svelte`.
+  - Vue complète `Phase5DriftView.svelte` (`data-testid="phase5-drift-view"`, incluant le champ configurable `Silence connecteur (jours)`), panneau `Phase5RealizationPanel.svelte` (affichant explicitement le compteur et badge `Déclaré, non prouvé`) et boîte de dialogue `Phase5DriftResolutionDialog.svelte` intégrées dans `Phase5ConsolidationHub.svelte`.
   - Bandeau de dérive / EDP caduc `SubjectDriftBanner.svelte` dans le fil de délibération (`SubjectThreadView.svelte`).
   - Audit d'accessibilité automatisé (`@axe-core/playwright`) dans `tests/e2e/browser/drift-view-a11y.spec.ts`.
 

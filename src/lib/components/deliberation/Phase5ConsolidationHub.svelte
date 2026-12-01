@@ -5,7 +5,8 @@
 	import ImpactGraphExplorer from './ImpactGraphExplorer.svelte';
 	import Phase5DriftView from './Phase5DriftView.svelte';
 	import ComponentCatalogEditor from '$lib/components/edp/ComponentCatalogEditor.svelte';
-	import Phase5RealizationPanel from './Phase5RealizationPanel.svelte';
+	import Phase5RealizationPanel, { type RealizationDriftItem } from './Phase5RealizationPanel.svelte';
+	import type { ProjectDriftOverview } from '$lib/server/edp/driftOverviewService';
 	import { Layers, ShieldCheck, Lock, GitBranch, Network, FileCode2, Table2, Activity } from 'lucide-svelte';
 
 	const projectId = $derived(
@@ -28,6 +29,19 @@
 	let slotActionError = $state<string | null>(null);
 	let emergentComponentInput = $state('');
 	let lockViewNonce = $state(0);
+	let driftOverview = $state<ProjectDriftOverview | null>(null);
+	const realizationPanelItems = $derived.by((): RealizationDriftItem[] => {
+		const ov = driftOverview;
+		if (!ov) return [];
+		const staleSubjects = new Set(ov.staleDecisions.map((d) => d.subjectId));
+		return ov.realization.items.map((item) => ({
+			id: `${item.objectType}:${item.objectId}`,
+			label: item.objectName || item.objectId,
+			state: item.state,
+			staleDecision: Boolean(item.subjectId && staleSubjects.has(item.subjectId)),
+			detail: item.reason
+		}));
+	});
 	let requestedLockView = $state<{
 		tab?: 'cartography' | 'slots' | 'manifest' | 'mermaid';
 		pillarFilter?: 'security' | 'observability' | 'configuration' | null;
@@ -326,7 +340,11 @@
 	</div>
 
 	<!-- Lecture seule de la réalisation Nautobot & actions de dérive (Issue #405) -->
-	<Phase5RealizationPanel />
+	<Phase5RealizationPanel
+		nautobotUrl={driftOverview?.reconciliation.nautobotBaseUrl ?? 'http://localhost:8080'}
+		lastReconciliationAt={driftOverview?.reconciliation.lastSuccessAt ?? null}
+		items={realizationPanelItems}
+	/>
 
 	<!-- Plan structuré par 4 Piliers Transverses (Socle, Sécurité, Gestion, GitOps) -->
 	<section
@@ -549,7 +567,7 @@
 	</section>
 
 	<!-- Vue « Dérive » & État de Réalisation Nautobot (#379, #399) -->
-	<Phase5DriftView {projectId} />
+	<Phase5DriftView {projectId} onOverviewLoaded={(ov) => (driftOverview = ov)} />
 
 	<!-- Cockpit Interactif : Vue de l'Architecture Lockée en Direct (Instant t), Allocation des Composants & Scellement architecture.lock -->
 	<div id="phase5-lock-cockpit">

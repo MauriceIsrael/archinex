@@ -25,9 +25,10 @@
 	interface Props {
 		projectId: string;
 		initialOverview?: ProjectDriftOverview | null;
+		onOverviewLoaded?: (overview: ProjectDriftOverview) => void;
 	}
 
-	let { projectId, initialOverview = null }: Props = $props();
+	let { projectId, initialOverview = null, onOverviewLoaded }: Props = $props();
 
 	let overview = $state<ProjectDriftOverview | null>(null);
 	let loading = $state(false);
@@ -44,6 +45,7 @@
 	let configEnabled = $state(true);
 	let configIntervalMinutes = $state(5);
 	let configStaleMinutes = $state(15);
+	let configSilentDays = $state(7);
 	let savingConfig = $state(false);
 	let activeDialog = $state<{ finding: DriftFindingViewItem; action: DriftResolutionAction } | null>(
 		null
@@ -57,6 +59,7 @@
 		configEnabled = data.reconciliation.enabled;
 		configIntervalMinutes = Math.max(1, Math.round(data.reconciliation.intervalSeconds / 60));
 		configStaleMinutes = Math.max(1, Math.round(data.reconciliation.staleThresholdSeconds / 60));
+		configSilentDays = Math.max(1, Math.round(data.reconciliation.connectorSilentDays ?? 7));
 	}
 
 	async function loadOverview() {
@@ -73,6 +76,7 @@
 			} else {
 				overview = data;
 				syncConfigFromOverview(data);
+				onOverviewLoaded?.(data);
 			}
 		} catch (err: any) {
 			loadError = err?.message || 'Erreur réseau lors du chargement de la dérive.';
@@ -102,6 +106,7 @@
 				if (data.overview) {
 					overview = data.overview;
 					syncConfigFromOverview(data.overview);
+					onOverviewLoaded?.(data.overview);
 				}
 				if (data.run?.skipped && data.run?.reason === 'locked') {
 					actionNotice = 'Une réconciliation est déjà en cours pour ce projet.';
@@ -135,7 +140,8 @@
 						action: 'configure',
 						enabled: configEnabled,
 						intervalSeconds: Math.max(30, Math.round(configIntervalMinutes * 60)),
-						staleThresholdSeconds: Math.max(60, Math.round(configStaleMinutes * 60))
+						staleThresholdSeconds: Math.max(60, Math.round(configStaleMinutes * 60)),
+						connectorSilentDays: Math.max(1, Math.min(365, Math.round(configSilentDays)))
 					})
 				}
 			);
@@ -146,6 +152,7 @@
 				if (data.overview) {
 					overview = data.overview;
 					syncConfigFromOverview(data.overview);
+					onOverviewLoaded?.(data.overview);
 				}
 				actionNotice = 'Paramètres de réconciliation périodique enregistrés.';
 				showConfig = false;
@@ -556,6 +563,20 @@
 					max="10080"
 					bind:value={configStaleMinutes}
 					class="w-32 rounded border bg-background px-2 py-1 text-xs text-foreground"
+				/>
+			</div>
+
+			<div class="flex flex-col gap-1">
+				<label for="drift-silent-days" class="font-medium text-foreground">
+					Silence connecteur (jours)
+				</label>
+				<input
+					id="drift-silent-days"
+					type="number"
+					min="1"
+					max="365"
+					bind:value={configSilentDays}
+					class="w-28 rounded border bg-background px-2 py-1 text-xs text-foreground"
 				/>
 			</div>
 

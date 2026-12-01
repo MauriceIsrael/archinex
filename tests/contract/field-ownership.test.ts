@@ -27,6 +27,7 @@ describe('Registre de propriété des champs (#398)', () => {
     expect(classifyField('dcim.device', 'champ_inconnu')).toBe('operational');
     expect(classifyField('dcim.device', 'archinex_intent_hash')).toBe('intent');
     expect(classifyField('dcim.device', 'realized_status')).toBe('realized');
+    expect(classifyField('dcim.device', 'evidence_ref')).toBe('realized');
     expect(classifyField('type.inconnu', 'status')).toBe('operational');
   });
 

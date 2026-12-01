@@ -14,7 +14,7 @@ Chaque champ appartient à une classe :
 | `realized` | connecteurs | jamais écrasé par Archinex ; une évolution légitime n'est **pas** un écart |
 | `operational` | personne | libre, non surveillé, jamais écrasé |
 
-Champ ou type inconnu du registre : `operational`. `archinex_*` : `intent`. `realized_*` : `realized`.
+Champ ou type inconnu du registre : `operational`. `archinex_*` : `intent`. `realized_*` et `evidence_ref` : `realized`.
 
 ## Registre (tranche minimale, version 1)
 

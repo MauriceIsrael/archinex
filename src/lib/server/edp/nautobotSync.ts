@@ -1,5 +1,6 @@
 import { evaluateStatusObservation, guardIntentPush, ownedTypeFromListPath } from '../../domain/edp/fieldOwnership.js';
 import {
+  REALIZATION_CUSTOM_FIELD_DEFINITIONS,
   TRACE_CONTENT_TYPES,
   TRACE_CUSTOM_FIELD_DEFINITIONS,
   buildTraceCustomFields,
@@ -415,11 +416,10 @@ async function writeIntentObject(
   }
 }
 
-/**
- * Crée (idempotent) les champs personnalisés de traçabilité `archinex_*` sur les types de la tranche minimale.
- * Prérequis Nautobot : droit d'écriture sur `extras.customfield` pour le jeton utilisé.
- */
-async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promise<{ ensured: number; errors: string[] }> {
+async function ensureCustomFieldDefinitions(
+  definitions: ReadonlyArray<{ key: string; label: string; type: 'text' | 'integer' }>,
+  clientOpts: NautobotClientOptions
+): Promise<{ ensured: number; errors: string[] }> {
   let ensured = 0;
   const errors: string[] = [];
   const existingKeys = new Set<string>();
@@ -434,7 +434,7 @@ async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promi
     return { ensured, errors };
   }
 
-  for (const def of TRACE_CUSTOM_FIELD_DEFINITIONS) {
+  for (const def of definitions) {
     if (existingKeys.has(def.key)) continue;
     try {
       await nbFetch(
@@ -457,6 +457,24 @@ async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promi
     }
   }
   return { ensured, errors };
+}
+
+/**
+ * Crée (idempotent) les champs personnalisés de traçabilité `archinex_*` sur les types de la tranche minimale.
+ * Prérequis Nautobot : droit d'écriture sur `extras.customfield` pour le jeton utilisé.
+ */
+async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promise<{ ensured: number; errors: string[] }> {
+  return ensureCustomFieldDefinitions(TRACE_CUSTOM_FIELD_DEFINITIONS, clientOpts);
+}
+
+/**
+ * Crée (idempotent) les champs personnalisés de write-back `realized_*` et `evidence_ref` (#399)
+ * sur les types de la tranche minimale, pour que tout connecteur puisse y écrire ses preuves.
+ */
+export async function ensureRealizationCustomFields(
+  clientOpts: NautobotClientOptions
+): Promise<{ ensured: number; errors: string[] }> {
+  return ensureCustomFieldDefinitions(REALIZATION_CUSTOM_FIELD_DEFINITIONS, clientOpts);
 }
 
 async function getOrCreateByQuery(
@@ -695,6 +713,8 @@ export async function syncHydratedInventoryToNautobot(
   };
   const ensuredFields = await ensureTraceCustomFields(clientOpts);
   summary.errors.push(...ensuredFields.errors);
+  const ensuredRealizationFields = await ensureRealizationCustomFields(clientOpts);
+  summary.errors.push(...ensuredRealizationFields.errors);
   const clauseTags: Array<{ name: string }> = [];
   for (const c of satisfiedClauses) {
     const tagName = c.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);

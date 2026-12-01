@@ -148,5 +148,141 @@ def seed():
 
     print(">>> [ARCHINEX-SEED] Nautobot seeding completed successfully.")
 
+
+def ensure_archinex_custom_fields_and_connector_rbac():
+    """Idempotently register Archinex trace/write-back CustomFields and least-privilege connector RBAC (#399)."""
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.models import Group
+    from nautobot.extras.models import CustomField
+
+    try:
+        from nautobot.users.models import ObjectPermission, Token
+    except Exception:  # pragma: no cover - fallback for Nautobot 2.x/3.x packaging differences
+        ObjectPermission = None
+        Token = None
+
+    target_app_models = [
+        ("tenancy", "tenant"),
+        ("dcim", "device"),
+        ("ipam", "prefix"),
+        ("ipam", "vlan"),
+        ("ipam", "ipaddress"),
+    ]
+    target_cts = [
+        ContentType.objects.get(app_label=app_label, model=model_name)
+        for app_label, model_name in target_app_models
+    ]
+
+    custom_field_specs = [
+        ("archinex_project", "Archinex : projet", "text"),
+        ("archinex_subject_id", "Archinex : sujet", "text"),
+        ("archinex_decision_id", "Archinex : décision", "text"),
+        ("archinex_decision_revision", "Archinex : révision de la décision", "integer"),
+        ("archinex_clause_refs", "Archinex : clauses", "text"),
+        ("archinex_intent_hash", "Archinex : empreinte d'intention", "text"),
+        ("realized_status", "Archinex : statut réalisé", "text"),
+        ("realized_at", "Archinex : horodatage réalisé", "text"),
+        ("realized_revision", "Archinex : révision réalisée", "text"),
+        ("realized_by", "Archinex : connecteur réalisateur", "text"),
+        ("evidence_ref", "Archinex : preuve d'exécution", "text"),
+    ]
+
+    for key, label, field_type in custom_field_specs:
+        cf, _ = CustomField.objects.get_or_create(
+            key=key,
+            defaults={"label": label, "type": field_type, "required": False},
+        )
+        for ct in target_cts:
+            if not cf.content_types.filter(pk=ct.pk).exists():
+                cf.content_types.add(ct)
+    print(f"  * Registered {len(custom_field_specs)} Archinex trace & write-back CustomFields")
+
+    connectors_group, _ = Group.objects.get_or_create(name="archinex-connectors")
+
+    if ObjectPermission is not None:
+        rw_perm, _ = ObjectPermission.objects.get_or_create(
+            name="archinex-connectors-realization-write",
+            defaults={
+                "description": "Least-privilege view/change on minimal slice for write-back (#399)",
+                "actions": ["view", "change"],
+                "enabled": True,
+            },
+        )
+        rw_perm.actions = ["view", "change"]
+        rw_perm.enabled = True
+        rw_perm.save()
+        for ct in target_cts:
+            if not rw_perm.object_types.filter(pk=ct.pk).exists():
+                rw_perm.object_types.add(ct)
+        rw_perm.groups.add(connectors_group)
+
+        ro_app_models = [
+            ("extras", "status"),
+            ("extras", "customfield"),
+            ("extras", "tag"),
+            ("ipam", "namespace"),
+            ("ipam", "vrf"),
+            ("dcim", "location"),
+            ("dcim", "interface"),
+        ]
+        ro_cts = []
+        for app_label, model_name in ro_app_models:
+            try:
+                ro_cts.append(ContentType.objects.get(app_label=app_label, model=model_name))
+            except ContentType.DoesNotExist:
+                pass
+        ro_perm, _ = ObjectPermission.objects.get_or_create(
+            name="archinex-connectors-reference-read",
+            defaults={
+                "description": "Read-only reference lookup for Archinex connectors (#399)",
+                "actions": ["view"],
+                "enabled": True,
+            },
+        )
+        ro_perm.actions = ["view"]
+        ro_perm.enabled = True
+        ro_perm.save()
+        for ct in ro_cts:
+            if not ro_perm.object_types.filter(pk=ct.pk).exists():
+                ro_perm.object_types.add(ct)
+        ro_perm.groups.add(connectors_group)
+
+    User = get_user_model()
+    connector_accounts = [
+        (
+            "connector-gitops-forge",
+            os.environ.get(
+                "NAUTOBOT_TOKEN_GITOPS_FORGE_CONNECTOR",
+                "1111111111111111111111111111111111111111",
+            ),
+        ),
+        (
+            "connector-sylva-gitops",
+            os.environ.get(
+                "NAUTOBOT_TOKEN_SYLVA_GITOPS_CONNECTOR",
+                "2222222222222222222222222222222222222222",
+            ),
+        ),
+    ]
+    for username, token_key in connector_accounts:
+        user, _ = User.objects.get_or_create(
+            username=username,
+            defaults={"is_active": True, "is_staff": False, "is_superuser": False},
+        )
+        if user.is_superuser or user.is_staff:
+            user.is_superuser = False
+            user.is_staff = False
+            user.save(update_fields=["is_superuser", "is_staff"])
+        user.groups.add(connectors_group)
+        if Token is not None and token_key:
+            Token.objects.get_or_create(
+                user=user,
+                key=token_key,
+                defaults={"write_enabled": True, "description": f"Least-privilege token for {username}"},
+            )
+    print("  * Seeded archinex-connectors least-privilege RBAC group and connector tokens")
+
+
 if __name__ == "__main__":
     seed()
+    ensure_archinex_custom_fields_and_connector_rbac()

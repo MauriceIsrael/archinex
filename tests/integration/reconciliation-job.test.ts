@@ -453,4 +453,58 @@ describe('Issue #379 — Job de réconciliation périodique et vue Dérive', () 
     expect(urlsWithoutTag.some((u) => u.includes('&tags='))).toBe(false);
     expect(urlsWithoutTag.some((u) => u.includes('&tag='))).toBe(false);
   });
+
+  it('bascule immédiatement un objet bloqué en staged vers unverified lorsque connectorSilentDays est abaissé (#399)', async () => {
+    const tRun = new Date('2026-11-21T10:30:00.000Z');
+    await configureProjectReconciliation(PROJECT_ID, {
+      enabled: true,
+      intervalSeconds: 120,
+      staleThresholdSeconds: 600,
+      connectorSilentDays: 7
+    });
+
+    const stagedRun = await reconcileProject(PROJECT_ID, {
+      trigger: 'manual',
+      fetchImpl: createSimulatedNautobotFetch({
+        reachable: true,
+        devices: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: `${SCOPE}--node-alpha-01`,
+            device_type: { model: 'Generic-Server-2U' },
+            role: { name: 'compute' },
+            location: { name: 'dc-north' },
+            status: { value: 'staged' },
+            custom_fields: {
+              archinex_project: PROJECT_ID,
+              archinex_subject_id: SUBJECT_ID,
+              archinex_decision_id: DECISION_ID,
+              archinex_decision_revision: 2,
+              oob_ip: '10.50.0.10/24',
+              realized_status: 'staged',
+              realized_at: '2026-11-17T10:00:00.000Z', // il y a 4 jours
+              realized_revision: 2,
+              evidence_ref: 'https://forge.example/pulls/55'
+            }
+          }
+        ]
+      }),
+      now: () => tRun
+    });
+    expect(stagedRun.status).toBe('succeeded');
+
+    const overviewBefore = await getProjectDriftOverview(PROJECT_ID, {
+      now: new Date('2026-11-21T10:31:00.000Z')
+    });
+    const alphaBefore = overviewBefore.realization.items.find((i) => i.objectName === 'node-alpha-01');
+    expect(alphaBefore?.state).toBe('planned');
+
+    // Abaisser connectorSilentDays à 2 j => réévaluation immédiate à la lecture vers unverified
+    await configureProjectReconciliation(PROJECT_ID, { connectorSilentDays: 2 });
+    const overviewAfter = await getProjectDriftOverview(PROJECT_ID, {
+      now: new Date('2026-11-21T10:31:00.000Z')
+    });
+    const alphaAfter = overviewAfter.realization.items.find((i) => i.objectName === 'node-alpha-01');
+    expect(alphaAfter?.state).toBe('unverified');
+  });
 });

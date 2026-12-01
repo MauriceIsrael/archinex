@@ -1,0 +1,13 @@
+### Contrat de write-back des connecteurs & kit de conformité (#399)
+- **Schéma JSON versionné v1.0 & validation Ajv (`connectors/write-back-contract.v1.schema.json`, `src/lib/schemas/write-back-contract.v1.schema.json`, `connectors/writeBackContract.ts`, `src/lib/domain/edp/realizationStatus.ts`)** :
+  - Publication du contrat Draft-07 (`additionalProperties: false`, champs obligatoires `schema_version`, `realized_status`, `realized_at`, `realized_revision`, `realized_by`, `evidence_ref`) et validation stricte côté connecteur (`validateWriteBackPayload`) et côté lecture Archinex (`validateWriteBackRecord`).
+- **Garde stricte couverture & UI (`src/routes/api/projects/[projectId]/coverage/+server.ts`, `src/lib/server/edp/driftOverviewService.ts`, `src/lib/domain/coverageModel.ts`, `src/lib/components/deliberation/Phase5RealizationPanel.svelte`)** :
+  - Réconciliation de la couverture via `getProjectRealizationCoverage` et `resolveCoveragePlannedObjectsForEdp` (suppression de la confiance au booléen brut `realizedProven` du JSON EDP).
+  - Affichage explicite de l'état `Déclaré, non prouvé` (`declared_unproven`) dans `Phase5RealizationPanel.svelte`, alimenté en direct par `Phase5ConsolidationHub.svelte`.
+- **Moindre privilège Nautobot & champs `realized_*` (`connectors/connectorAuth.ts`, `src/lib/domain/edp/fieldOwnership.ts`, `src/lib/server/edp/traceMarkers.ts`, `src/lib/server/edp/nautobotSync.ts`, `deploy/integrator-tools/seed-nautobot.py`)** :
+  - Enregistrement idempotent des 5 champs personnalisés `realized_*` / `evidence_ref` (classification `realized` pour `evidence_ref`).
+  - Résolution dédiée des jetons connecteurs (`NAUTOBOT_TOKEN_<CONNECTEUR>` / `NAUTOBOT_CONNECTOR_TOKENS`) refusant le jeton admin partagé, garde PATCH moindre privilège et sonde RBAC non destructive + seeding RBAC Nautobot.
+- **Détection des connecteurs muets & configuration (`src/lib/domain/edp/realizationStatus.ts`, `src/lib/server/edp/reconciliationJob.ts`, `src/lib/components/deliberation/Phase5DriftView.svelte`)** :
+  - Bascule vers `unverified` des objets bloqués en `staged`/`provisioning` ou absents de Nautobot au-delà de `connectorSilentDays`, rejet des `realized_at` malformés vers `declared_unproven`, réévaluation immédiate à la lecture et ajout du champ accessible `Silence connecteur (jours)`.
+- **Kit de conformité exécutable (`connectors/complianceKit.ts`, `scripts/verify-connector-compliance.ts`, `npm run check:connector-compliance`)** :
+  - Suite automatisée à 7 vérifications validée sur `GitopsForgeAdapter` et tests négatifs dans `tests/contract/connector-compliance-kit.test.ts`.

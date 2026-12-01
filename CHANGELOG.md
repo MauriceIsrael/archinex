@@ -8,6 +8,12 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Correctifs (#417)
+
+- **Synchronisation ontologie Hub (`LLMOps`) & garde anti-vacuité** : resynchronisation de `tests/fixtures/edp/ontology_export.json` (114 entités, 225 triplets, 55 `rule_cards`) et ajout de `findLeavesWithOracleRulesWithoutProjections()` dans `src/lib/server/edp/refinementCoverage.ts` pour forcer `verdict: 'insufficient_input'` lorsqu'une feuille liée déclare des `oracle_rules` sans `projections` exploitable.
+- **VRF OOB planifiée et preuve en dérive (`src/lib/server/edp/oobVrfReconciliation.ts`)** : création idempotente de la VRF OOB depuis `oob_segments`, rattachement `Interface.vrf` et `/api/ipam/vrf-prefix-assignments/` dans `nautobotSync.ts`, et détection de dérive VRF/interface/préfixe OOB dans `pullLiveInventoryFromNautobot()` et `reconcileProject()`.
+- **Règle OAM sans accès direct hors bastion** : ajout de `deny_direct_oam_access_outside_bastion` (et garde `insufficient_inputs`) dans `edp/policies/multi_axis_refinement.rego` sur les chemins `access_paths` hydratés par `composeMultiAxisHydration()`.
+
 ### Cycle de vie de la dérive : EDP `stale`, notifications & résolutions humaines tracées (#378)
 - **Caducité automatique (`stale`) & traçabilité (`DomainEvent`)** : tout `DriftFinding` ouvert de sévérité $\ge$ `high` marque désormais l'EDP associé `stale` avec un `staleReason` référençant le finding (sans altérer `content`, `policyHash` ni `revision`), émet les événements `EDP_MARKED_STALE` et `DRIFT_DETECTED`, et notifie le fil du sujet ainsi que les rôles responsables (`KbNotification`).
 - **3 résolutions humaines tracées** : implémentation de **Remédier** (`remediated`), **Amender** (`amended` via `promoteSlotToDeliberationSubject` ou création contextualisée de sujet d'amendement, puis réhydratation de la nouvelle révision EDP et rétractation de l'EDP caduc) et **Déroger** (`waived` avec date d'expiration obligatoire `waiverExpiresAt`, préservation des dérogations actives et réouverture automatique à expiration via `reopenExpiredWaivedFindings`).

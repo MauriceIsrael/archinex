@@ -77,6 +77,11 @@ describe('Migration SSOT Engagement JSON -> Tables relationnelles (#386)', () =>
 						suppose: [{ text: 'BGP EVPN supporté', consequence: 'Routeurs PE compatibles', cost_hint: '+10 k€' }],
 						conflit: [],
 						manque: [],
+						variante_b: {
+							title: 'Overlay IPsec léger',
+							cost_delta: '-15 %',
+							trade_off: 'Moins d’isolation L2 mais déploiement rapide'
+						},
 						detailedSpec: '# Spécification HLD Segmentation\n\nSection complète.',
 						updatedBy: 'Lead Architect Mig'
 					}
@@ -253,6 +258,11 @@ describe('Migration SSOT Engagement JSON -> Tables relationnelles (#386)', () =>
 		expect(sub1?.singleOptionRationale).toBe('Standard unique imposé par interopérabilité');
 		expect(sub1?.draft?.detailedSpec).toContain('Spécification HLD Segmentation');
 		expect(JSON.parse(sub1?.draft?.retenu || '[]')).toEqual(['Micro-segmentation VRF']);
+		expect(JSON.parse(sub1?.draft?.varianteB || 'null')).toEqual({
+			title: 'Overlay IPsec léger',
+			cost_delta: '-15 %',
+			trade_off: 'Moins d’isolation L2 mais déploiement rapide'
+		});
 
 		// DialogueMessage rattachés au projet et optionnellement au sujet
 		expect(project?.dialogueMessages).toHaveLength(2);

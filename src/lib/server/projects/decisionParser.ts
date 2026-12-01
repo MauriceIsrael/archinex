@@ -73,12 +73,41 @@ export interface RawDecisionRow {
 }
 
 /**
+ * Vérifie qu'un événement `DECISION_ASSERTED` correspond bien à la révision courante de la décision.
+ * Évite qu'une assertion antérieure à une révision de décision ne revalide silencieusement la nouvelle version (K16).
+ */
+export function isAssertionEventValidForDecision(
+	event: { payload?: string | null; createdAt?: Date | string | null } | null | undefined,
+	decision: { version: number; decidedAt: Date | string }
+): boolean {
+	if (!event) return false;
+	if (typeof event.payload === 'string' && event.payload.trim().length > 0) {
+		try {
+			const parsed = JSON.parse(event.payload);
+			if (parsed && typeof parsed.decisionVersion === 'number') {
+				return parsed.decisionVersion === decision.version;
+			}
+		} catch {
+			// fallback vers la comparaison temporelle ci-dessous
+		}
+	}
+	if (event.createdAt) {
+		const evTime = new Date(event.createdAt).getTime();
+		const decTime = new Date(decision.decidedAt).getTime();
+		if (Number.isFinite(evTime) && Number.isFinite(decTime)) {
+			return evTime >= decTime;
+		}
+	}
+	return true;
+}
+
+/**
  * Normalise une ligne Decision Prisma en objet Decision métier (avec assertion K16 éventuelle).
  */
 export async function parseSubjectDecision(
 	projectId: string,
 	rawDecision: RawDecisionRow | null | undefined,
-	assertionEventOverride?: { actorId: string; payload?: string | null } | null
+	assertionEventOverride?: { actorId: string; payload?: string | null; createdAt?: Date | string | null } | null
 ): Promise<{
 	parsedDecision: Decision | null;
 	acceptedViolationsFromDecision: Array<{ typedId: string; justification: string }>;
@@ -119,18 +148,25 @@ export async function parseSubjectDecision(
 		decisionModeEntry?.typedId === 'DECISION_MODE:fast_track' ? 'fast_track' : 'standard';
 	const fastTrackRationale = decisionModeEntry?.justification || undefined;
 
-	const assertedEvent =
-		assertionEventOverride !== undefined
-			? assertionEventOverride
-			: await prisma.domainEvent.findFirst({
-					where: {
-						projectId,
-						entityType: 'decision',
-						entityId: rawDecision.id,
-						type: 'DECISION_ASSERTED'
-					},
-					orderBy: { createdAt: 'desc' }
-				});
+	let assertedEvent: { actorId: string; payload?: string | null; createdAt?: Date | string | null } | null = null;
+	if (assertionEventOverride !== undefined) {
+		assertedEvent =
+			assertionEventOverride && isAssertionEventValidForDecision(assertionEventOverride, rawDecision)
+				? assertionEventOverride
+				: null;
+	} else {
+		const candidates = await prisma.domainEvent.findMany({
+			where: {
+				projectId,
+				entityType: 'decision',
+				entityId: rawDecision.id,
+				type: 'DECISION_ASSERTED'
+			},
+			orderBy: { createdAt: 'desc' },
+			take: 20
+		});
+		assertedEvent = candidates.find((ev) => isAssertionEventValidForDecision(ev, rawDecision)) ?? null;
+	}
 
 	let validatedBy: string | undefined = assertedEvent?.actorId || undefined;
 	if (assertedEvent && 'payload' in assertedEvent && typeof assertedEvent.payload === 'string') {

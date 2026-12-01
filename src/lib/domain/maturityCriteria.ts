@@ -725,10 +725,15 @@ export function buildUnifiedMaturitySnapshot(
 			input.maturityInput.fastTrackRationale ?? input.maturityInput.subject.fastTrackRationale,
 		evaluations: input.maturityInput.evaluations
 	});
+	const effectiveLevel = criteriaReport.displayedLevel;
+	const alignedMaturityResult =
+		maturityResult.level === effectiveLevel
+			? maturityResult
+			: { ...maturityResult, level: effectiveLevel };
 	return {
-		level: criteriaReport.displayedLevel,
+		level: effectiveLevel,
 		awaitingReview: Boolean(maturityResult.awaitingReview),
-		maturityResult,
+		maturityResult: alignedMaturityResult,
 		criteriaReport
 	};
 }

@@ -220,16 +220,18 @@ export async function seedProject(targetArg: string, client?: PrismaClient) {
 				: typeof draft.detailed_spec === 'string'
 					? draft.detailed_spec
 					: null;
+		const varianteBVal = draft.varianteB ?? draft.variante_b ?? null;
+		const isProvisional = Boolean(draft.isProvisional ?? draft.is_provisional ?? true);
 		await prisma.subjectDraft.upsert({
 			where: { subjectId },
 			create: {
 				subjectId,
-				isProvisional: Boolean(draft.isProvisional ?? true),
+				isProvisional,
 				retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
 				suppose: JSON.stringify(Array.isArray(draft.suppose) ? draft.suppose : []),
 				conflit: JSON.stringify(Array.isArray(draft.conflit) ? draft.conflit : []),
 				manque: JSON.stringify(Array.isArray(draft.manque) ? draft.manque : []),
-				varianteB: draft.varianteB ? JSON.stringify(draft.varianteB) : null,
+				varianteB: varianteBVal ? JSON.stringify(varianteBVal) : null,
 				expertQuestions: JSON.stringify(
 					Array.isArray(draft.expertQuestions) ? draft.expertQuestions : []
 				),
@@ -241,12 +243,12 @@ export async function seedProject(targetArg: string, client?: PrismaClient) {
 				version: 1
 			},
 			update: {
-				isProvisional: Boolean(draft.isProvisional ?? true),
+				isProvisional,
 				retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
 				suppose: JSON.stringify(Array.isArray(draft.suppose) ? draft.suppose : []),
 				conflit: JSON.stringify(Array.isArray(draft.conflit) ? draft.conflit : []),
 				manque: JSON.stringify(Array.isArray(draft.manque) ? draft.manque : []),
-				varianteB: draft.varianteB ? JSON.stringify(draft.varianteB) : null,
+				varianteB: varianteBVal ? JSON.stringify(varianteBVal) : null,
 				expertQuestions: JSON.stringify(
 					Array.isArray(draft.expertQuestions) ? draft.expertQuestions : []
 				),

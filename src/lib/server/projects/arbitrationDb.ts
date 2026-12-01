@@ -1,5 +1,7 @@
 import { prisma } from '../prisma';
 import { type MaturityComputationResult, type MaturityBlocker } from '$lib/domain/maturityRules';
+import type { MaturityTransitionsReport } from '$lib/domain/maturityCriteria';
+import type { MaturityLevel } from '$lib/types/epistemic';
 import { type MaturityArgumentSemanticClass } from '../similarity/maturitySemanticClassifier';
 import { getProjectFrameworks } from './frameworksDb';
 import { checkSubjectCompliance, getApplicableFrameworks } from '../compliance/complianceService';
@@ -107,7 +109,11 @@ export async function getSubjectArbitrationContext(
 	options: Option[];
 	evaluations: OptionEvaluation[];
 	arguments: Argument[];
+	level: MaturityLevel;
+	awaitingReview: boolean;
+	isHubCutover: boolean;
 	maturityResult: MaturityComputationResult;
+	criteriaReport: MaturityTransitionsReport;
 	decision: Decision | null;
 	semanticClassification?: Record<string, MaturityArgumentSemanticClass>;
 }> {
@@ -147,7 +153,11 @@ export async function getSubjectArbitrationContext(
 		options: snapshot.options,
 		evaluations: snapshot.evaluations,
 		arguments: snapshot.arguments,
+		level: snapshot.level,
+		awaitingReview: snapshot.awaitingReview,
+		isHubCutover: snapshot.isHubCutover,
 		maturityResult: snapshot.maturityResult,
+		criteriaReport: snapshot.criteriaReport,
 		decision: snapshot.decision,
 		semanticClassification: snapshot.semanticClassification
 	};

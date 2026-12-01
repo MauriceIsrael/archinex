@@ -21,9 +21,11 @@ export const GET: RequestHandler = async (event) => {
 		const actor = await resolveProjectActor(event, params.projectId!);
 		const ctx = await getSubjectArbitrationContext(subjectId, actor);
 		return json({
-			subjectLevel: ctx.maturityResult.level,
-			awaitingReview: Boolean(ctx.maturityResult.awaitingReview),
+			subjectLevel: ctx.level,
+			awaitingReview: ctx.awaitingReview,
+			isHubCutover: ctx.isHubCutover,
 			maturityResult: ctx.maturityResult,
+			criteriaReport: ctx.criteriaReport,
 			decision: ctx.decision,
 			criteria: ctx.criteria,
 			options: ctx.options,

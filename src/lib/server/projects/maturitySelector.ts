@@ -14,7 +14,11 @@ import {
 } from '../similarity/maturitySemanticClassifier';
 import { getProjectFrameworks } from './frameworksDb';
 import { isProjectCutOverToHub } from './hubMigrationService';
-import { parseSubjectDecision, type RawDecisionRow } from './decisionParser';
+import {
+	isAssertionEventValidForDecision,
+	parseSubjectDecision,
+	type RawDecisionRow
+} from './decisionParser';
 import type { ActorInfo } from './projectsDb';
 
 export interface SubjectWithMaturityRelations {
@@ -209,7 +213,7 @@ export function mapSubjectRelations(subject: SubjectWithMaturityRelations): {
 export async function evaluateSubjectMaturitySnapshot(params: {
 	subject: SubjectWithMaturityRelations;
 	project: { id: string; strategy?: string | null };
-	assertionEvent?: { actorId: string; payload: string } | null;
+	assertionEvent?: { actorId: string; payload: string; createdAt?: Date | string | null } | null;
 	frozenEvent?: { id: string } | null;
 	derivedSubjects?: Array<{ id: string; maturityLevel: string }>;
 	requiredFrameworks?: Awaited<ReturnType<typeof getProjectFrameworks>>['frameworks'];
@@ -277,7 +281,6 @@ export async function evaluateSubjectMaturitySnapshot(params: {
 				problemStatement: subject.problemStatement || subject.name,
 				sectionRef: subject.sectionRef,
 				level: effectiveStoredLevel,
-				hubLevel: effectiveStoredLevel,
 				is_stalled: actualStallDays >= 14 && effectiveStoredLevel < 'L3',
 				stall_days: actualStallDays
 			},
@@ -374,13 +377,13 @@ export async function computeSubjectMaturity(params: {
 	}
 
 	const projectId = subject.projectId;
-	const [project, assertionEvent, frozenEvent, derivedSubjects, frameworksData] = await Promise.all([
+	const [project, assertionEvents, frozenEvent, derivedRaw, frameworksData] = await Promise.all([
 		prisma.project.findUnique({
 			where: { id: projectId },
 			select: { id: true, strategy: true }
 		}),
 		subject.decision
-			? prisma.domainEvent.findFirst({
+			? prisma.domainEvent.findMany({
 					where: {
 						projectId,
 						entityType: 'decision',
@@ -388,9 +391,10 @@ export async function computeSubjectMaturity(params: {
 						type: 'DECISION_ASSERTED'
 					},
 					orderBy: { createdAt: 'desc' },
-					select: { actorId: true, payload: true }
+					take: 20,
+					select: { actorId: true, payload: true, createdAt: true }
 				})
-			: Promise.resolve(null),
+			: Promise.resolve([]),
 		prisma.domainEvent.findFirst({
 			where: {
 				projectId,
@@ -401,17 +405,92 @@ export async function computeSubjectMaturity(params: {
 			orderBy: { createdAt: 'desc' },
 			select: { id: true }
 		}),
-		prisma.subject.findMany({
-			where: {
-				projectId,
-				sectionRef: { startsWith: subject.sectionRef + '.' }
-			},
-			select: { id: true, maturityLevel: true }
-		}),
+		subject.sectionRef
+			? prisma.subject.findMany({
+					where: {
+						projectId,
+						id: { not: subject.id },
+						sectionRef: { startsWith: subject.sectionRef + '.' }
+					},
+					include: {
+						criteria: true,
+						options: { include: { evaluations: true } },
+						arguments: true,
+						questions: true,
+						decision: true,
+						draft: { select: { detailedSpec: true } }
+					}
+				})
+			: Promise.resolve([]),
 		params.includeFrameworks === false
 			? Promise.resolve({ frameworks: [] })
 			: getProjectFrameworks(projectId)
 	]);
+
+	const assertionEvent = subject.decision
+		? (assertionEvents.find((ev) => isAssertionEventValidForDecision(ev, subject.decision!)) ?? null)
+		: null;
+
+	let derivedSubjects: Array<{ id: string; maturityLevel: string }> = [];
+	if (derivedRaw.length > 0) {
+		const childDecisionIds = derivedRaw
+			.map((d) => d.decision?.id)
+			.filter((id): id is string => Boolean(id));
+		const childIds = derivedRaw.map((d) => d.id);
+		const [childAssertions, childFrozen] = await Promise.all([
+			childDecisionIds.length > 0
+				? prisma.domainEvent.findMany({
+						where: {
+							projectId,
+							entityType: 'decision',
+							entityId: { in: childDecisionIds },
+							type: 'DECISION_ASSERTED'
+						},
+						orderBy: { createdAt: 'desc' },
+						select: { entityId: true, actorId: true, payload: true, createdAt: true }
+					})
+				: Promise.resolve([]),
+			prisma.domainEvent.findMany({
+				where: {
+					projectId,
+					entityType: 'section_freeze',
+					entityId: { in: childIds },
+					type: 'SECTION_FROZEN'
+				},
+				orderBy: { createdAt: 'desc' },
+				select: { id: true, entityId: true }
+			})
+		]);
+		const childAssertionByDecId = new Map<string, Array<{ actorId: string; payload: string; createdAt: Date }>>();
+		for (const ev of childAssertions) {
+			const list = childAssertionByDecId.get(ev.entityId) ?? [];
+			list.push({ actorId: ev.actorId, payload: ev.payload, createdAt: ev.createdAt });
+			childAssertionByDecId.set(ev.entityId, list);
+		}
+		const childFrozenBySubId = new Map<string, { id: string }>();
+		for (const ev of childFrozen) {
+			if (!childFrozenBySubId.has(ev.entityId)) {
+				childFrozenBySubId.set(ev.entityId, { id: ev.id });
+			}
+		}
+
+		derivedSubjects = await Promise.all(
+			derivedRaw.map(async (child) => {
+				const childAssertList = child.decision ? (childAssertionByDecId.get(child.decision.id) ?? []) : [];
+				const validChildAssert = child.decision
+					? (childAssertList.find((ev) => isAssertionEventValidForDecision(ev, child.decision!)) ?? null)
+					: null;
+				const childSnap = await evaluateSubjectMaturitySnapshot({
+					subject: child,
+					project: project ?? { id: projectId, strategy: '{}' },
+					assertionEvent: validChildAssert,
+					frozenEvent: childFrozenBySubId.get(child.id) ?? null,
+					derivedSubjects: []
+				});
+				return { id: child.id, maturityLevel: childSnap.level };
+			})
+		);
+	}
 
 	const semanticClassification =
 		params.includeSemanticClassification === false
@@ -455,12 +534,14 @@ export async function computeSubjectMaturity(params: {
 		semanticClassification
 	});
 
-	if (params.syncDbIfDrifted && !params.allowRevision && subject.maturityLevel !== snapshot.level) {
-		const nextDelibStatus = snapshot.awaitingReview
-			? 'awaiting_review'
-			: snapshot.decision && snapshot.level === 'L3_decided' && subject.deliberationStatus === 'open'
-				? 'arbitrated'
-				: undefined;
+	const nextDelibStatus = snapshot.awaitingReview
+		? 'awaiting_review'
+		: snapshot.decision && snapshot.level === 'L3_decided' && subject.deliberationStatus !== 'arbitrated'
+			? 'arbitrated'
+			: undefined;
+	const needsLevelSync = subject.maturityLevel !== snapshot.level;
+	const needsStatusSync = Boolean(nextDelibStatus && subject.deliberationStatus !== nextDelibStatus);
+	if (params.syncDbIfDrifted && !params.allowRevision && (needsLevelSync || needsStatusSync)) {
 		const updated = await prisma.subject
 			.update({
 				where: { id: subject.id },
@@ -520,7 +601,7 @@ export async function resolveProjectSubjectsMaturity(
 				type: 'DECISION_ASSERTED'
 			},
 			orderBy: { createdAt: 'desc' },
-			select: { projectId: true, entityId: true, actorId: true, payload: true }
+			select: { projectId: true, entityId: true, actorId: true, payload: true, createdAt: true }
 		}),
 		prisma.domainEvent.findMany({
 			where: {
@@ -534,11 +615,14 @@ export async function resolveProjectSubjectsMaturity(
 	]);
 
 	const projectMap = preloaded?.projectsById ?? new Map(projects.map((p) => [p.id, p]));
-	const assertionByDecisionId = new Map<string, { actorId: string; payload: string }>();
+	const assertionsByDecisionId = new Map<
+		string,
+		Array<{ actorId: string; payload: string; createdAt: Date }>
+	>();
 	for (const ev of assertionEvents) {
-		if (!assertionByDecisionId.has(ev.entityId)) {
-			assertionByDecisionId.set(ev.entityId, { actorId: ev.actorId, payload: ev.payload });
-		}
+		const list = assertionsByDecisionId.get(ev.entityId) ?? [];
+		list.push({ actorId: ev.actorId, payload: ev.payload, createdAt: ev.createdAt });
+		assertionsByDecisionId.set(ev.entityId, list);
 	}
 	const frozenBySubjectId = new Map<string, { id: string }>();
 	for (const ev of frozenEvents) {
@@ -554,16 +638,40 @@ export async function resolveProjectSubjectsMaturity(
 		subjectsByProject.set(s.projectId, list);
 	}
 
+	const validAssertionForSubject = (s: SubjectWithMaturityRelations) => {
+		if (!s.decision) return null;
+		const list = assertionsByDecisionId.get(s.decision.id) ?? [];
+		return list.find((ev) => isAssertionEventValidForDecision(ev, s.decision!)) ?? null;
+	};
+
+	// Passe 1 : calculer la maturité intrinsèque de chaque sujet
 	for (const s of subjects) {
+		const snap = await evaluateSubjectMaturitySnapshot({
+			subject: s,
+			project: projectMap.get(s.projectId) ?? { id: s.projectId, strategy: '{}' },
+			assertionEvent: validAssertionForSubject(s),
+			frozenEvent: frozenBySubjectId.get(s.id) ?? null,
+			derivedSubjects: []
+		});
+		map.set(s.id, snap);
+	}
+
+	// Passe 2 : injecter la maturité calculée des sujets dérivés (A28) pour les sujets parents
+	for (const s of subjects) {
+		if (!s.sectionRef) continue;
 		const projSubjects = subjectsByProject.get(s.projectId) ?? [];
 		const derived = projSubjects
 			.filter((d) => d.id !== s.id && d.sectionRef.startsWith(s.sectionRef + '.'))
-			.map((d) => ({ id: d.id, maturityLevel: d.maturityLevel }));
+			.map((d) => ({
+				id: d.id,
+				maturityLevel: map.get(d.id)?.level ?? d.maturityLevel
+			}));
+		if (derived.length === 0) continue;
 
 		const snap = await evaluateSubjectMaturitySnapshot({
 			subject: s,
 			project: projectMap.get(s.projectId) ?? { id: s.projectId, strategy: '{}' },
-			assertionEvent: s.decision ? (assertionByDecisionId.get(s.decision.id) ?? null) : null,
+			assertionEvent: validAssertionForSubject(s),
 			frozenEvent: frozenBySubjectId.get(s.id) ?? null,
 			derivedSubjects: derived
 		});

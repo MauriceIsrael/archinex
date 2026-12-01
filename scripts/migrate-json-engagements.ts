@@ -201,12 +201,14 @@ export async function runMigration(options: MigrationOptions = {}): Promise<Migr
 			const blockingCount = s.blocking_count ?? s.blockingCount ?? 0;
 			const unlocksCount = s.unlocks_count ?? s.unlocksCount ?? 0;
 			const incomingReqRefs = JSON.stringify(
-				Array.isArray(s.requirement_refs || s.requirementRefs)
-					? s.requirement_refs || s.requirementRefs
+				Array.isArray(s.requirement_refs || s.requirementRefs || s.requirement_ids || s.requirementIds)
+					? s.requirement_refs || s.requirementRefs || s.requirement_ids || s.requirementIds
 					: []
 			);
 			const incomingDependsOn = JSON.stringify(
-				Array.isArray(s.depends_on || s.dependsOn) ? s.depends_on || s.dependsOn : []
+				Array.isArray(s.depends_on || s.dependsOn || s.depends_on_subject_ids || s.dependsOnSubjectIds)
+					? s.depends_on || s.dependsOn || s.depends_on_subject_ids || s.dependsOnSubjectIds
+					: []
 			);
 			const incomingNature = typeof s.nature === 'string' ? s.nature : null;
 			const incomingSingleOptionRationale =
@@ -317,6 +319,8 @@ export async function runMigration(options: MigrationOptions = {}): Promise<Migr
 					: typeof draft.detailed_spec === 'string'
 						? draft.detailed_spec
 						: null;
+			const incomingVarianteB = draft.varianteB ?? draft.variante_b ?? null;
+			const incomingIsProvisional = Boolean(draft.isProvisional ?? draft.is_provisional ?? true);
 
 			if (!dryRun) {
 				const existingDraft = await prisma.subjectDraft.findUnique({
@@ -327,12 +331,12 @@ export async function runMigration(options: MigrationOptions = {}): Promise<Migr
 					where: { subjectId },
 					create: {
 						subjectId,
-						isProvisional: Boolean(draft.isProvisional ?? true),
+						isProvisional: incomingIsProvisional,
 						retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
 						suppose: JSON.stringify(Array.isArray(draft.suppose) ? draft.suppose : []),
 						conflit: JSON.stringify(Array.isArray(draft.conflit) ? draft.conflit : []),
 						manque: JSON.stringify(Array.isArray(draft.manque) ? draft.manque : []),
-						varianteB: draft.varianteB ? JSON.stringify(draft.varianteB) : null,
+						varianteB: incomingVarianteB ? JSON.stringify(incomingVarianteB) : null,
 						expertQuestions: JSON.stringify(
 							Array.isArray(draft.expertQuestions) ? draft.expertQuestions : []
 						),
@@ -346,12 +350,12 @@ export async function runMigration(options: MigrationOptions = {}): Promise<Migr
 						version: 1
 					},
 					update: {
-						isProvisional: Boolean(draft.isProvisional ?? true),
+						isProvisional: incomingIsProvisional,
 						retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
 						suppose: JSON.stringify(Array.isArray(draft.suppose) ? draft.suppose : []),
 						conflit: JSON.stringify(Array.isArray(draft.conflit) ? draft.conflit : []),
 						manque: JSON.stringify(Array.isArray(draft.manque) ? draft.manque : []),
-						varianteB: draft.varianteB ? JSON.stringify(draft.varianteB) : null,
+						varianteB: incomingVarianteB ? JSON.stringify(incomingVarianteB) : null,
 						expertQuestions: JSON.stringify(
 							Array.isArray(draft.expertQuestions) ? draft.expertQuestions : []
 						),
@@ -558,7 +562,7 @@ export async function runMigration(options: MigrationOptions = {}): Promise<Migr
 			for (const s of subjects) {
 				if (!s.id) continue;
 				const dbSub = dbProject.subjects.find(
-					(sub: { id: string; draft: unknown }) => sub.id === s.id
+					(sub: { id: string; draft: { varianteB?: string | null } | null }) => sub.id === s.id
 				);
 				if (!dbSub) {
 					stats.verificationErrors.push(`Sujet manquant sur ${eng.id} : ${s.id}`);
@@ -567,6 +571,8 @@ export async function runMigration(options: MigrationOptions = {}): Promise<Migr
 				const jsonDraft = drafts[s.id];
 				if (jsonDraft && !dbSub.draft) {
 					stats.verificationErrors.push(`SubjectDraft manquant pour ${s.id}`);
+				} else if (jsonDraft && (jsonDraft.varianteB || jsonDraft.variante_b) && !dbSub.draft?.varianteB) {
+					stats.verificationErrors.push(`SubjectDraft.varianteB manquant pour ${s.id}`);
 				}
 			}
 			if (dbProject.dialogueMessages.length < dialogueMessages.length) {

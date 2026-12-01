@@ -1,6 +1,7 @@
 import { prisma } from './prisma';
 import { seedSubjectProposal } from './projects/proposalSeeder';
 import {
+	recomputeAndSyncSubjectMaturity,
 	resolveProjectSubjectsMaturity,
 	type ServerSubjectMaturitySnapshot,
 	type SubjectWithMaturityRelations
@@ -420,6 +421,7 @@ export async function getEngagementByIdFromDb(id: string): Promise<EngagementPro
 export async function saveEngagementToDb(profile: EngagementProfile): Promise<EngagementProfile> {
 	const strategyJson = JSON.stringify(profile.strategy || {});
 	const proposalsToSeed: Array<{ subjectId: string; proposal: any }> = [];
+	const subjectsToRecompute = new Set<string>();
 
 	await prisma.$transaction(async (tx) => {
 		await tx.project.upsert({
@@ -450,6 +452,11 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 			}
 		});
 
+		const existingProjectSubjects = await tx.subject.findMany({
+			where: { projectId: profile.id },
+			select: { id: true }
+		});
+		const projectSubjectIds = new Set<string>(existingProjectSubjects.map((s) => s.id));
 		const ownedSubjectIds = new Set<string>();
 		if (profile.subjects && profile.subjects.length > 0) {
 			for (const s of profile.subjects) {
@@ -457,7 +464,7 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 				if (!subjectId) continue;
 				const existing = await tx.subject.findUnique({
 					where: { id: subjectId },
-					select: { projectId: true, maturityLevel: true, decision: { select: { id: true } } }
+					select: { projectId: true }
 				});
 				if (existing && existing.projectId !== profile.id) {
 					console.warn(
@@ -466,6 +473,7 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 					continue;
 				}
 				ownedSubjectIds.add(subjectId);
+				projectSubjectIds.add(subjectId);
 				const problemStatement = (s.problem_statement || (s as any).problemStatement || '').trim();
 				const proposal = s.proposal;
 				if (!existing) {
@@ -492,13 +500,11 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 					});
 					if (proposal) {
 						proposalsToSeed.push({ subjectId, proposal });
+						subjectsToRecompute.add(subjectId);
 					}
 				} else {
-					const serverDecided =
-						Boolean(existing.decision) ||
-						['L3_decided', 'L4_specified', 'L5_archived'].includes(existing.maturityLevel);
-					const clientLevel = s.level || 'L0_named';
-					const clientDecided = ['L3_decided', 'L4_specified', 'L5_archived'].includes(clientLevel);
+					// SSOT (#386) : ne jamais écraser `maturityLevel` / `deliberationStatus` depuis un JSON client périmé
+					// ni promouvoir aveuglément une décision K16 en attente de validation 4-yeux.
 					await tx.subject.update({
 						where: { id: subjectId },
 						data: {
@@ -506,11 +512,6 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 							name: s.name || 'Sujet sans titre',
 							...((s as any).domain ? { domain: (s as any).domain } : {}),
 							...(problemStatement ? { problemStatement } : {}),
-							...(existing.decision && !['L3_decided', 'L4_specified', 'L5_archived'].includes(existing.maturityLevel)
-								? { maturityLevel: 'L3_decided', deliberationStatus: 'arbitrated' }
-								: !serverDecided && !clientDecided
-									? { maturityLevel: clientLevel }
-									: {}),
 							waitingForRole: s.waiting_for_role || 'lead_architect',
 							relativeEffort: s.relative_effort || 'M',
 							blockingCount: s.blocking_count ?? 0,
@@ -520,6 +521,7 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 							...(s.requirement_ids ? { requirementRefs: JSON.stringify(s.requirement_ids) } : {})
 						}
 					});
+					subjectsToRecompute.add(subjectId);
 				}
 			}
 		}
@@ -527,7 +529,7 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 		// Persister les brouillons télégraphiques & spécifications HLD dans `subject_drafts` (sans colonne maturity)
 		if (profile.drafts) {
 			for (const [subjectId, draft] of Object.entries(profile.drafts)) {
-				if (!draft || !ownedSubjectIds.has(subjectId)) continue;
+				if (!draft || !projectSubjectIds.has(subjectId)) continue;
 				const draftData = {
 					isProvisional: draft.is_provisional ?? true,
 					retenu: JSON.stringify(Array.isArray(draft.retenu) ? draft.retenu : []),
@@ -653,7 +655,7 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 		if (profile.dialogueMessages && profile.dialogueMessages.length > 0) {
 			for (const m of profile.dialogueMessages) {
 				if (!m.id || !m.content) continue;
-				const msgSubjectId = m.subjectId && ownedSubjectIds.has(m.subjectId) ? m.subjectId : null;
+				const msgSubjectId = m.subjectId && projectSubjectIds.has(m.subjectId) ? m.subjectId : null;
 				await tx.dialogueMessage.upsert({
 					where: { id: m.id },
 					create: {
@@ -683,6 +685,10 @@ export async function saveEngagementToDb(profile: EngagementProfile): Promise<En
 
 	for (const { subjectId, proposal } of proposalsToSeed) {
 		await seedSubjectProposal(subjectId, proposal);
+	}
+
+	for (const subjectId of subjectsToRecompute) {
+		await recomputeAndSyncSubjectMaturity(profile.id, subjectId);
 	}
 
 	if (profile.corpusDocuments && profile.corpusDocuments.length > 0) {

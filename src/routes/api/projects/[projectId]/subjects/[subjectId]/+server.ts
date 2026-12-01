@@ -64,6 +64,7 @@ export const PATCH: RequestHandler = async (event) => {
 			);
 		}
 		const actor = await resolveProjectActor(event, params.projectId);
+		await ensureSubjectExists(params.projectId, params.subjectId);
 		if (parsed.data.maturityLevel && ['L4_specified', 'L5_archived'].includes(parsed.data.maturityLevel)) {
 			const isLeadOrAdmin =
 				actor.role === 'lead_architect' ||
@@ -78,17 +79,34 @@ export const PATCH: RequestHandler = async (event) => {
 					{ status: 403 }
 				);
 			}
-			const currentSubj = await getSubject(params.projectId, params.subjectId);
-			if (currentSubj && !['L3_decided', 'L4_specified', 'L5_archived'].includes(currentSubj.maturityLevel)) {
+			const preSnapshot = await computeSubjectMaturity({
+				projectId: params.projectId,
+				subjectId: params.subjectId,
+				actor,
+				includeSemanticClassification: false,
+				syncDbIfDrifted: false
+			});
+			if (
+				preSnapshot.awaitingReview ||
+				!['L3_decided', 'L4_specified', 'L5_archived'].includes(preSnapshot.level)
+			) {
 				return json(
-					{ error: "Le niveau L3 (décidé) préalable est requis avant d'homologuer ou d'archiver (L4/L5).", code: 'FORMAL_DECISION_REQUIRED' },
+					{
+						error: preSnapshot.awaitingReview
+							? "La décision est en attente de validation 4-yeux (K16) avant toute homologation L4/L5."
+							: "Le niveau L3 (décidé) préalable est requis avant d'homologuer ou d'archiver (L4/L5).",
+						code: 'FORMAL_DECISION_REQUIRED'
+					},
 					{ status: 422 }
 				);
 			}
 		}
 
-		await ensureSubjectExists(params.projectId, params.subjectId);
-		const updated = await updateSubject(params.projectId, params.subjectId, parsed.data, actor);
+		const updateData =
+			parsed.data.maturityLevel && !['L4_specified', 'L5_archived'].includes(parsed.data.maturityLevel)
+				? (({ maturityLevel: _, ...rest }) => rest)(parsed.data)
+				: parsed.data;
+		const updated = await updateSubject(params.projectId, params.subjectId, updateData, actor);
 		const snapshot = await recomputeAndSyncSubjectMaturity(params.projectId, params.subjectId, actor);
 		return json({
 			subject: {

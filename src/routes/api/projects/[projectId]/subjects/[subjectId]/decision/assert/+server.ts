@@ -12,6 +12,7 @@ import { formatDecisionAffirmedMilestone } from '$lib/domain/debate';
 import { proposeAndPersistComplementaryQuestions } from '$lib/server/cascade/cascadeService';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
 import { computeSubjectMaturity } from '$lib/server/projects/maturitySelector';
+import { isAssertionEventValidForDecision } from '$lib/server/projects/decisionParser';
 
 export const POST: RequestHandler = async (event) => {
 	const { params } = event;
@@ -128,15 +129,20 @@ export const POST: RequestHandler = async (event) => {
 		event.request.headers.get('idempotency-key') ||
 		`dec-assert-${decision.id}-${actorEmail}`;
 
-	// Vérifier idempotence locale
-	const existingAssertion = await prisma.domainEvent.findFirst({
+	// Vérifier idempotence locale (scopée à la révision courante de la décision)
+	const existingAssertions = await prisma.domainEvent.findMany({
 		where: {
 			projectId,
 			entityType: 'decision',
 			entityId: decision.id,
 			type: 'DECISION_ASSERTED'
-		}
+		},
+		orderBy: { createdAt: 'desc' },
+		take: 20
 	});
+	const existingAssertion = existingAssertions.find((ev) =>
+		isAssertionEventValidForDecision(ev, decision)
+	);
 
 	if (existingAssertion) {
 		return json({
@@ -221,7 +227,7 @@ export const POST: RequestHandler = async (event) => {
 		// 3. Jalon dans le fil de discussion
 		await tx.argument.create({
 			data: {
-				id: `arg-milestone-${decision.id}-${Date.now()}`,
+				id: `arg-milestone-${decision.id}-v${decision.version}-${Date.now()}`,
 				subjectId,
 				stance: 'synthesis',
 				claim: milestoneText,
@@ -250,6 +256,8 @@ export const POST: RequestHandler = async (event) => {
 				payload: JSON.stringify({
 					validatedBy: actorEmail,
 					decisionId: decision.id,
+					decisionVersion: decision.version,
+					decidedAt: decision.decidedAt.toISOString(),
 					factsCount: affirmedFacts.length,
 					facts: affirmedFacts
 				})

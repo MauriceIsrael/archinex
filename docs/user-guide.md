@@ -216,7 +216,7 @@ Dans `/deliberation?posture=refinement` (`Phase4RefinementHub`) :
 - **Zéro défaut silencieux** : toute pré-liaison porte le badge **`🟠 Défaut proposé — À ratifier`** jusqu'à ratification explicite (`bindingOrigin = 'explicit'`).
 - **Simulateur de dérive CMDB (Drift)** : déclenche en un clic une dérive sur chaque axe pour vérifier la détection Rego (`multi_axis_refinement.rego`).
 - **Jumeau Numérique de Sylva** : compare en temps réel 3 profils topologiques (**3 DCs Gold `3dc-active`**, **2 DCs + Témoin Silver `2dc-witness`**, **2 DCs Secs Bronze `2dc-split`**) en mode *Proposition Équipe* ou *Fixé par le Client* (vérifié par `edp/policies/twin_resilience.rego`), avec aperçu du bouchon Redfish **`sushy-emulator.conf`**.
-- **Isolation Multi-Projets Nautobot 2.x** : isolation logique automatique par `projectScope` (`Namespace` IPAM, `VLANGroup`, tags et préfixage `<scope>--`) ou instance dédiée par projet.
+- **Isolation Multi-Projets Nautobot 3.x** : isolation logique automatique par `projectScope` (`Namespace` IPAM, `VLANGroup`, tags et préfixage `<scope>--`) ou instance dédiée par projet.
 
 ### 7.3 Phase 5 · Consolidation, 4 Piliers, Graphe Causal & `architecture.lock`
 Dans **Phase 5 · Consolidation** (`Phase5ConsolidationHub` & `LiveArchitectureLockView`) :

@@ -472,7 +472,7 @@ export async function reconcileProject(
       };
     }
 
-    // 2. Résolution du filtre tag Nautobot 2.x (`tags=...`) uniquement si le tag existe et couvre le content_type
+    // 2. Résolution du filtre tag Nautobot 3.x (`tags=...`) uniquement si le tag existe et couvre le content_type
     const resolvedTagFilter = await resolveProjectTagFilter(scope, nautobotOpts);
 
     // Lecture en direct des 3 familles de la tranche minimale (Tenant, Device, Prefix/VLAN/IP)
@@ -480,7 +480,7 @@ export async function reconcileProject(
       const tf = resolvedTagFilter.forModel(modelName);
       return {
         modelName,
-        path: `${basePath}?limit=200${tf}`,
+        path: `${basePath}?limit=200${tf}&depth=1`,
         required,
         usesTagFilter: tf !== ''
       };

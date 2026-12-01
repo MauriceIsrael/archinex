@@ -1,6 +1,6 @@
 # Environnement d'intégration local pour la validation EDP & Telco-Cloud (écosystème Sylva)
 # Fournit :
-#  - Nautobot 2.x (DCIM/IPAM SSOT) + PostgreSQL 15 + Redis 7 + Celery Worker (#351)
+#  - Nautobot 3.x (DCIM/IPAM/VPN SSOT) + PostgreSQL 15 + Redis 7 + Celery Worker (#351, #454)
 #  - Batfish (Simulateur de plan de contrôle et matrice de flux réseau) (#353)
 #  - Open Policy Agent (OPA) en mode serveur HTTP REST
 #  - sushy-emulator (Bouchon Redfish BMC in-memory)
@@ -48,7 +48,7 @@ services:
     restart: unless-stopped
 
   nautobot:
-    image: ghcr.io/nautobot/nautobot:2.2-py3.11
+    image: ghcr.io/nautobot/nautobot:3.2-py3.12
     container_name: archinex-nautobot-app
     user: "0:0"
     depends_on:
@@ -86,7 +86,7 @@ services:
     restart: unless-stopped
 
   nautobot-worker:
-    image: ghcr.io/nautobot/nautobot:2.2-py3.11
+    image: ghcr.io/nautobot/nautobot:3.2-py3.12
     container_name: archinex-nautobot-worker
     user: "0:0"
     depends_on:

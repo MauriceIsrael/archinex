@@ -456,6 +456,12 @@ describe('Issue #379 — Job de réconciliation périodique et vue Dérive', () 
 
   it('bascule immédiatement un objet bloqué en staged vers unverified lorsque connectorSilentDays est abaissé (#399)', async () => {
     const tRun = new Date('2026-11-21T10:30:00.000Z');
+    // Les tests précédents ayant simulé des dérives ont marqué l'EDP `stale` (#378) ;
+    // on rétablit un EDP valide pour isoler la transition staged -> unverified liée à connectorSilentDays.
+    await prisma.executableDecisionPackage.updateMany({
+      where: { subjectId: SUBJECT_ID },
+      data: { status: 'validated', staleReason: null }
+    });
     await configureProjectReconciliation(PROJECT_ID, {
       enabled: true,
       intervalSeconds: 120,

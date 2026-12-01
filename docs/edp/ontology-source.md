@@ -51,11 +51,13 @@ Le catalogue du Hub porte des **énumérations ordonnées** (`enumerations`), au
 - refuse à l'ingestion une exigence hors échelle (`compileOntologyProjections`) ; une valeur observée hors échelle a le rang -1 et est donc signalée ;
 - inclut l'échelle dans l'empreinte de l'ontologie compilée, puisqu'elle change le verdict.
 
-## Isolement du plan OOB
+## Isolement du plan OOB et accès OAM hors bastion (#417)
 
-`deny_shared_oob_network` (fiche dans `rule_cards` du Hub) vérifie, à la planification, que les interfaces de type `management` sont dans la VRF OOB dédiée déclarée par le gabarit `network_segment` de la feuille, que cette VRF ne porte aucune interface de données, et qu'une VRF OOB est déclarée. L'inventaire hydraté porte pour cela `oob_segments` et `interfaces[*].vrf`. La règle est inerte si `requires_dedicated_vrf` est faux ou si la feuille OOB n'est pas liée.
-
-**Pas encore fait** : la preuve en **dérive** (lecture réelle de la VRF des interfaces dans Nautobot) et la création de la VRF OOB en statut planifié par `nautobotSync` ; comment Nautobot porte ce rattachement (adresse IP, préfixe ou interface) reste à confirmer.
+- **Isolement OOB (`deny_shared_oob_network`)** :
+  - **À la planification** : `composeMultiAxisHydration` produit `oob_segments` et `interfaces[*].vrf`. `syncHydratedInventoryToNautobot` (`nautobotSync.ts` + `oobVrfReconciliation.ts`) crée la VRF OOB dédiée dans `/api/ipam/vrfs/` (avec `status: Planned` uniquement si le statut `Planned` autorise `ipam.vrf`, c'est-à-dire Nautobot 3.x), attache `Interface.vrf` sur `/api/dcim/interfaces/` et associe les préfixes via `/api/ipam/vrf-prefix-assignments/`.
+  - **En dérive** : `pullAndEvaluateOobVrfDrift()` (`oobVrfReconciliation.ts`), appelé par `pullLiveInventoryFromNautobot()` et `reconcileProject()`, relit `/api/ipam/vrfs/`, `/api/dcim/interfaces/` (filtrées strictement par `liveDeviceIds`), `/api/ipam/prefixes/` et `/api/ipam/vrf-prefix-assignments/` pour détecter VRF OOB absente (`oob_vrf_missing`), interface de gestion hors VRF OOB (`oob_interface_vrf`), interface de données partageant la VRF OOB (`oob_vrf_shared_with_data`), et dérive d'association préfixe↔VRF (`oob_prefix_vrf_binding`), tout en mettant à jour `oob_segments` et `interfaces[*].vrf` pour l'oracle OPA.
+- **Accès OAM hors bastion (`deny_direct_oam_access_outside_bastion`)** : `composeMultiAxisHydration` peuple `access_paths` à partir des zones nécessitant un bastion (`bastion_required: true`) et des composants bastions résolus ; la règle Rego rejette tout chemin ciblant la zone OAM avec `via_bastion != true`, `direct == true` ou `bastion_ref` vide, et bascule en `insufficient_input` si `access_paths` ne couvre pas la zone OAM.
+- **Garde anti-vacuité sur les feuilles (`insufficient_input`)** : `findLeavesWithOracleRulesWithoutProjections()` (`refinementCoverage.ts`) empêche `evaluateMultiAxisOracle()` de renvoyer `compliant` si une feuille liée déclare des `oracle_rules` sans `projections` (ou sans les paramètres attendus par `rule_cards`).
 
 ## Surcharges d'exécution
 

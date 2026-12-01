@@ -780,13 +780,24 @@ model DriftFinding {
   detectedDelayMs Int?      // délai estimé entre changement réel (Nautobot) et première détection (#379)
   state           String    @default("open") // open | remediated | amended | waived
   sourceEvent     String    // identifiant de l'événement webhook ou du pull de réconciliation
+  resolutionActorId    String?
+  resolutionActorRole  String?
+  resolutionReason     String?
+  waiverExpiresAt      DateTime?
+  reopenedAt           DateTime?
+  amendedSubjectId     String?
+  supersededDecisionId String?
+  revisedDecisionId    String?
+  rehydratedAt         DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   @@unique([projectId, fingerprint])
   @@index([projectId, state])
+  @@index([projectId, state, waiverExpiresAt])
   @@index([subjectId, state])
   @@index([decisionId])
+  @@index([amendedSubjectId])
   @@map("drift_findings")
 }
 

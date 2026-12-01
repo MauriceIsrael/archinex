@@ -2,7 +2,7 @@
 
 Cet environnement fournit aux intégrateurs et aux oracles de conformité Archinex/LLMOps une pile complète et légère de vérification locale représentative d'un écosystème réel basé sur **Project Sylva** & **SUSE Rancher** :
 
-1. **Nautobot 2.x (DCIM/IPAM SSOT, #351)** : Source de vérité des équipements planifiés, rôles matériels, interfaces BMC/Redfish et adresses IP réservées (RFC 5737).
+1. **Nautobot 3.x (`3.2-py3.12`, DCIM/IPAM/VPN SSOT, #351, #454)** : Source de vérité des équipements planifiés, rôles matériels, interfaces BMC/Redfish, adresses IP réservées (RFC 5737) et politiques/tunnels VPN natifs (`nautobot.vpn`), alignée avec `IP-flow-mngt` (`3.2.x`). Note de migration : un volume PostgreSQL `2.2.x` existant migre automatiquement via `NAUTOBOT_AUTO_MIGRATE=true` (sauvegarde `pg_dump` recommandée au préalable ; `.\tools.ps1 reset-nautobot` permet de repartir sur une base `3.2` vierge).
 2. **PostgreSQL 15 & Redis 7** : Persistance et file de tâches Celery pour Nautobot.
 3. **Batfish (All-in-One, #353)** : Simulateur de configuration et vérificateur de matrice de flux réseau.
 4. **Open Policy Agent (OPA Server)** : Serveur d'évaluation Rego pour les oracles EDP (en complément du binaire CLI local `tools/bin/opa.exe`).

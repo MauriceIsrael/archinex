@@ -20,7 +20,7 @@ export interface NautobotDeviceInput {
  * La variable `$site_slug` est fournie à l'exécution (aucun site codé en dur, ADR-017 / #411).
  */
 export const NAUTOBOT_PLANNED_EXTRACT_QUERY = `query ExtractPlannedTelcoInventory($site_slug: [String]) {
-  devices(location: $site_slug, status: "planned") {
+  devices(location: $site_slug, status: ["Planned"]) {
     name
     status {
       name
@@ -38,7 +38,7 @@ export const NAUTOBOT_PLANNED_EXTRACT_QUERY = `query ExtractPlannedTelcoInventor
         host
         parent {
           prefix
-          vrf {
+          vrfs {
             name
           }
           _custom_field_data
@@ -149,8 +149,8 @@ export function transformNautobotExportToRefinedInput(
       nautobot_planned_devices: {
         provenance: {
           tool: 'nautobot-gql-exporter',
-          version: options.version || '2.2.0',
-          command: options.command || 'query { devices(status: "planned") { name status oob_ip interfaces } }',
+          version: options.version || '3.2.0',
+          command: options.command || 'query { devices(status: ["Planned"]) { name status oob_ip interfaces } }',
           sha256,
           generated_at: options.generatedAt || new Date().toISOString()
         },

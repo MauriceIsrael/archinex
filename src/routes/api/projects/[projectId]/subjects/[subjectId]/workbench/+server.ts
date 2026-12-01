@@ -7,6 +7,20 @@ import {
 import { computeSubjectMaturityReport } from '$lib/server/projects/maturityCriteriaService';
 import { resolveSubjectRequirements } from '$lib/server/projects/requirementsDb';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { prisma } from '$lib/server/prisma';
+import { hydrateDriftFindingLifecycleRow } from '$lib/server/edp/driftLifecycleService';
+
+const DRIFT_EVENT_TYPES = [
+	'DRIFT_DETECTED',
+	'EDP_MARKED_STALE',
+	'DRIFT_WAIVER_EXPIRED',
+	'DRIFT_REMEDIATED',
+	'DRIFT_WAIVED',
+	'DRIFT_AMENDMENT_INITIATED',
+	'DRIFT_AMENDED_CLOSED',
+	'EDP_REHYDRATED_FROM_AMENDMENT',
+	'DECISION_SUPERSEDED'
+];
 
 /**
  * Endpoint agrégé pour le chargement rapide de l'espace sujet en phase délibération.
@@ -22,7 +36,7 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		const subject = await ensureSubjectExists(projectId, subjectId);
 
-		const [tradeOffs, maturityData, subjectRequirements] = await Promise.all([
+		const [tradeOffs, maturityData, subjectRequirements, subjectFindings, subjectEdps] = await Promise.all([
 			listTradeOffs(subjectId),
 			computeSubjectMaturityReport({
 				event,
@@ -32,10 +46,56 @@ export const GET: RequestHandler = async (event) => {
 				includeFrameworks: false,
 				includeSemanticClassification: false
 			}),
-			resolveSubjectRequirements(projectId, subject.requirementRefs)
+			resolveSubjectRequirements(projectId, subject.requirementRefs),
+			prisma.driftFinding.findMany({
+				where: {
+					projectId,
+					OR: [{ subjectId }, { amendedSubjectId: subjectId }]
+				},
+				orderBy: { lastSeenAt: 'desc' }
+			}),
+			prisma.executableDecisionPackage.findMany({
+				where: {
+					subjectId,
+					status: { not: 'retracted' }
+				},
+				orderBy: { revision: 'desc' },
+				select: {
+					id: true,
+					decisionId: true,
+					revision: true,
+					status: true,
+					staleReason: true,
+					updatedAt: true
+				}
+			})
 		]);
 
 		const { snapshot } = maturityData;
+
+		const entityIds = Array.from(
+			new Set(
+				[
+					subjectId,
+					snapshot.decision?.id,
+					...subjectEdps.map((e) => e.id),
+					...subjectFindings.map((f) => f.id)
+				].filter((v): v is string => Boolean(v))
+			)
+		);
+
+		const driftEventRows =
+			entityIds.length > 0
+				? await prisma.domainEvent.findMany({
+						where: {
+							projectId,
+							entityId: { in: entityIds },
+							type: { in: DRIFT_EVENT_TYPES }
+						},
+						orderBy: { createdAt: 'desc' },
+						take: 20
+					})
+				: [];
 
 		return json({
 			subject: {
@@ -57,7 +117,36 @@ export const GET: RequestHandler = async (event) => {
 			isHubCutover: snapshot.isHubCutover,
 			requirements: subjectRequirements.items,
 			requirementsUnresolvedRefs: subjectRequirements.unresolvedRefs,
-			requirementsDossierPresent: subjectRequirements.dossierPresent
+			requirementsDossierPresent: subjectRequirements.dossierPresent,
+			driftAlerts: {
+				findings: subjectFindings.map(hydrateDriftFindingLifecycleRow),
+				staleEdps: subjectEdps
+					.filter((e) => e.status === 'stale')
+					.map((e) => ({
+						id: e.id,
+						decisionId: e.decisionId,
+						revision: e.revision,
+						status: e.status,
+						staleReason: e.staleReason ?? null,
+						updatedAt: e.updatedAt instanceof Date ? e.updatedAt.toISOString() : String(e.updatedAt)
+					}))
+			},
+			driftEvents: driftEventRows.map((ev) => ({
+				id: ev.id,
+				type: ev.type,
+				entityType: ev.entityType,
+				entityId: ev.entityId,
+				actorId: ev.actorId,
+				actorRole: ev.actorRole,
+				createdAt: ev.createdAt instanceof Date ? ev.createdAt.toISOString() : String(ev.createdAt),
+				payload: (() => {
+					try {
+						return JSON.parse(ev.payload || '{}');
+					} catch {
+						return {};
+					}
+				})()
+			}))
 		});
 	} catch (err: any) {
 		console.error('[API Workbench] Erreur :', err);

@@ -364,4 +364,53 @@ describe('Passerelle Document Engine (Bridge)', () => {
 		expect(docxResult.buffer.byteLength).toBeGreaterThan(1000);
 		expect(docxResult.filename).toContain('.docx');
 	});
+
+	it('bascule sur node:http et réussit si fetch() échoue avec UND_ERR_HEADERS_OVERFLOW (en-têtes > 16 Ko)', async () => {
+		const http = await import('node:http');
+		const { compileDossierWithDocumentEngine } = await import('$lib/server/projects/documentEngineBridge');
+
+		const hugeWarnings = encodeURIComponent(
+			JSON.stringify(
+				Array.from({ length: 120 }, (_, i) => ({
+					code: 'DIAGRAM_SPLIT_INTO_SUBVIEWS',
+					sectionId: `sec-${i}`,
+					message: `Figure ${i} découpée en sous-vues avec détails étendus pour test de débordement`
+				}))
+			)
+		);
+		expect(hugeWarnings.length).toBeGreaterThan(16 * 1024);
+
+		const server = http.createServer((_req, res) => {
+			res.writeHead(200, {
+				'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+				'X-Render-Warnings': hugeWarnings
+			});
+			res.end(Buffer.from('PK-MOCK-DOCX'));
+		});
+
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const address = server.address();
+		if (!address || typeof address === 'string') throw new Error('Port serveur introuvable');
+
+		const prevEngine = process.env.DOCUMENT_ENGINE_URL;
+		const originalFetch = globalThis.fetch;
+		process.env.DOCUMENT_ENGINE_URL = `http://127.0.0.1:${address.port}`;
+		globalThis.fetch = (async () => {
+			const cause = Object.assign(new Error('Headers Overflow Error'), {
+				code: 'UND_ERR_HEADERS_OVERFLOW'
+			});
+			throw new TypeError('fetch failed', { cause });
+		}) as typeof fetch;
+
+		try {
+			const res = await compileDossierWithDocumentEngine(mockDossier, 'docx');
+			expect(Buffer.from(res.buffer).toString('utf-8')).toBe('PK-MOCK-DOCX');
+			expect(res.contentType).toContain('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+		} finally {
+			globalThis.fetch = originalFetch;
+			if (prevEngine !== undefined) process.env.DOCUMENT_ENGINE_URL = prevEngine;
+			else delete process.env.DOCUMENT_ENGINE_URL;
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
 });

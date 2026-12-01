@@ -158,7 +158,7 @@ describe('EDP Strong Clause <-> Ontology Leaf Link Contract (Issue #262)', () =>
     expect(osViolation?.violated_requirement_id).toBe('REQ-Sylva-03');
   });
 
-  it('5. Empreinte de traçabilité dans les artefacts hydratés SylvaWorkloadCluster et Nautobot 2.x', async () => {
+  it('5. Empreinte de traçabilité dans les artefacts hydratés SylvaWorkloadCluster et Nautobot 3.x', async () => {
     const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
     const bindings = [
       { urn: 'urn:archinex:ontology:infrastructure:server:baremetal', revision: 1 },
@@ -184,7 +184,7 @@ describe('EDP Strong Clause <-> Ontology Leaf Link Contract (Issue #262)', () =>
     const fakeFetch: typeof fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       const urlStr = String(url);
       if (urlStr.includes('/api/status/')) {
-        return new Response(JSON.stringify({ 'nautobot-server': '2.2.0' }), { status: 200 });
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
       }
       if (urlStr.includes('/api/extras/statuses/')) {
         return new Response(JSON.stringify({ results: [{ id: 'stat-planned', name: 'Planned' }, { id: 'stat-active', name: 'Active' }] }), { status: 200 });

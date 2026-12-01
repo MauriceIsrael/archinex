@@ -8,6 +8,29 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Correctifs (#417)
+
+- **Synchronisation ontologie Hub (`LLMOps`) & garde anti-vacuité** : resynchronisation de `tests/fixtures/edp/ontology_export.json` (114 entités, 225 triplets, 55 `rule_cards`) et ajout de `findLeavesWithOracleRulesWithoutProjections()` dans `src/lib/server/edp/refinementCoverage.ts` pour forcer `verdict: 'insufficient_input'` lorsqu'une feuille liée déclare des `oracle_rules` sans `projections` exploitable.
+- **VRF OOB planifiée et preuve en dérive (`src/lib/server/edp/oobVrfReconciliation.ts`)** : création idempotente de la VRF OOB depuis `oob_segments`, rattachement `Interface.vrf` et `/api/ipam/vrf-prefix-assignments/` dans `nautobotSync.ts`, et détection de dérive VRF/interface/préfixe OOB dans `pullLiveInventoryFromNautobot()` et `reconcileProject()`.
+- **Règle OAM sans accès direct hors bastion** : ajout de `deny_direct_oam_access_outside_bastion` (et garde `insufficient_inputs`) dans `edp/policies/multi_axis_refinement.rego` sur les chemins `access_paths` hydratés par `composeMultiAxisHydration()`.
+
+### Cycle de vie de la dérive : EDP `stale`, notifications & résolutions humaines tracées (#378)
+- **Caducité automatique (`stale`) & traçabilité (`DomainEvent`)** : tout `DriftFinding` ouvert de sévérité $\ge$ `high` marque désormais l'EDP associé `stale` avec un `staleReason` référençant le finding (sans altérer `content`, `policyHash` ni `revision`), émet les événements `EDP_MARKED_STALE` et `DRIFT_DETECTED`, et notifie le fil du sujet ainsi que les rôles responsables (`KbNotification`).
+- **3 résolutions humaines tracées** : implémentation de **Remédier** (`remediated`), **Amender** (`amended` via `promoteSlotToDeliberationSubject` ou création contextualisée de sujet d'amendement, puis réhydratation de la nouvelle révision EDP et rétractation de l'EDP caduc) et **Déroger** (`waived` avec date d'expiration obligatoire `waiverExpiresAt`, préservation des dérogations actives et réouverture automatique à expiration via `reopenExpiredWaivedFindings`).
+- **Invariants & Porte G4** : interdiction stricte de toute résolution ou réhydratation `llm-derived` ; la Porte G4 (`capitalizationDb.ts`) exige une décision validée par un humain et un EDP non `stale`/`retracted`.
+- **API & UI** : endpoints `POST /api/projects/[projectId]/drift/[findingId]/resolve` et `/rehydrate`, enrichissement de `/workbench` (`driftAlerts`, `driftEvents`), actions *Remédier / Amender / Déroger / Réhydrater* dans `Phase5DriftView.svelte` et bandeau d'alerte dans `SubjectThreadView.svelte`.
+
+### Montée de version Nautobot 2.2 → 3.2 & parité `IP-flow-mngt` (#454)
+- **Stack Docker & Seed (`deploy/integrator-tools/compose.yml`, `seed-nautobot.py`, `tools.sh`)** :
+  - Mise à niveau de `nautobot` et `nautobot-worker` vers `ghcr.io/nautobot/nautobot:3.2-py3.12` (migration PostgreSQL directe depuis `2.2.9` validée, `LocationType.content_types` et `Status["Planned"].content_types` configurés idempotemment, garde sur `Namespace`).
+- **Adaptateur EDP Nautobot 3.x (`src/lib/server/edp/nautobotSync.ts`, `reconciliationJob.ts`, `nautobotPlannedExtract.ts`, `nautobot_planned_extract.graphql`)** :
+  - Migration du module VPN vers l'application native `nautobot.vpn` 3.x (`vpn-phase-1-policies`, `vpn-phase-2-policies`, `vpn-profiles` + assignments Phase 1/2, `vpn-tunnels`) avec normalisation des chaînes VPN compactes et composées (`normalizeVpnEncryptionChoices`, `normalizeVpnDhGroupChoices`).
+  - Ajout de `&depth=1` sur `getOrCreateByQuery`, `pullLiveInventoryFromNautobot` et `reconciliationJob.ts` pour résoudre les relations imbriquées (`{id, object_type, url}` à `depth=0`) sans faux positifs `ORPHAN_NO_TENANT` ni perte de statut/modèle, et comparaison `r750`/`dl380` à frontières de jeton.
+  - Repli idempotent de création de `vlan-groups` projet (`vg-<scope>`) sans `location` lorsque `LocationType` rejette `ipam.vlangroup` en HTTP 400.
+  - Correction de `ensureTraceCustomFields` (`/api/extras/custom-fields/?limit=200` compatible `STRICT_FILTERING = True`) et de la requête GraphQL (`status: ["Planned"]`, `vrfs { name }`, version `'3.2.0'`).
+- **Tests & Documentation** :
+  - Mise à jour des tests de contrat/intégration Nautobot 3.x (isolation VLAN group sans `location`, normalisation VPN, frontières `r750`/`dl380`), ajout des assertions de parité `IP-flow-mngt` (`POST /netbox/sync`) et mise à jour de `deploy/integrator-tools/README.md` et `docs/`.
+
 ### Added
 - **Mode Turbo (peuplement rapide CMDB & HLD)** : Ajout du service `runTurboModeForProject` (`src/lib/server/turbo/turboAgent.ts`), de l'endpoint `POST /api/projects/:projectId/turbo` et du script CLI `npm run turbo:run -- --project-id <id>` (`scripts/turbo-agent.ts`) permettant d'automatiser les transitions L3 (`[TURBO-AUTO]`), l'homologation L4 (`L4_specified`), la synthèse EDP, l'hydratation Nautobot et l'export HLD.
 

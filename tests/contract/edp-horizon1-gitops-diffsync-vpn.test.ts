@@ -25,7 +25,7 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
     { urn: 'urn:archinex:ontology:facilities:power:dual_feed_2n', revision: 1 }
   ];
 
-  it('#238 — génère workload-clusters/<cluster>/values.yaml assaini sans secret et ouvre une PR GitOps vers sylva-core', async () => {
+  it('#238/#381 — bloque par défaut l’écriture directe PR/MR (retourne local_bundle + deprecationWarning sans appel réseau) et préserve le mode déprécié sur opt-in explicite', async () => {
     const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
     const hydrated = composeMultiAxisHydration('sub_lot1_sylva', fullBindings, catalog);
 
@@ -62,7 +62,8 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
       return new Response('{}', { status: 200 });
     };
 
-    const res = await exportSylvaWorkloadClusterGitops({
+    // 1. Par défaut (sans allowDeprecatedDirectGitops) : 0 appel réseau et retour en local_bundle
+    const blockedRes = await exportSylvaWorkloadClusterGitops({
       edpId: 'EDP-SUB_LOT1_SYLVA',
       subjectId: 'sub_lot1_sylva',
       revision: 3,
@@ -75,7 +76,34 @@ describe('EDP Horizon 1 (#241) : GitOps Sylva Natif (#238), Collecte Live Nautob
       fetchImpl: mockFetch
     });
 
+    expect(blockedRes.mode).toBe('local_bundle');
+    expect(blockedRes.deprecatedDirectPushBlocked).toBe(true);
+    expect(blockedRes.deprecationWarning).toMatch(/DEPRECATED.*ADR-017/i);
+    expect(blockedRes.pullRequestUrl).toBeUndefined();
+    expect(recordedRequests).toHaveLength(0);
+    expect(blockedRes.targetPath).toMatch(/^workload-clusters\/wc-.*\/values\.yaml$/);
+    expect(blockedRes.valuesYaml).toContain('capi_providers:');
+    expect(blockedRes.valuesYaml).not.toContain('super-secret-password-123');
+    expect(blockedRes.workloadClusterManifestYaml).toContain('[REDACTED_SECRET]');
+
+    // 2. Opt-in explicite (allowDeprecatedDirectGitops: true) : exécute le flux déprécié github_pr
+    const res = await exportSylvaWorkloadClusterGitops({
+      edpId: 'EDP-SUB_LOT1_SYLVA',
+      subjectId: 'sub_lot1_sylva',
+      revision: 3,
+      ontologyFingerprint: 'sha256:ontology-fp-test',
+      opaVerdict: 'compliant',
+      hydratedInventory: hydrated,
+      repoUrl: 'https://github.com/sylva-projects/sylva-core.git',
+      baseBranch: 'main',
+      gitToken: 'ghp_mock_token',
+      allowDeprecatedDirectGitops: true,
+      fetchImpl: mockFetch
+    });
+
     expect(res.mode).toBe('github_pr');
+    expect(res.deprecatedDirectPushBlocked).toBeUndefined();
+    expect(res.deprecationWarning).toMatch(/DEPRECATED.*ADR-017/i);
     expect(res.pullRequestNumber).toBe(42);
     expect(res.pullRequestUrl).toBe('https://github.com/sylva-projects/sylva-core/pull/42');
     expect(res.targetPath).toMatch(/^workload-clusters\/wc-.*\/values\.yaml$/);

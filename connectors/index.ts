@@ -8,3 +8,5 @@ export * from './keycloakAdapter.js';
 export * from './ociSupplyChainAdapter.js';
 export * from './ddiDnsAdapter.js';
 export * from './gitopsForgeAdapter.js';
+export * from './sylvaBundleBuilder.js';
+export * from './sylvaGitopsConnector.js';

@@ -21,7 +21,7 @@ export function hasWebhookSignatureHeader(headers: Headers): boolean {
 }
 
 /**
- * Calcule une signature HMAC hexadécimale (sha512 par défaut, compatible Nautobot 2.x `X-Hook-Signature`).
+ * Calcule une signature HMAC hexadécimale (sha512 par défaut, compatible Nautobot 3.x `X-Hook-Signature`).
  */
 export function computeWebhookHmac(
   rawBody: string | Buffer,
@@ -46,7 +46,7 @@ function parseSignatureHeader(rawHeader: string): {
     };
   }
 
-  // Nautobot 2.x envoie la signature hexadécimale SHA-512 brute (128 caractères hex) dans X-Hook-Signature.
+  // Nautobot 3.x envoie la signature hexadécimale SHA-512 brute (128 caractères hex) dans X-Hook-Signature.
   if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
     return { algorithm: 'sha512', digestHex: trimmed.toLowerCase() };
   }

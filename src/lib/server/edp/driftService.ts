@@ -13,6 +13,12 @@ import type {
   OracleVerdictSource
 } from './driftTypes';
 import { evaluateStatusObservation } from '../../domain/edp/fieldOwnership.js';
+import { resolvePersistStateForExistingFinding } from '../../domain/edp/driftLifecycle.js';
+import {
+  handleDriftOpeningLifecycle,
+  hydrateDriftFindingLifecycleRow,
+  type PersistedDriftLifecycleItem
+} from './driftLifecycleService.js';
 import { unscopeNautobotName } from './nautobotSync';
 
 /**
@@ -551,58 +557,24 @@ export function compareFrozenIntentWithNautobotObject(params: {
 }
 
 function hydrateDriftFindingRow(row: any): DriftFindingRecord {
-  const safeParse = (raw: string | null | undefined, fallback: unknown) => {
-    if (!raw) return fallback;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return fallback;
-    }
-  };
-
-  return {
-    id: row.id,
-    projectId: row.projectId,
-    subjectId: row.subjectId ?? null,
-    decisionId: row.decisionId ?? null,
-    clauseRefs: safeParse(row.clauseRefs, []) as string[],
-    objectRef: safeParse(row.objectRef, {
-      type: row.objectType,
-      id: row.objectId
-    }) as DriftObjectRef,
-    attributeKey: row.attributeKey || '',
-    fingerprint: row.fingerprint,
-    kind: row.kind as DriftKind,
-    outOfDecision: Boolean(row.outOfDecision),
-    expected: safeParse(row.expected, null),
-    observed: safeParse(row.observed, null),
-    severity: (row.severity || 'medium') as DriftSeverity,
-    firstSeenAt: row.firstSeenAt instanceof Date ? row.firstSeenAt.toISOString() : String(row.firstSeenAt),
-    lastSeenAt: row.lastSeenAt instanceof Date ? row.lastSeenAt.toISOString() : String(row.lastSeenAt),
-    resolvedAt: row.resolvedAt
-      ? row.resolvedAt instanceof Date
-        ? row.resolvedAt.toISOString()
-        : String(row.resolvedAt)
-      : null,
-    detectedDelayMs:
-      typeof row.detectedDelayMs === 'number' && Number.isFinite(row.detectedDelayMs)
-        ? row.detectedDelayMs
-        : null,
-    state: (row.state || 'open') as DriftState,
-    sourceEvent: row.sourceEvent
-  };
+  return hydrateDriftFindingLifecycleRow(row);
 }
 
 /**
  * Persiste une liste de `DriftFindingDraft` de manière idempotente (déduplication par
- * `(projectId, fingerprint)`). Toute erreur de persistance est journalisée et propagée.
+ * `(projectId, fingerprint)`). Préserve les dérogations valides et amendements en cours,
+ * réouvre les dérogations expirées, et déclenche la caducité EDP (`stale`) + notifications (#378).
+ * Toute erreur de persistance est journalisée et propagée.
  */
 export async function persistDriftFindings(
   findings: DriftFindingDraft[],
-  db: any = prisma
+  db: any = prisma,
+  options?: { now?: Date }
 ): Promise<DriftFindingRecord[]> {
   const persisted: DriftFindingRecord[] = [];
-  const now = new Date();
+  const lifecycleItems: PersistedDriftLifecycleItem[] = [];
+  const now = options?.now ?? new Date();
+  const canLookupExisting = typeof db?.driftFinding?.findUnique === 'function';
 
   for (const draft of findings) {
     const fingerprint = computeDriftFingerprint({
@@ -612,54 +584,120 @@ export async function persistDriftFindings(
     });
 
     try {
-      const row = await db.driftFinding.upsert({
-        where: {
-          projectId_fingerprint: {
-            projectId: draft.projectId,
-            fingerprint
+      const existingRow = canLookupExisting
+        ? await db.driftFinding.findUnique({
+            where: {
+              projectId_fingerprint: {
+                projectId: draft.projectId,
+                fingerprint
+              }
+            }
+          })
+        : null;
+
+      const existingHydrated = existingRow ? hydrateDriftFindingRow(existingRow) : null;
+      const persistDecision = resolvePersistStateForExistingFinding(
+        existingHydrated
+          ? {
+              state: existingHydrated.state,
+              waiverExpiresAt: existingHydrated.waiverExpiresAt,
+              amendedSubjectId: existingHydrated.amendedSubjectId,
+              rehydratedAt: existingHydrated.rehydratedAt
+            }
+          : null,
+        now
+      );
+
+      let row: any;
+      let newlyOpened = false;
+      let reopenedFromExpiredWaiver = false;
+
+      if (
+        existingRow &&
+        (persistDecision === 'preserve_waived' || persistDecision === 'preserve_amended') &&
+        typeof db?.driftFinding?.update === 'function'
+      ) {
+        row = await db.driftFinding.update({
+          where: { id: existingRow.id },
+          data: {
+            subjectId: draft.subjectId,
+            decisionId: draft.decisionId,
+            clauseRefs: JSON.stringify(draft.clauseRefs || []),
+            objectRef: JSON.stringify(draft.objectRef),
+            outOfDecision: Boolean(draft.outOfDecision),
+            expected: JSON.stringify(draft.expected ?? null),
+            observed: JSON.stringify(draft.observed ?? null),
+            severity: draft.severity,
+            lastSeenAt: now,
+            sourceEvent: draft.sourceEvent
           }
-        },
-        create: {
-          projectId: draft.projectId,
-          subjectId: draft.subjectId,
-          decisionId: draft.decisionId,
-          clauseRefs: JSON.stringify(draft.clauseRefs || []),
-          objectType: draft.objectRef.type,
-          objectId: draft.objectRef.id,
-          objectRef: JSON.stringify(draft.objectRef),
-          attributeKey: draft.attributeKey,
-          fingerprint,
-          kind: draft.kind,
-          outOfDecision: Boolean(draft.outOfDecision),
-          expected: JSON.stringify(draft.expected ?? null),
-          observed: JSON.stringify(draft.observed ?? null),
-          severity: draft.severity,
-          firstSeenAt: now,
-          lastSeenAt: now,
-          resolvedAt: null,
-          detectedDelayMs:
-            typeof draft.detectedDelayMs === 'number' && Number.isFinite(draft.detectedDelayMs)
-              ? Math.max(0, Math.round(draft.detectedDelayMs))
-              : null,
-          state: 'open',
-          sourceEvent: draft.sourceEvent
-        },
-        update: {
-          subjectId: draft.subjectId,
-          decisionId: draft.decisionId,
-          clauseRefs: JSON.stringify(draft.clauseRefs || []),
-          objectRef: JSON.stringify(draft.objectRef),
-          outOfDecision: Boolean(draft.outOfDecision),
-          expected: JSON.stringify(draft.expected ?? null),
-          observed: JSON.stringify(draft.observed ?? null),
-          severity: draft.severity,
-          lastSeenAt: now,
-          resolvedAt: null,
-          state: 'open',
-          sourceEvent: draft.sourceEvent
-        }
-      });
-      persisted.push(hydrateDriftFindingRow(row));
+        });
+      } else {
+        reopenedFromExpiredWaiver = persistDecision === 'reopen_expired_waiver';
+        newlyOpened = !existingRow || (existingHydrated?.state !== 'open' && !reopenedFromExpiredWaiver);
+        const reopenedEarlier =
+          reopenedFromExpiredWaiver ||
+          (existingHydrated !== null && existingHydrated.state !== 'open');
+
+        row = await db.driftFinding.upsert({
+          where: {
+            projectId_fingerprint: {
+              projectId: draft.projectId,
+              fingerprint
+            }
+          },
+          create: {
+            projectId: draft.projectId,
+            subjectId: draft.subjectId,
+            decisionId: draft.decisionId,
+            clauseRefs: JSON.stringify(draft.clauseRefs || []),
+            objectType: draft.objectRef.type,
+            objectId: draft.objectRef.id,
+            objectRef: JSON.stringify(draft.objectRef),
+            attributeKey: draft.attributeKey,
+            fingerprint,
+            kind: draft.kind,
+            outOfDecision: Boolean(draft.outOfDecision),
+            expected: JSON.stringify(draft.expected ?? null),
+            observed: JSON.stringify(draft.observed ?? null),
+            severity: draft.severity,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            resolvedAt: null,
+            detectedDelayMs:
+              typeof draft.detectedDelayMs === 'number' && Number.isFinite(draft.detectedDelayMs)
+                ? Math.max(0, Math.round(draft.detectedDelayMs))
+                : null,
+            state: 'open',
+            sourceEvent: draft.sourceEvent
+          },
+          update: {
+            subjectId: draft.subjectId,
+            decisionId: draft.decisionId,
+            clauseRefs: JSON.stringify(draft.clauseRefs || []),
+            objectRef: JSON.stringify(draft.objectRef),
+            outOfDecision: Boolean(draft.outOfDecision),
+            expected: JSON.stringify(draft.expected ?? null),
+            observed: JSON.stringify(draft.observed ?? null),
+            severity: draft.severity,
+            lastSeenAt: now,
+            resolvedAt: null,
+            state: 'open',
+            sourceEvent: draft.sourceEvent,
+            ...(reopenedEarlier ? { reopenedAt: now } : {})
+          }
+        });
+      }
+
+      const hydrated = hydrateDriftFindingRow(row);
+      persisted.push(hydrated);
+      if (hydrated.state === 'open') {
+        lifecycleItems.push({
+          finding: hydrated,
+          newlyOpened,
+          reopenedFromExpiredWaiver
+        });
+      }
     } catch (err) {
       console.error('[DriftService] Échec de persistance DriftFinding:', {
         projectId: draft.projectId,
@@ -669,6 +707,10 @@ export async function persistDriftFindings(
       });
       throw err;
     }
+  }
+
+  if (lifecycleItems.length > 0) {
+    await handleDriftOpeningLifecycle(lifecycleItems, db, now);
   }
 
   return persisted;

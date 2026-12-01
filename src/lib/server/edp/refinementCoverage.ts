@@ -237,6 +237,10 @@ export interface LldHydrationOverrides {
   interfacesCount?: number;
   oamIsolationLevel?: string;
   oamBastionRequired?: boolean;
+  /** Simule un accès direct à la zone OAM hors bastion. */
+  oamDirectAccessOutsideBastion?: boolean;
+  /** Chemins d'accès explicites vers les zones de sécurité (remplace la génération nominale). */
+  accessPaths?: AccessPathEntry[];
   /** Simule un plan OOB qui partage le réseau des données (interface de gestion hors de la VRF OOB dédiée). */
   oobSharedNetwork?: boolean;
   stagingIsoprod?: boolean;
@@ -328,6 +332,17 @@ export {
   findLeavesRequiringReconciliationGraph
 } from './reconciliationGraph';
 
+export interface AccessPathEntry {
+  id: string;
+  source: string;
+  target_zone: string;
+  target_zone_urn: string;
+  via_bastion: boolean;
+  direct: boolean;
+  bastion_ref?: string;
+  protocol?: string;
+}
+
 export interface MultiAxisHydratedInventory {
   planning_granularity?: PlanningGranularity;
   planning_stage_label?: PlanningStageLabel;
@@ -336,6 +351,8 @@ export interface MultiAxisHydratedInventory {
   k8s_manifests: Array<Record<string, unknown>>;
   sylva_workload_cluster_values?: Record<string, unknown>;
   security_zones: Array<Record<string, unknown>>;
+  /** Chemins d'accès d'administration vers les zones de sécurité (preuve du passage par bastion). */
+  access_paths?: AccessPathEntry[];
   /** Segments OOB (VRF dédiée au plan hors-bande) déclarés par la feuille OOB ; vide si la feuille n'est pas liée. */
   oob_segments: Array<{ name: string; vrf: string; dhcp_isolated: boolean }>;
   environments: Array<Record<string, unknown>>;
@@ -2487,6 +2504,70 @@ export function composeMultiAxisHydration(
   }
   const referenceGraph = buildReferenceGraph(activeCatalog);
   const danglingReferences = verifyCatalogDanglingReferences(activeCatalog);
+
+  let resolvedBastionRef: string | undefined;
+  for (const b of bindings) {
+    const entity = catalog.entities[b.urn];
+    const mappedComp =
+      componentUrnMap[b.urn] ||
+      (typeof entity?.instantiated_component === 'string'
+        ? entity.instantiated_component.replace(/^urn:archinex:component:/, '')
+        : undefined);
+    const isBastionEntity =
+      b.urn.includes(':bastion:') ||
+      (mappedComp ? mappedComp.includes('bastion') : false);
+    if (isBastionEntity && mappedComp) {
+      const matchedComp = resolvedComponents.find((c) => c.name === mappedComp);
+      resolvedBastionRef = matchedComp?.name || mappedComp;
+      break;
+    }
+  }
+
+  let accessPaths: AccessPathEntry[] = [];
+  if (overrides.accessPaths !== undefined) {
+    accessPaths = overrides.accessPaths.map((p) => ({ ...p }));
+  } else {
+    for (const z of securityZones) {
+      const zoneUrn = String(z.urn || '');
+      const requiresBastion = z.bastion_required === true;
+      const forceDirectOam = Boolean(overrides.oamDirectAccessOutsideBastion) && zoneUrn.endsWith(':oam');
+      if (!requiresBastion && !forceDirectOam) continue;
+
+      const zoneId = String(z.zone_id || 'oam');
+      const zoneSlug =
+        zoneId
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'oam';
+
+      if (requiresBastion) {
+        accessPaths.push({
+          id: `path-bastion-${zoneSlug}`,
+          source: 'admin-workstation',
+          target_zone: zoneId,
+          target_zone_urn: zoneUrn,
+          via_bastion: true,
+          direct: false,
+          bastion_ref: resolvedBastionRef || `bastion-${zoneSlug}`,
+          protocol: 'SSH'
+        });
+      }
+
+      if (overrides.oamDirectAccessOutsideBastion && zoneUrn.endsWith(':oam')) {
+        accessPaths.push({
+          id: `path-direct-${zoneSlug}`,
+          source: 'admin-workstation',
+          target_zone: zoneId,
+          target_zone_urn: zoneUrn,
+          via_bastion: false,
+          direct: true,
+          protocol: 'SSH'
+        });
+      }
+    }
+  }
+
   const trustChain = {
     root_ca_key_custody: overrides.rootCaKeyCustody ?? rootCaKeyCustody,
     vault_unseal_mode: overrides.vaultUnsealMode ?? vaultUnsealMode,
@@ -2599,6 +2680,7 @@ export function composeMultiAxisHydration(
     k8s_manifests: k8sManifests,
     sylva_workload_cluster_values: sylvaWorkloadClusterValues,
     security_zones: securityZones,
+    access_paths: accessPaths,
     environments,
     power_feeds: powerFeeds,
     coveredDomains: Array.from(coveredDomains),
@@ -2614,6 +2696,78 @@ export function composeMultiAxisHydration(
     evaluated_triplets: evaluatedTriplets,
     sylva_twin_report: sylvaTwinReport
   };
+}
+
+export interface OracleRuleProjectionGap {
+  urn: string;
+  reason: 'missing_entity' | 'missing_projections' | 'missing_rule_parameters';
+  rules: string[];
+  missingParameters?: string[];
+}
+
+/**
+ * Garde anti-vacuité (#417) : détecte toute feuille liée qui déclare des `oracle_rules`
+ * sans `projections` exploitable (ou sans les paramètres exigés par `rule_cards`),
+ * afin d'empêcher un faux positif « compliant » par vacuité dans OPA.
+ */
+export function findLeavesWithOracleRulesWithoutProjections(
+  bindings: ReadonlyArray<OntologyBindingItem>,
+  catalog: OntologyCatalog
+): OracleRuleProjectionGap[] {
+  const gaps: OracleRuleProjectionGap[] = [];
+  const seen = new Set<string>();
+
+  for (const b of bindings) {
+    if (!b?.urn || seen.has(b.urn)) continue;
+    seen.add(b.urn);
+
+    if (/^urn:archinex:ontology:application:emergent:(new|allocate)_/i.test(b.urn)) {
+      continue;
+    }
+
+    const entity = catalog.entities?.[b.urn];
+    if (!entity) {
+      gaps.push({ urn: b.urn, reason: 'missing_entity', rules: [] });
+      continue;
+    }
+
+    const rules = Array.isArray(entity.oracle_rules)
+      ? entity.oracle_rules.map((r) => String(r).trim()).filter(Boolean)
+      : [];
+    if (rules.length === 0) continue;
+
+    const proj = entity.projections;
+    if (!proj || typeof proj !== 'object' || Array.isArray(proj) || Object.keys(proj).length === 0) {
+      gaps.push({ urn: b.urn, reason: 'missing_projections', rules });
+      continue;
+    }
+
+    if (catalog.rule_cards && typeof catalog.rule_cards === 'object') {
+      const missingParams = new Set<string>();
+      const affectedRules: string[] = [];
+      for (const rule of rules) {
+        const card = catalog.rule_cards[rule];
+        if (!card || !Array.isArray(card.parameters)) continue;
+        const missingForRule = card.parameters.filter(
+          (param) => (proj as Record<string, unknown>)[param] === undefined
+        );
+        if (missingForRule.length > 0) {
+          affectedRules.push(rule);
+          for (const param of missingForRule) missingParams.add(param);
+        }
+      }
+      if (missingParams.size > 0) {
+        gaps.push({
+          urn: b.urn,
+          reason: 'missing_rule_parameters',
+          rules: affectedRules,
+          missingParameters: Array.from(missingParams)
+        });
+      }
+    }
+  }
+
+  return gaps;
 }
 
 /**
@@ -2676,6 +2830,21 @@ export async function evaluateMultiAxisOracle(
         if (!insufficientInputReasons.includes(reason)) {
           insufficientInputReasons.push(reason);
         }
+      }
+    }
+
+    const projectionGaps = findLeavesWithOracleRulesWithoutProjections(bindings, catalog);
+    for (const gap of projectionGaps) {
+      let reason: string;
+      if (gap.reason === 'missing_entity') {
+        reason = `Feuille liée introuvable dans le catalogue : '${gap.urn}'.`;
+      } else if (gap.reason === 'missing_projections') {
+        reason = `Feuille '${gap.urn}' déclare des règles d'oracle (${gap.rules.join(', ')}) sans projections dans le catalogue.`;
+      } else {
+        reason = `Feuille '${gap.urn}' déclare les règles (${gap.rules.join(', ')}) mais ses projections ne fournissent pas le(s) paramètre(s) requis (${(gap.missingParameters || []).join(', ')}).`;
+      }
+      if (!insufficientInputReasons.includes(reason)) {
+        insufficientInputReasons.push(reason);
       }
     }
 

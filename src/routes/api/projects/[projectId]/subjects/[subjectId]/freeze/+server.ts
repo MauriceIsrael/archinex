@@ -12,6 +12,7 @@ import {
 	type CoverageRequirementInput
 } from '$lib/domain/coverageModel';
 import { requirementBundleId } from '$lib/domain/requirementAudit';
+import { computeSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 /**
  * Récupère le dernier snapshot scellé d'une section (L5_archived).
@@ -213,7 +214,22 @@ export const POST: RequestHandler = async (event) => {
 			}
 		});
 
-		return json({ status: 'ok', snapshot });
+		const snapshotResult = await computeSubjectMaturity({
+			projectId,
+			subjectId,
+			actor,
+			includeSemanticClassification: false,
+			includeFrameworks: false,
+			syncDbIfDrifted: false
+		});
+
+		return json({
+			status: 'ok',
+			snapshot,
+			subjectLevel: snapshotResult.level,
+			maturityResult: snapshotResult.maturityResult,
+			criteriaReport: snapshotResult.criteriaReport
+		});
 	} catch (err: any) {
 		return json({ status: 'error', error: err?.message || 'Erreur lors du scellement de la section' }, { status: 500 });
 	}

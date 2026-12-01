@@ -9,6 +9,7 @@
 
 import { prisma } from '../prisma';
 import { listDriftFindings } from './driftService';
+import { reopenExpiredWaivedFindings } from './driftLifecycleService.js';
 import { resolveProjectNautobotOptions } from './nautobotSync';
 import type { DriftFindingRecord } from './driftTypes';
 import {
@@ -125,6 +126,8 @@ export async function getProjectDriftOverview(
   const db = options.db ?? prisma;
   const now = options.now ?? new Date();
   const nowMs = now.getTime();
+
+  await reopenExpiredWaivedFindings(projectId, now, db);
 
   const [project, stateRow, allFindings, subjects, recentRunsRows] = await Promise.all([
     db.project.findUnique({

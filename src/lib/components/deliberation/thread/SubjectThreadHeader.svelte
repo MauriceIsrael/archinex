@@ -43,6 +43,13 @@
 	} = $props();
 
 	let isAgentMenuOpen = $state(false);
+	const serverSnapshot = $derived(
+		activeSubject?.id ? deliberationStore.subjectMaturityReports[activeSubject.id] : undefined
+	);
+	const displayLevel = $derived(serverSnapshot?.level ?? activeSubject?.level);
+	const isAwaitingReview = $derived(
+		serverSnapshot ? serverSnapshot.awaitingReview : Boolean(activeSubject?.awaiting_review)
+	);
 </script>
 
 <div class="px-3.5 py-2.5 border-b bg-muted/20 flex items-center justify-between gap-3 flex-wrap shrink-0">
@@ -87,9 +94,14 @@
 					{activeSubject?.name || 'Sujet non sélectionné'}
 				</h2>
 				{#if activeSubject}
-					<span class="inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold border {getMaturityBadgeClass(activeSubject.level)}">
-						{formatMaturityLevel(activeSubject.level)}
+					<span class="inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold border {getMaturityBadgeClass(displayLevel)}">
+						{formatMaturityLevel(displayLevel)}
 					</span>
+					{#if isAwaitingReview}
+						<span class="inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+							En revue (K16)
+						</span>
+					{/if}
 				{/if}
 			</div>
 			<div class="text-[11px] text-muted-foreground mt-0.5">

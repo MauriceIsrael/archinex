@@ -31,7 +31,7 @@ export interface DecisionRow {
 	reversibility: string;
 	arbiterId: string;
 	acceptedViolations: string;
-	portability?: 'project_specific' | 'reusable_product_capability' | 'reusable_architecture_doctrine';
+	portability?: string | null;
 }
 
 export interface SubjectRow {
@@ -130,11 +130,25 @@ export async function recordDecisionInHub(
 
 	const violations = parseJson<Array<{ typedId?: string; typed_id?: string; justification: string }>>(decision.acceptedViolations, []);
 	const portabilityEntry = violations.find((v) => (v.typedId ?? v.typed_id ?? '').startsWith('PORTABILITY:'));
-	const portability = decision.portability ?? (portabilityEntry ? ((portabilityEntry.typedId ?? portabilityEntry.typed_id)!.replace('PORTABILITY:', '') as any) : 'project_specific');
+	const legacyPortability = portabilityEntry ? ((portabilityEntry.typedId ?? portabilityEntry.typed_id)!.replace('PORTABILITY:', '') as any) : undefined;
+	const validPortabilities = new Set<
+		'project_specific' | 'reusable_product_capability' | 'reusable_architecture_doctrine'
+	>(['project_specific', 'reusable_product_capability', 'reusable_architecture_doctrine']);
+	const dedicatedPortability =
+		decision.portability && validPortabilities.has(decision.portability as any)
+			? (decision.portability as 'project_specific' | 'reusable_product_capability' | 'reusable_architecture_doctrine')
+			: undefined;
+	const portability =
+		dedicatedPortability && !(legacyPortability && dedicatedPortability === 'project_specific' && legacyPortability !== 'project_specific')
+			? dedicatedPortability
+			: (legacyPortability ?? 'project_specific');
 	const harvestable = portability !== 'project_specific';
 
 	const realViolations = violations.filter(
-		(v) => !(v.typedId ?? v.typed_id ?? '').startsWith('COMPLIANCE_STATUS:') && !(v.typedId ?? v.typed_id ?? '').startsWith('PORTABILITY:')
+		(v) =>
+			!(v.typedId ?? v.typed_id ?? '').startsWith('COMPLIANCE_STATUS:') &&
+			!(v.typedId ?? v.typed_id ?? '').startsWith('PORTABILITY:') &&
+			!(v.typedId ?? v.typed_id ?? '').startsWith('DECISION_MODE:')
 	);
 
 	const proposed = await client.addDecision(

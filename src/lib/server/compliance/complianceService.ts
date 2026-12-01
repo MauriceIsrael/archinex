@@ -61,9 +61,9 @@ interface RawCheckResponse {
 	revision?: string | number | null;
 }
 
-/** Référentiels déclarés applicables à l'espace (stratégie de l'engagement, confirmée à la création). */
+/** Référentiels déclarés applicables à l'espace (stratégie du projet, confirmée à la création). */
 export async function getApplicableFrameworks(projectId: string): Promise<string[]> {
-	const row = await prisma.engagement.findUnique({ where: { id: projectId }, select: { strategy: true } });
+	const row = await prisma.project.findUnique({ where: { id: projectId }, select: { strategy: true } });
 	try {
 		const fws = JSON.parse(row?.strategy || '{}').applicableFrameworks;
 		return Array.isArray(fws) ? fws.filter((f: unknown): f is string => typeof f === 'string' && f.length > 0) : [];

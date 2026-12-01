@@ -2,6 +2,7 @@
 	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 	import type { MaturitySubject } from '$lib/domain/maturityBoard';
 	import { calculateMaturityPercent, formatMaturityLevel, getMaturityBadgeClass } from '$lib/domain/debate';
+	import { isDecidedMaturityLevel } from '$lib/domain/phaseNavigation';
 import { partitionSubjectsByParts, type SubjectPart } from '$lib/domain/subjectPartitioning';
 import { matchClausesToSubject } from '$lib/domain/clauseMatching';
 	import {
@@ -109,9 +110,9 @@ import { matchClausesToSubject } from '$lib/domain/clauseMatching';
 			case 'blocking':
 				return list.filter((s) => s.blocking_count > 0);
 			case 'todo':
-				return list.filter((s) => s.level < 'L3');
+				return list.filter((s) => !isDecidedMaturityLevel(s.level));
 			case 'decided':
-				return list.filter((s) => s.level >= 'L3');
+				return list.filter((s) => isDecidedMaturityLevel(s.level));
 			default:
 				return list;
 		}
@@ -239,7 +240,7 @@ import { matchClausesToSubject } from '$lib/domain/clauseMatching';
 					? 'bg-amber-600 text-white font-semibold'
 					: 'bg-muted text-muted-foreground hover:text-foreground'}"
 			>
-				À faire ({partSubjects.filter((s) => s.level < 'L3').length})
+				À faire ({partSubjects.filter((s) => !isDecidedMaturityLevel(s.level)).length})
 			</button>
 			<button
 				type="button"
@@ -248,7 +249,7 @@ import { matchClausesToSubject } from '$lib/domain/clauseMatching';
 					? 'bg-emerald-600 text-white font-semibold'
 					: 'bg-muted text-muted-foreground hover:text-foreground'}"
 			>
-				Actés ({allSubjects.filter((s) => s.level >= 'L3').length})
+				Actés ({allSubjects.filter((s) => isDecidedMaturityLevel(s.level)).length})
 			</button>
 		</div>
 	</div>

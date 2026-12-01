@@ -28,6 +28,7 @@
 
 	let {
 		report = null,
+		fallbackLevel = 'L0_named',
 		userRole = 'lead_architect',
 		isHumanUser = true,
 		initialExpanded = false,
@@ -37,6 +38,7 @@
 		onTransition = () => {}
 	}: {
 		report: MaturityTransitionsReport | null;
+		fallbackLevel?: MaturityLevel;
 		userRole?: string;
 		isHumanUser?: boolean;
 		initialExpanded?: boolean;
@@ -59,7 +61,7 @@
 	let isDetailsExpanded = $state(untrack(() => initialExpanded));
 	let inspectedLevel = $state<MaturityLevel | null>(null);
 
-	const activeLevel = $derived(report?.displayedLevel || 'L0_named');
+	const activeLevel = $derived(report?.displayedLevel || fallbackLevel || 'L0_named');
 	const activeIndex = $derived(STEPS.findIndex((s) => s.level === activeLevel));
 
 	// Réinitialiser l'inspection manuelle quand le niveau actif change pour pointer sur le prochain jalon

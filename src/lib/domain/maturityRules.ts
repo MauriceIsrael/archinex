@@ -1,5 +1,5 @@
 import type { SubjectMaturity } from '$lib/types/epistemic';
-import type { Criterion, Option, OptionEvaluation, Decision } from './options';
+import { canDecideAlone, type Criterion, type Option, type OptionEvaluation, type Decision } from './options';
 import { classifyObjectionSeverity, type Argument } from './debate';
 
 export type MaturityBlockerCode =
@@ -37,6 +37,7 @@ export interface MaturityComputationInput {
 		name: string;
 		problemStatement?: string | null;
 		maturityLevel?: SubjectMaturity;
+		deliberationStatus?: string | null;
 		/** Justification d'une option unique : certains sujets n'ont pas d'alternative réelle. */
 		singleOptionRationale?: string | null;
 		/** Justification explicite du mode Fast-Track G3 (décision directe motivée sans matrice complète, #442). */
@@ -80,6 +81,8 @@ export function coverageWarnings(frameworks: FrameworkCoverageStatus[]): Maturit
 export interface MaturityComputationResult {
 	level: SubjectMaturity;
 	readyForArbitration: boolean;
+	/** Vrai lorsque la décision a été enregistrée par un non-Lead et attend une affirmation 4-yeux (K16). */
+	awaitingReview?: boolean;
 	blockers: MaturityBlocker[];
 	/** Alertes non bloquantes : à afficher au moment de trancher et dans le dossier. */
 	warnings: MaturityBlocker[];
@@ -105,6 +108,7 @@ export function computeMaturity(input: MaturityComputationInput): MaturityComput
 		return {
 			level: 'L5_archived',
 			readyForArbitration: false,
+			awaitingReview: false,
 			blockers: input.allowRevision
 				? [
 						{
@@ -118,18 +122,34 @@ export function computeMaturity(input: MaturityComputationInput): MaturityComput
 		};
 	}
 
-	// Si le sujet est déjà arbitré ou spécifié et qu'on n'est pas en mode révision, on préserve son statut
+	// Si le sujet est déjà arbitré ou spécifié et qu'on n'est pas en mode révision, on préserve son statut.
+	// Exception K16 : une décision d'un non-Lead non encore affirmée reste en L2_decomposed (awaitingReview: true).
 	if (
 		!input.allowRevision &&
 		(input.decision ||
 			currentLevel === 'L3_decided' ||
 			currentLevel === 'L4_specified')
 	) {
+		const awaitingReview = Boolean(
+			input.decision &&
+				!input.decision.validatedBy &&
+				!canDecideAlone(input.decision.arbiterRole)
+		);
+		if (awaitingReview) {
+			return {
+				level: 'L2_decomposed',
+				readyForArbitration: false,
+				awaitingReview: true,
+				blockers: [],
+				warnings: []
+			};
+		}
 		return {
 			level: currentLevel && ['L3_decided', 'L4_specified'].includes(currentLevel)
 				? currentLevel
 				: 'L3_decided',
 			readyForArbitration: false,
+			awaitingReview: false,
 			blockers: [],
 			warnings: []
 		};
@@ -310,6 +330,7 @@ export function computeMaturity(input: MaturityComputationInput): MaturityComput
 	return {
 		level,
 		readyForArbitration,
+		awaitingReview: false,
 		blockers,
 		warnings
 	};

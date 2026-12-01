@@ -1,7 +1,7 @@
-# Extraction GraphQL de l'inventaire planifié Nautobot (Statut: planned)
-# Module de lecture Archinex EDP -> Nautobot DCIM (Issue #179 / ADR-012 / ADR-017 / #411)
+# Extraction GraphQL de l'inventaire planifié Nautobot (Statut: Planned)
+# Module de lecture Archinex EDP -> Nautobot DCIM (Issue #179 / ADR-012 / ADR-017 / #411 / #454)
 query ExtractPlannedTelcoInventory($site_slug: [String]) {
-  devices(location: $site_slug, status: "planned") {
+  devices(location: $site_slug, status: ["Planned"]) {
     name
     status {
       name
@@ -19,7 +19,7 @@ query ExtractPlannedTelcoInventory($site_slug: [String]) {
         host
         parent {
           prefix
-          vrf {
+          vrfs {
             name
           }
           _custom_field_data

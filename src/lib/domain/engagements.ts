@@ -13,7 +13,7 @@ export type EngagementType =
 	| 'poc_migration';
 
 export interface ProjectNautobotConfig {
-	/** URL de l'instance Nautobot 2.x dédiée au projet (sinon repli sur NAUTOBOT_URL) */
+	/** URL de l'instance Nautobot 3.x dédiée au projet (sinon repli sur NAUTOBOT_URL) */
 	url?: string;
 	/** Jeton API Nautobot dédié au projet (sinon repli sur NAUTOBOT_TOKEN) */
 	token?: string;
@@ -31,7 +31,7 @@ export interface ProjectStrategy {
 	budget?: string;
 	/** Référentiels réglementaires applicables (codes LLMOps : NIS2, RGPD, CRA…), confirmés par l'architecte. */
 	applicableFrameworks?: string[];
-	/** Configuration Nautobot 2.x SSoT par projet (instance dédiée ou isolation logique sur instance partagée). */
+	/** Configuration Nautobot 3.x SSoT par projet (instance dédiée ou isolation logique sur instance partagée). */
 	nautobot?: ProjectNautobotConfig;
 }
 

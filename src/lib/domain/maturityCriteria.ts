@@ -1,7 +1,13 @@
 import type { MaturityLevel } from '$lib/types/epistemic';
-import type { Argument } from './debate';
-import { canDecideAlone } from './options';
-import { isViolationVerificationArgument, isUnknownVerificationVerdict } from './maturityRules';
+import { classifyObjectionSeverity, type Argument } from './debate';
+import { canDecideAlone, type OptionEvaluation } from './options';
+import {
+	computeMaturity,
+	isViolationVerificationArgument,
+	isUnknownVerificationVerdict,
+	type MaturityComputationInput,
+	type MaturityComputationResult
+} from './maturityRules';
 
 export interface MaturityCriterion {
 	id: string;
@@ -77,6 +83,11 @@ export interface MaturityCriteriaInput {
 		isHuman: boolean;
 	};
 	isHubCutover?: boolean;
+	/** Résultat autoritaire de `computeMaturity` lorsqu'il est déjà calculé (#386). */
+	computedMaturity?: MaturityComputationResult;
+	singleOptionRationale?: string | null;
+	fastTrackRationale?: string | null;
+	evaluations?: OptionEvaluation[];
 }
 
 export interface MaturityTransitionsReport {
@@ -194,7 +205,7 @@ export function hasVerifierPassed(
  * - Projet basculé (SoR: hub) : la maturité affichée est celle du Hub, même si les critères locaux sont tous verts.
  */
 export function computeMaturityCriteria(input: MaturityCriteriaInput): MaturityTransitionsReport {
-	const currentLevel = input.subject.level;
+	const currentLevel = input.computedMaturity?.level ?? input.subject.level;
 	const isHubCutover = Boolean(input.isHubCutover);
 	const hubLevel = input.subject.hubLevel ?? null;
 
@@ -222,6 +233,17 @@ export function computeMaturityCriteria(input: MaturityCriteriaInput): MaturityT
 	const openQuestions = (input.openQuestionsCount ?? 0) + openQuestionsArgs.length;
 
 	const openObjections = args.filter((a) => a.stance === 'objection' && a.resolution === 'open');
+	const blockingOpenObjections = openObjections.filter(
+		(o) => classifyObjectionSeverity(o) !== 'advisory'
+	);
+	const fastTrackJustified = Boolean(
+		input.fastTrackRationale && input.fastTrackRationale.trim().length >= 10 && optionsCount >= 1
+	);
+	const singleOptionJustified =
+		fastTrackJustified ||
+		(optionsCount === 1 &&
+			typeof input.singleOptionRationale === 'string' &&
+			input.singleOptionRationale.trim().length > 0);
 	const verifierPassed =
 		input.verifierPassed === true ||
 		hasVerifierPassed(args, {
@@ -303,7 +325,7 @@ export function computeMaturityCriteria(input: MaturityCriteriaInput): MaturityT
 			id: 'options_plurality',
 			label: 'Au moins 2 options d’architecture',
 			description: 'La décomposition requiert au moins 2 options concurrentes.',
-			satisfied: optionsCount >= 2,
+			satisfied: optionsCount >= 2 || singleOptionJustified,
 			actionLabel: 'Créer une seconde option',
 			actionType: 'add_option',
 			unblockRole: 'Architecte'
@@ -312,7 +334,7 @@ export function computeMaturityCriteria(input: MaturityCriteriaInput): MaturityT
 			id: 'selection_criteria',
 			label: 'Critères de choix définis',
 			description: 'Des critères d’évaluation comparatifs doivent être posés.',
-			satisfied: criteriaCount >= 2,
+			satisfied: fastTrackJustified || criteriaCount >= (singleOptionJustified ? 1 : 2),
 			actionLabel: 'Définir les critères',
 			actionType: 'define_criteria',
 			unblockRole: 'Architecte'
@@ -347,10 +369,10 @@ export function computeMaturityCriteria(input: MaturityCriteriaInput): MaturityT
 			id: 'no_open_objections',
 			label: 'Aucune objection ouverte (ou risque accepté)',
 			description: 'Toutes les objections doivent être levées, retirées ou acceptées en risque.',
-			satisfied: openObjections.length === 0,
+			satisfied: blockingOpenObjections.length === 0,
 			actionLabel: 'Traiter les objections',
 			actionType: 'resolve_objection',
-			actionTarget: openObjections[0]?.id,
+			actionTarget: blockingOpenObjections[0]?.id,
 			unblockRole: 'Lead Architect / Expert'
 		},
 		{
@@ -663,4 +685,55 @@ export function getMilestoneContextualActions(level: MaturityLevel): MilestoneCo
 				}
 			];
 	}
+}
+
+export interface UnifiedMaturitySnapshotInput {
+	maturityInput: MaturityComputationInput;
+	criteriaInput: Omit<
+		MaturityCriteriaInput,
+		'computedMaturity' | 'singleOptionRationale' | 'fastTrackRationale' | 'evaluations'
+	>;
+}
+
+export interface UnifiedMaturitySnapshot {
+	level: MaturityLevel;
+	awaitingReview: boolean;
+	maturityResult: MaturityComputationResult;
+	criteriaReport: MaturityTransitionsReport;
+}
+
+/**
+ * Calcule un instantané unifié à partir de `computeMaturity` (seule source de vérité de niveau)
+ * et alimente `computeMaturityCriteria` avec le même `effectiveLevel`.
+ */
+export function buildUnifiedMaturitySnapshot(
+	input: UnifiedMaturitySnapshotInput
+): UnifiedMaturitySnapshot {
+	const maturityResult = computeMaturity(input.maturityInput);
+	const criteriaReport = computeMaturityCriteria({
+		...input.criteriaInput,
+		subject: {
+			...input.criteriaInput.subject,
+			level: maturityResult.level,
+			hubLevel: input.criteriaInput.isHubCutover
+				? (input.criteriaInput.subject.hubLevel ?? maturityResult.level)
+				: maturityResult.level
+		},
+		computedMaturity: maturityResult,
+		singleOptionRationale: input.maturityInput.subject.singleOptionRationale,
+		fastTrackRationale:
+			input.maturityInput.fastTrackRationale ?? input.maturityInput.subject.fastTrackRationale,
+		evaluations: input.maturityInput.evaluations
+	});
+	const effectiveLevel = criteriaReport.displayedLevel;
+	const alignedMaturityResult =
+		maturityResult.level === effectiveLevel
+			? maturityResult
+			: { ...maturityResult, level: effectiveLevel };
+	return {
+		level: effectiveLevel,
+		awaitingReview: Boolean(maturityResult.awaitingReview),
+		maturityResult: alignedMaturityResult,
+		criteriaReport
+	};
 }

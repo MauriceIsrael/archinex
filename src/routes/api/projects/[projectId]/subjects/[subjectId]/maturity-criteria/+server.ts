@@ -10,14 +10,18 @@ export const GET: RequestHandler = async (event) => {
 	const { projectId, subjectId } = event.params;
 
 	try {
-		const { report, isHubCutover } = await computeSubjectMaturityReport({
-			event,
-			projectId,
-			subjectId
-		});
+		const { report, maturityResult, level, awaitingReview, isHubCutover } =
+			await computeSubjectMaturityReport({
+				event,
+				projectId,
+				subjectId
+			});
 
 		return json({
 			report,
+			maturityResult,
+			subjectLevel: level,
+			awaitingReview,
 			isHubCutover
 		});
 	} catch (err: any) {

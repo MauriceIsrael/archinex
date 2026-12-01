@@ -25,7 +25,7 @@ flowchart TD
 
     subgraph StateRuntime["2. Persistance d'État Applicatif (Runtime DB)"]
         PrismaORM["Prisma ORM (PostgreSQL en prod, SQLite en dev)"]
-        DB[(Tables SQL : Projects, Subjects, Decisions, EDP, DriftFindings)]
+        DB[(Tables SQL SSOT : Projects, Subjects, SubjectDrafts, DialogueMessages, Decisions, EDP)]
     end
 
     subgraph SovereignHub["3. Knowledge Hub Souverain (LLMOps)"]
@@ -49,7 +49,7 @@ flowchart TD
 ```
 
 1. **Dépôt applicatif `archinex` (*Stateless Engine*)** : moteur d'exécution SvelteKit 2 / Svelte 5, domaine métier pur TypeScript, oracles OPA/Rego et fixtures anonymisées pour la CI (l'ontologie fixture est générée depuis le Hub, voir [`docs/edp/ontology-source.md`](docs/edp/ontology-source.md)). Aucun fichier `*.db`, `eval-results/` ni projet utilisateur n'est suivi dans Git.
-2. **Couche de persistance runtime (Prisma ORM)** : stocke l'état vivant des projets, utilisateurs, habilitations Casbin ABAC/RBAC, délibérations, arbitrages, EDP et `DriftFinding`.
+2. **Couche de persistance runtime (Prisma ORM — SSOT relationnel #386)** : stocke l'état vivant des projets (`Project`, `ProjectMember`, `Subject`, `SubjectDraft`, `DialogueMessage`, `Statement`), utilisateurs, habilitations Casbin ABAC/RBAC, délibérations, arbitrages, EDP et `DriftFinding`. La table héritée `Engagement` est conservée uniquement en lecture seule pour la migration ponctuelle (`scripts/migrate-json-engagements.ts`) et ne reçoit plus aucune lecture ni écriture en exécution (`src/`). La maturité de chaque sujet est calculée côté serveur par un sélecteur unique (`src/lib/server/projects/maturitySelector.ts` adossé à `computeMaturity`).
 3. **Knowledge Hub souverain (`LLMOps`)** : dépôt et service dédiés (`MauriceIsrael/LLMOps`) portant la doctrine, les référentiels réglementaires et l'ontologie. Toute interaction experte propage `X-Actor-Email` ; aucun repli silencieux vers des fixtures n'est autorisé en production ([ADR-020](docs/adr/ADR-020-interdiction-repli-silencieux-production.md)).
 
 ---

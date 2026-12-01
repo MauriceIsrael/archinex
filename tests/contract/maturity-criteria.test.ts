@@ -3,6 +3,7 @@ import {
 	computeMaturityCriteria,
 	calculateConvergence,
 	hasVerifierPassed,
+	buildUnifiedMaturitySnapshot,
 	type MaturityCriteriaInput
 } from '$lib/domain/maturityCriteria';
 import { canTransitionMaturity } from '$lib/domain/maturityBoard';
@@ -533,5 +534,86 @@ describe('Lot A26 Contract: Maturity Criteria Stepper, Locks, Convergence & Stag
 
 		// Si l'option retenue est conforme, la non-conformité d'une option rejetée ne bloque pas
 		expect(hasVerifierPassed([opt1Ok, opt3Ko], { retainedOptionId: 'opt-1' })).toBe(true);
+	});
+
+	it('10. buildUnifiedMaturitySnapshot aligne computeMaturity et computeMaturityCriteria sur L0..L5, fast-track et awaitingReview', () => {
+		const singleOptSnapshot = buildUnifiedMaturitySnapshot({
+			maturityInput: {
+				subject: {
+					id: 'sub-single',
+					name: 'Option unique justifiée',
+					problemStatement: 'Problème formalisé clairement',
+					singleOptionRationale: 'Contrainte matérielle imposée sans alternative',
+					fastTrackRationale: 'Décision évidente validée sous 10 chars+? ok!'
+				},
+				criteria: [{ id: 'c1', subjectId: 'sub-single', name: 'Coût', description: 'TCO', kind: 'cost', weight: 3, author: 'a', role: 'lead_architect', productionMode: 'human-authored', version: 1 }],
+				options: [{ id: 'o1', subjectId: 'sub-single', title: 'Opt unique', summary: 'Seule viable', origin: 'human', kbRefs: [], status: 'proposed', author: 'a', role: 'lead_architect', productionMode: 'human-authored', version: 1 }],
+				evaluations: [{ optionId: 'o1', criterionId: 'c1', score: 2, justification: 'Conforme', evidenceRefs: [], author: 'a', role: 'lead_architect', productionMode: 'human-authored' }],
+				arguments: []
+			},
+			criteriaInput: {
+				subject: { id: 'sub-single', name: 'Option unique justifiée', level: 'L0_named', problemStatement: 'Problème formalisé clairement', sectionRef: '§2.1' },
+				doctrineConstraintsCount: 1,
+				options: [{ id: 'o1', title: 'Opt unique', status: 'proposed' }],
+				criteria: [{ id: 'c1', name: 'Coût' }],
+				arguments: []
+			}
+		});
+		expect(singleOptSnapshot.level).toBe('L2_decomposed');
+		expect(singleOptSnapshot.maturityResult.readyForArbitration).toBe(true);
+		expect(singleOptSnapshot.criteriaReport.displayedLevel).toBe('L2_decomposed');
+		expect(singleOptSnapshot.criteriaReport.transitions.L2_decomposed.allowed).toBe(true);
+
+		const pendingReviewSnapshot = buildUnifiedMaturitySnapshot({
+			maturityInput: {
+				subject: { id: 'sub-k16', name: 'Sujet K16', problemStatement: 'Question', maturityLevel: 'L2_decomposed' },
+				criteria: [
+					{ id: 'c1', subjectId: 'sub-k16', name: 'C1', description: 'd1', kind: 'nfr', weight: 3, author: 'a', role: 'lead_architect', productionMode: 'human-authored', version: 1 },
+					{ id: 'c2', subjectId: 'sub-k16', name: 'C2', description: 'd2', kind: 'nfr', weight: 3, author: 'a', role: 'lead_architect', productionMode: 'human-authored', version: 1 }
+				],
+				options: [
+					{ id: 'o1', subjectId: 'sub-k16', title: 'O1', summary: 's1', origin: 'human', kbRefs: [], status: 'proposed', author: 'a', role: 'lead_architect', productionMode: 'human-authored', version: 1 },
+					{ id: 'o2', subjectId: 'sub-k16', title: 'O2', summary: 's2', origin: 'human', kbRefs: [], status: 'proposed', author: 'a', role: 'lead_architect', productionMode: 'human-authored', version: 1 }
+				],
+				evaluations: [
+					{ optionId: 'o1', criterionId: 'c1', score: 1, justification: 'j', evidenceRefs: [], author: 'a', role: 'lead_architect', productionMode: 'human-authored' },
+					{ optionId: 'o1', criterionId: 'c2', score: 1, justification: 'j', evidenceRefs: [], author: 'a', role: 'lead_architect', productionMode: 'human-authored' },
+					{ optionId: 'o2', criterionId: 'c1', score: 1, justification: 'j', evidenceRefs: [], author: 'a', role: 'lead_architect', productionMode: 'human-authored' },
+					{ optionId: 'o2', criterionId: 'c2', score: 1, justification: 'j', evidenceRefs: [], author: 'a', role: 'lead_architect', productionMode: 'human-authored' }
+				],
+				arguments: [],
+				decision: {
+					id: 'dec-k16',
+					subjectId: 'sub-k16',
+					retainedOptionId: 'o1',
+					rejected: [],
+					rationale: 'Choix non-Lead',
+					reversibility: 'reversible',
+					arbiterId: 'exp-1',
+					arbiterRole: 'domain_expert',
+					decidedAt: new Date().toISOString(),
+					kbCandidateIds: [],
+					complianceCheck: {
+						checkedAt: new Date().toISOString(),
+						status: 'checked',
+						hubRevision: null,
+						unassessedRuleIds: [],
+						frameworks: []
+					},
+					acceptedViolations: []
+				}
+			},
+			criteriaInput: {
+				subject: { id: 'sub-k16', name: 'Sujet K16', level: 'L3_decided', problemStatement: 'Question', sectionRef: '§3.1' },
+				doctrineConstraintsCount: 1,
+				options: [{ id: 'o1', title: 'O1', status: 'retained' }, { id: 'o2', title: 'O2', status: 'rejected' }],
+				criteria: [{ id: 'c1', name: 'C1' }, { id: 'c2', name: 'C2' }],
+				arguments: [],
+				decision: { retainedOptionId: 'o1', authorId: 'exp-1', authorRole: 'domain_expert', affirmedBy: undefined, status: 'pending' }
+			}
+		});
+		expect(pendingReviewSnapshot.level).toBe('L2_decomposed');
+		expect(pendingReviewSnapshot.awaitingReview).toBe(true);
+		expect(pendingReviewSnapshot.criteriaReport.displayedLevel).toBe('L2_decomposed');
 	});
 });

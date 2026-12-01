@@ -356,7 +356,7 @@ describe('Taxonomie TOGAF unifiée, routage commodités, conscientisation & cha�
       { urn: 'urn:archinex:ontology:infrastructure:server:baremetal', revision: 1 },
       { urn: 'urn:archinex:ontology:telecom:network:oob', revision: 1 },
       { urn: 'urn:archinex:ontology:security:zone:oam', revision: 1 },
-      { urn: 'urn:archinex:ontology:delivery:env:three_tiers', revision: 1 },
+      { urn: 'urn:archinex:ontology:platform:env:iso_prod_3tiers', revision: 1 },
       { urn: 'urn:archinex:ontology:facilities:power:dual_feed_2n', revision: 1 },
       { urn: 'urn:archinex:ontology:security:hsm:eviden_proteccio', revision: 1 },
       { urn: 'urn:archinex:ontology:security:pki:root_offline_airgap', revision: 1 },

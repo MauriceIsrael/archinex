@@ -32,6 +32,9 @@ describe('EDP Integrator Tools Docker Stack Contract', () => {
     expect(composeContent).toContain('dns:');
     expect(composeContent).toContain('forgejo:');
 
+    expect(composeContent).toContain('ghcr.io/nautobot/nautobot:3.2-py3.12');
+    expect(composeContent).not.toContain('2.2-py3.11');
+
     // Vérification des ports canoniques
     expect(composeContent).toContain('8080:8080');
     expect(composeContent).toContain('9997:9997');
@@ -57,12 +60,16 @@ describe('EDP Integrator Tools Docker Stack Contract', () => {
   it('configure le seed Nautobot pour respecter l extraction GraphQL et les IP RFC 5737', () => {
     const seedContent = readFileSync(resolve(deployDir, 'seed-nautobot.py'), 'utf-8');
 
-    // La requête GraphQL doit être paramétrée par $site_slug sans aucun site codé en dur (ADR-017 / #411)
+    // La requête GraphQL doit être paramétrée par $site_slug sans aucun site codé en dur (ADR-017 / #411) et compatible Nautobot 3.x (#454)
     expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).toContain('$site_slug: [String]');
+    expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).toContain('status: ["Planned"]');
+    expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).toContain('vrfs {');
     expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).not.toContain('pop-valmondois');
     const req = buildNautobotPlannedExtractRequest(['pop-valmondois']);
     expect(req.variables.site_slug).toEqual(['pop-valmondois']);
     expect(seedContent).toContain('pop-valmondois');
+    expect(seedContent).toContain('loc_type.content_types');
+    expect(seedContent).toContain('Namespace.objects.filter(name="Global")');
 
     // Doit déclarer le rôle et le statut Planned
     expect(seedContent).toContain('telco-baremetal-worker');

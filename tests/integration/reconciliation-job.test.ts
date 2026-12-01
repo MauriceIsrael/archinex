@@ -81,13 +81,13 @@ function createSimulatedNautobotFetch(config: {
         headers: { 'Content-Type': 'application/json' }
       });
 
-    // Reproduit STRICT_FILTERING = True de Nautobot 2.x : `tag` (singulier) => HTTP 400
+    // Reproduit STRICT_FILTERING = True de Nautobot 3.x : `tag` (singulier) => HTTP 400
     if (parsed.searchParams.has('tag')) {
       return jsonResponse({ tag: ['Unknown filter field'] }, 400);
     }
 
     if (parsed.pathname === '/api/status/') {
-      return jsonResponse({ 'nautobot-version': '2.3.0' });
+      return jsonResponse({ 'nautobot-version': '3.2.10' });
     }
     if (parsed.pathname === '/api/extras/tags/') {
       const nameFilter = parsed.searchParams.get('name');
@@ -406,7 +406,7 @@ describe('Issue #379 — Job de réconciliation périodique et vue Dérive', () 
     expect(earlyResults.some((r) => r.projectId === PROJECT_ID)).toBe(false);
   });
 
-  it('envoie le filtre Nautobot 2.x `tags` (jamais `tag`) quand le tag projet existe, et reste sain si le tag est absent', async () => {
+  it('envoie le filtre Nautobot 3.x `tags` (jamais `tag`) et `depth=1` quand le tag projet existe, et reste sain si le tag est absent', async () => {
     const urlsWithTag: string[] = [];
     const runWithTag = await reconcileProject(PROJECT_ID, {
       trigger: 'manual',
@@ -424,7 +424,7 @@ describe('Issue #379 — Job de réconciliation périodique et vue Dérive', () 
       now: () => new Date('2026-11-21T10:20:00.000Z')
     });
     expect(runWithTag.status).toBe('succeeded');
-    expect(urlsWithTag.some((u) => u.includes('/api/dcim/devices/?limit=200&tags=project-rec379'))).toBe(true);
+    expect(urlsWithTag.some((u) => u.includes('/api/dcim/devices/?limit=200&tags=project-rec379&depth=1'))).toBe(true);
     expect(urlsWithTag.some((u) => u.includes('/api/ipam/vlans/?limit=200&tags='))).toBe(false);
     expect(urlsWithTag.some((u) => u.includes('&tag='))).toBe(false);
 
@@ -440,7 +440,7 @@ describe('Issue #379 — Job de réconciliation périodique et vue Dérive', () 
       now: () => new Date('2026-11-21T10:25:00.000Z')
     });
     expect(runWithoutTag.status).toBe('succeeded');
-    expect(urlsWithoutTag.some((u) => u.includes('/api/dcim/devices/?limit=200'))).toBe(true);
+    expect(urlsWithoutTag.some((u) => u.includes('/api/dcim/devices/?limit=200&depth=1'))).toBe(true);
     expect(urlsWithoutTag.some((u) => u.includes('&tags='))).toBe(false);
     expect(urlsWithoutTag.some((u) => u.includes('&tag='))).toBe(false);
   });

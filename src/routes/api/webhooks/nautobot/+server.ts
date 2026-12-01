@@ -4,7 +4,7 @@ import { verifyNautobotWebhookHmac } from '$lib/server/edp/nautobotWebhookAuth';
 import { processAuthenticatedNautobotWebhook } from '$lib/server/edp/nautobotWebhookProcessor';
 
 /**
- * Récepteur Webhook Nautobot 2.x authentifié par HMAC par projet (Issue #377) :
+ * Récepteur Webhook Nautobot 3.x authentifié par HMAC par projet (Issue #377) :
  * - Rejette (401) toute requête non signée ou dont la signature HMAC échoue, sans aucun effet de bord.
  * - Rattache le sujet/décision exclusivement par les marqueurs `archinex_*` de l'objet Nautobot
  *   (jamais par un identifiant de sujet libre dans le corps du message). Un objet non marqué produit un écart « hors décision » distinct.

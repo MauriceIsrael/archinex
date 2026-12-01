@@ -235,10 +235,11 @@ node -e "const Database = require('better-sqlite3'); const db = new Database('pr
 node -e "const Database = require('better-sqlite3'); const db = new Database('prisma/dev.db'); console.table(db.prepare('SELECT id, name, email, role FROM users').all());"
 ```
 
-### 5.3 Inspecter les engagements / projets restaurés
+### 5.3 Inspecter les projets et sujets restaurés (SSOT relationnel)
 ```bash
-node -e "const Database = require('better-sqlite3'); const db = new Database('prisma/dev.db'); console.table(db.prepare('SELECT id, title, shortName, status FROM engagements').all());"
+node -e "const Database = require('better-sqlite3'); const db = new Database('prisma/dev.db'); console.table(db.prepare('SELECT id, title, shortName, status FROM projects').all());"
 ```
+> Si vous restaurez une ancienne base antérieure à la migration SSOT (`#386`), exécutez `npx tsx scripts/migrate-engagement-ssot.ts --verify` après `npx prisma db push` pour migrer sans perte les éventuels enregistrements hérités de `engagements`.
 
 ### 5.4 Démarrer le serveur et se connecter
 ```bash

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Seed script for Nautobot 2.x - Archinex Telco-Cloud Environment
+Seed script for Nautobot 3.x - Archinex Telco-Cloud Environment
 Idempotent creation of inventory required by EDP & Sylva CAPI:
 - Location / Site: pop-valmondois
 - Role: telco-baremetal-worker
@@ -28,15 +28,38 @@ from nautobot.extras.models import Role, Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
 
 def seed():
-    print(">>> [ARCHINEX-SEED] Seeding Nautobot 2.x Telco Inventory...")
+    print(">>> [ARCHINEX-SEED] Seeding Nautobot 3.x Telco Inventory...")
 
     # 1. Location Type & Location (pop-valmondois)
     loc_type, _ = LocationType.objects.get_or_create(
         name="Site",
         defaults={"description": "Standard Telco POP Location"}
     )
+    for app_label, model_name in [
+        ("dcim", "device"),
+        ("dcim", "rack"),
+        ("circuits", "circuittermination"),
+        ("ipam", "vlan"),
+        ("ipam", "prefix"),
+    ]:
+        ct = ContentType.objects.filter(app_label=app_label, model=model_name).first()
+        if ct and not loc_type.content_types.filter(pk=ct.pk).exists():
+            loc_type.content_types.add(ct)
+
     status_active = Status.objects.get(name="Active")
     status_planned = Status.objects.get(name="Planned")
+    for app_label, model_name in [
+        ("dcim", "device"),
+        ("dcim", "interface"),
+        ("circuits", "circuit"),
+        ("ipam", "vlan"),
+        ("ipam", "prefix"),
+        ("ipam", "ipaddress"),
+        ("vpn", "vpntunnel"),
+    ]:
+        ct = ContentType.objects.filter(app_label=app_label, model=model_name).first()
+        if ct and not status_planned.content_types.filter(pk=ct.pk).exists():
+            status_planned.content_types.add(ct)
 
     location, created = Location.objects.get_or_create(
         name="pop-valmondois",
@@ -101,7 +124,9 @@ def seed():
     print(f"  * Interface 'bmc' on srv-telco-bm-01: {'created' if created else 'already exists'}")
 
     # 6. Prefix & IP Address: 192.0.2.10/24 (RFC 5737)
-    namespace = Namespace.objects.first()
+    namespace = Namespace.objects.filter(name="Global").first() or Namespace.objects.first()
+    if namespace is None:
+        namespace, _ = Namespace.objects.get_or_create(name="Global")
     prefix, _ = Prefix.objects.get_or_create(
         prefix="192.0.2.0/24",
         defaults={

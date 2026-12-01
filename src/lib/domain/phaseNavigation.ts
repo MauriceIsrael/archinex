@@ -57,8 +57,12 @@ const MATURITY_SHORT: Record<MaturityLevel, string> = {
 	L5_archived: 'L5 (Scellé)'
 };
 
-function isDecidedOrBeyond(level: MaturityLevel): boolean {
+export function isDecidedMaturityLevel(level: MaturityLevel | string | undefined | null): boolean {
 	return level === 'L3_decided' || level === 'L4_specified' || level === 'L5_archived';
+}
+
+function isDecidedOrBeyond(level: MaturityLevel): boolean {
+	return isDecidedMaturityLevel(level);
 }
 
 function isSpecifiedOrBeyond(level: MaturityLevel): boolean {

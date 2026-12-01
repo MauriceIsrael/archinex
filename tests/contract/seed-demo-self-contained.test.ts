@@ -9,6 +9,7 @@ import {
   SUBJECT_ID,
   RETAINED_OPTION_ID
 } from '../../scripts/seed-demo';
+import { buildUnifiedMaturitySnapshot } from '../../src/lib/domain/maturityCriteria';
 
 describe('seedDemo — Démonstration Autonome (§14 Lulu Lot 3 ↔ Lot 1) sur Base Vierge', () => {
   let tmpDir: string;
@@ -27,6 +28,7 @@ describe('seedDemo — Démonstration Autonome (§14 Lulu Lot 3 ↔ Lot 1) sur B
     await (testPrisma as any).executableDecisionPackage.deleteMany();
     await testPrisma.decision.deleteMany();
     await testPrisma.option.deleteMany();
+    await testPrisma.subjectDraft.deleteMany();
     await testPrisma.subject.deleteMany();
     await testPrisma.engagement.deleteMany();
     await testPrisma.project.deleteMany();
@@ -67,12 +69,14 @@ describe('seedDemo — Démonstration Autonome (§14 Lulu Lot 3 ↔ Lot 1) sur B
     });
     expect(project).toBeDefined();
     expect(project?.title).toBe('Lulu (avec options et critères proposés)');
+    expect(project?.defaultSubjectId).toBe(SUBJECT_ID);
 
     const subject = await testPrisma.subject.findUnique({
       where: { id: SUBJECT_ID }
     });
     expect(subject).toBeDefined();
     expect(subject?.sectionRef).toBe('§14');
+    expect(subject?.maturityLevel).toBe('L3_decided');
 
     // Vérification de la décision et de l'option retenue
     const decision = await testPrisma.decision.findUnique({
@@ -88,25 +92,74 @@ describe('seedDemo — Démonstration Autonome (§14 Lulu Lot 3 ↔ Lot 1) sur B
     expect(edp).toBeDefined();
     expect(edp.status).toBe('proposed');
 
-    // Vérification de la complétude du draft télégraphique dans l'engagement (anti-régression iterable draft.suppose)
-    const engagement = await testPrisma.engagement.findUnique({
-      where: { id: PROJECT_ID }
+    // Vérification de la complétude du SubjectDraft relationnel (SSOT #386, zéro engagement JSON)
+    const draftRow = await testPrisma.subjectDraft.findUnique({
+      where: { subjectId: SUBJECT_ID }
     });
-    expect(engagement).toBeDefined();
-    const drafts = JSON.parse(engagement?.drafts || '{}');
-    const demoDraft = drafts[SUBJECT_ID];
-    expect(demoDraft).toBeDefined();
-    expect(Array.isArray(demoDraft.suppose)).toBe(true);
-    expect(demoDraft.suppose.length).toBeGreaterThan(0);
-    expect(Array.isArray(demoDraft.retenu)).toBe(true);
-    expect(Array.isArray(demoDraft.conflit)).toBe(true);
-    expect(Array.isArray(demoDraft.manque)).toBe(true);
-    // Vérification que draft.suppose est bien itérable
+    expect(draftRow).toBeDefined();
+    expect(draftRow?.isProvisional).toBe(false);
+    expect(draftRow?.detailedSpec).toContain('SecGW');
+    const suppose = JSON.parse(draftRow?.suppose || '[]');
+    const retenu = JSON.parse(draftRow?.retenu || '[]');
+    const conflit = JSON.parse(draftRow?.conflit || '[]');
+    const manque = JSON.parse(draftRow?.manque || '[]');
+    expect(Array.isArray(suppose)).toBe(true);
+    expect(suppose.length).toBeGreaterThan(0);
+    expect(Array.isArray(retenu)).toBe(true);
+    expect(Array.isArray(conflit)).toBe(true);
+    expect(Array.isArray(manque)).toBe(true);
     expect(() => {
-      for (const hyp of demoDraft.suppose) {
+      for (const hyp of suppose) {
         expect(hyp.text).toBeDefined();
       }
     }).not.toThrow();
+
+    // Vérifier que seedDemo n'écrit plus rien dans la table legacy engagements
+    const legacyEngagementsCount = await testPrisma.engagement.count();
+    expect(legacyEngagementsCount).toBe(0);
+
+    // Vérifier la cohérence SSOT de maturité sur le sujet démo (§14)
+    const demoSnapshot = buildUnifiedMaturitySnapshot({
+      maturityInput: {
+        subject: {
+          id: subject!.id,
+          name: subject!.name,
+          problemStatement: subject!.problemStatement,
+          maturityLevel: subject!.maturityLevel as any,
+          deliberationStatus: subject!.deliberationStatus
+        },
+        criteria: [],
+        options: [],
+        evaluations: [],
+        arguments: [],
+        decision: {
+          id: decision!.id,
+          subjectId: subject!.id,
+          retainedOptionId: decision!.retainedOptionId,
+          rejected: [],
+          rationale: decision!.rationale,
+          reversibility: decision!.reversibility as any,
+          arbiterId: decision!.arbiterId,
+          arbiterRole: decision!.arbiterRole,
+          decidedAt: decision!.decidedAt.toISOString(),
+          acceptedViolations: [],
+          kbCandidateIds: []
+        }
+      },
+      criteriaInput: {
+        subject: {
+          id: subject!.id,
+          name: subject!.name,
+          level: subject!.maturityLevel as any,
+          problemStatement: subject!.problemStatement,
+          sectionRef: subject!.sectionRef
+        },
+        specificationPresent: Boolean(draftRow?.detailedSpec)
+      }
+    });
+    expect(demoSnapshot.level).toBe('L3_decided');
+    expect(demoSnapshot.awaitingReview).toBe(false);
+    expect(demoSnapshot.criteriaReport.displayedLevel).toBe('L3_decided');
 
     // Vérification de l'administrateur démo créé pour l'accès IHM direct
     const adminUser = await testPrisma.user.findUnique({

@@ -10,6 +10,13 @@ import {
 	normalizeTargetAssetId,
 	type AnonymizationContext
 } from '$lib/domain/capitalization';
+import {
+	assertHumanDriftActor,
+	canDecisionFeedGateG4,
+	isAuthorizedDriftActorRole,
+	isAutomatedActorId,
+	isLlmDerivedMode
+} from '$lib/domain/edp/driftLifecycle';
 import { canArbitrateSubject, UnauthorizedArbitrationError } from './arbitrationDb';
 import type { ActorInfo } from './projectsDb';
 import type { KbCandidate } from '$lib/types/llmops';
@@ -41,6 +48,79 @@ function extractAnonymizationContext(project: any): AnonymizationContext {
 		siteNames,
 		participantNames
 	};
+}
+
+/**
+ * Vérifie en Porte G4 que la décision (y compris révisée après amendement de dérive #378)
+ * est validée par un acteur humain habilité et non liée à un EDP caduc (`stale`).
+ */
+async function assertSubjectDecisionEligibleForGateG4(subject: any, actor: ActorInfo): Promise<void> {
+	if (isLlmDerivedMode(actor.productionMode)) {
+		throw new Error(
+			"Invariant II violé : La capitalisation de doctrine ne peut pas être déclenchée de façon autonome par un agent."
+		);
+	}
+
+	const actorCheck = assertHumanDriftActor({
+		actorId: actor.userId,
+		actorRole: actor.role,
+		productionMode: actor.productionMode ?? 'human-authored'
+	});
+	if (!actorCheck.valid) {
+		if (actor.role && !isAuthorizedDriftActorRole(actor.role)) {
+			throw new UnauthorizedArbitrationError(
+				actorCheck.reason || `Le rôle "${actor.role}" n'est pas habilité pour la Porte G4.`
+			);
+		}
+		throw new Error(actorCheck.reason || 'Acteur humain identifié requis pour la Porte G4.');
+	}
+
+	if (!subject.decision) {
+		throw new Error(
+			"Le sujet n'a pas encore fait l'objet d'un arbitrage opposable (Maturité L3_decided et décision requises pour capitaliser)."
+		);
+	}
+
+	const [linkedEdp, assertionEvent] = await Promise.all([
+		prisma.executableDecisionPackage.findFirst({
+			where: {
+				OR: [{ decisionId: subject.decision.id }, { subjectId: subject.id }]
+			},
+			orderBy: { revision: 'desc' },
+			select: { id: true, status: true }
+		}),
+		prisma.domainEvent.findFirst({
+			where: {
+				projectId: subject.projectId,
+				entityType: 'decision',
+				entityId: subject.decision.id,
+				type: 'DECISION_ASSERTED'
+			},
+			orderBy: { createdAt: 'desc' },
+			select: { id: true, productionMode: true }
+		})
+	]);
+
+	const arbiterLooksAutomated = isAutomatedActorId(subject.decision.arbiterId);
+
+	const g4Check = canDecisionFeedGateG4({
+		actorProductionMode: actor.productionMode ?? 'human-authored',
+		decision: {
+			arbiterId: subject.decision.arbiterId,
+			arbiterRole: subject.decision.arbiterRole,
+			productionMode: arbiterLooksAutomated ? 'llm-derived' : 'human-authored'
+		},
+		subjectDeliberationStatus: subject.deliberationStatus,
+		linkedEdpStatus: linkedEdp?.status ?? null,
+		hasHumanAssertion: Boolean(assertionEvent && !isLlmDerivedMode(assertionEvent.productionMode))
+	});
+
+	if (!g4Check.allowed) {
+		throw new Error(
+			g4Check.reason ||
+				"Le sujet n'a pas encore fait l'objet d'un arbitrage opposable (Maturité L3_decided et décision requises pour capitaliser)."
+		);
+	}
 }
 
 /**
@@ -76,10 +156,9 @@ export async function prepareSubjectKbCandidates(
 		throw new Error(`Sujet introuvable : ${subjectId}`);
 	}
 
-	if (!subject.decision || subject.deliberationStatus === 'awaiting_review') {
-		throw new Error(
-			"Le sujet n'a pas encore fait l'objet d'un arbitrage opposable (Maturité L3_decided et décision requises pour capitaliser)."
-		);
+	await assertSubjectDecisionEligibleForGateG4(subject, actor);
+	if (!subject.decision) {
+		throw new Error("Le sujet n'a pas encore fait l'objet d'un arbitrage opposable.");
 	}
 
 	if (!['L3_decided', 'L4_specified', 'L5_archived'].includes(subject.maturityLevel)) {
@@ -95,7 +174,12 @@ export async function prepareSubjectKbCandidates(
 		subject.decision.acceptedViolations || '[]'
 	);
 	const portabilityEntry = rawViolations.find((v) => v?.typedId?.startsWith('PORTABILITY:'));
-	const storedPortability = portabilityEntry?.typedId?.replace('PORTABILITY:', '') as Decision['portability'];
+	const dedicatedPortability = (subject.decision as { portability?: Decision['portability'] }).portability;
+	const storedPortability = (
+		dedicatedPortability && dedicatedPortability !== 'project_specific'
+			? dedicatedPortability
+			: (portabilityEntry?.typedId?.replace('PORTABILITY:', '') as Decision['portability']) || dedicatedPortability
+	) as Decision['portability'];
 	const realViolations = rawViolations.filter(
 		(v) => v?.typedId && !isDecisionMetadataViolation(v.typedId)
 	);
@@ -174,7 +258,7 @@ export async function submitSubjectKbCandidates(
 	updatedCandidateIds: string[];
 }> {
 	// Invariant II : Vérification que l'auteur est humain
-	if (actor.productionMode === 'llm-derived') {
+	if (isLlmDerivedMode(actor.productionMode)) {
 		throw new Error(
 			"Invariant II violé : La capitalisation de doctrine ne peut pas être déclenchée de façon autonome par un agent."
 		);
@@ -198,6 +282,11 @@ export async function submitSubjectKbCandidates(
 
 	if (!subject.decision) {
 		throw new Error(`Aucune décision enregistrée sur le sujet ${subjectId}.`);
+	}
+
+	await assertSubjectDecisionEligibleForGateG4(subject, actor);
+	if (!subject.decision) {
+		throw new Error("Le sujet n'a pas encore fait l'objet d'un arbitrage opposable.");
 	}
 
 	if (!canArbitrateSubject(actor, subject.domain)) {
@@ -261,20 +350,26 @@ export async function submitSubjectKbCandidates(
 	const existingViolations: Array<{ typedId: string; justification: string }> = JSON.parse(
 		subject.decision.acceptedViolations || '[]'
 	);
-	const updatedViolations = existingViolations.some((v) => v?.typedId?.startsWith('PORTABILITY:'))
-		? existingViolations.map((v) =>
-				v?.typedId === 'PORTABILITY:project_specific'
-					? { ...v, typedId: 'PORTABILITY:reusable_architecture_doctrine' }
-					: v
-			)
-		: [...existingViolations, { typedId: 'PORTABILITY:reusable_architecture_doctrine', justification: '' }];
+	const legacyPortability = existingViolations
+		.find((v) => v?.typedId?.startsWith('PORTABILITY:'))
+		?.typedId?.replace('PORTABILITY:', '') as Decision['portability'] | undefined;
+	const currentPortability =
+		(subject.decision as { portability?: Decision['portability'] }).portability ?? legacyPortability;
+	const cleanedViolations = existingViolations.filter(
+		(v) => v?.typedId && !isDecisionMetadataViolation(v.typedId)
+	);
+	const nextPortability: Decision['portability'] =
+		currentPortability === 'reusable_product_capability'
+			? 'reusable_product_capability'
+			: 'reusable_architecture_doctrine';
 
 	await prisma.$transaction(async (tx) => {
 		await tx.decision.update({
 			where: { subjectId },
 			data: {
 				kbCandidateIds: JSON.stringify(mergedIds),
-				acceptedViolations: JSON.stringify(updatedViolations),
+				portability: nextPortability,
+				acceptedViolations: JSON.stringify(cleanedViolations),
 				version: { increment: 1 }
 			}
 		});

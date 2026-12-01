@@ -1,9 +1,14 @@
 import { prisma } from '../prisma';
-import { computeMaturity, type MaturityComputationResult, type MaturityBlocker } from '$lib/domain/maturityRules';
-import { classifyArgumentsForMaturity, type MaturityArgumentSemanticClass } from '../similarity/maturitySemanticClassifier';
+import { stripMetadataFromAcceptedViolations } from './decisionMetadataMigration';
+import { type MaturityComputationResult, type MaturityBlocker } from '$lib/domain/maturityRules';
+import type { MaturityTransitionsReport } from '$lib/domain/maturityCriteria';
+import type { MaturityLevel } from '$lib/types/epistemic';
+import { type MaturityArgumentSemanticClass } from '../similarity/maturitySemanticClassifier';
 import { getProjectFrameworks } from './frameworksDb';
 import { checkSubjectCompliance, getApplicableFrameworks } from '../compliance/complianceService';
 import type { ActorInfo } from './projectsDb';
+import { parseDecisionComplianceCheck, parseSubjectDecision } from './decisionParser';
+import { computeSubjectMaturity } from './maturitySelector';
 import {
 	canDecideAlone,
 	type Criterion,
@@ -13,6 +18,8 @@ import {
 	type DecisionComplianceCheck
 } from '$lib/domain/options';
 import type { Argument } from '$lib/domain/debate';
+
+export { parseDecisionComplianceCheck, parseSubjectDecision };
 
 export class MaturityUnreadyError extends Error {
 	statusCode = 422;
@@ -62,59 +69,6 @@ export interface CreateDecisionInput {
 	fastTrackRationale?: string;
 }
 
-export function parseDecisionComplianceCheck(raw: string | null | undefined): DecisionComplianceCheck | undefined {
-	if (!raw) return undefined;
-	try {
-		const parsed = JSON.parse(raw);
-		if (!parsed || typeof parsed !== 'object') return undefined;
-		if (!['checked', 'partial', 'not_checked'].includes(parsed.status)) return undefined;
-		return {
-			status: parsed.status,
-			hubRevision: typeof parsed.hubRevision === 'string' ? parsed.hubRevision : null,
-			checkedAt: typeof parsed.checkedAt === 'string' ? parsed.checkedAt : '',
-			unassessedRuleIds: Array.isArray(parsed.unassessedRuleIds)
-				? parsed.unassessedRuleIds.filter((id: unknown): id is string => typeof id === 'string')
-				: [],
-			frameworks: Array.isArray(parsed.frameworks)
-				? parsed.frameworks.filter((fw: unknown): fw is string => typeof fw === 'string')
-				: [],
-			...(Array.isArray(parsed.coverageReserves) && parsed.coverageReserves.length > 0
-				? {
-						coverageReserves: parsed.coverageReserves
-							.filter(
-								(r: any) =>
-									r &&
-									typeof r === 'object' &&
-									typeof r.frameworkId === 'string' &&
-									['partial', 'missing', 'unknown'].includes(r.status)
-							)
-							.map((r: any) => ({
-								frameworkId: r.frameworkId,
-								...(typeof r.name === 'string' ? { name: r.name } : {}),
-								status: r.status as 'partial' | 'missing' | 'unknown',
-								...(typeof r.validatedCount === 'number' ? { validatedCount: r.validatedCount } : {}),
-								...(typeof r.expectedCount === 'number' ? { expectedCount: r.expectedCount } : {}),
-								hubRevision: typeof r.hubRevision === 'string' ? r.hubRevision : null
-							}))
-					}
-				: {}),
-			...(parsed.derogation && typeof parsed.derogation === 'object' && typeof parsed.derogation.reason === 'string'
-				? {
-						derogation: {
-							reason: parsed.derogation.reason,
-							acknowledgedAt: typeof parsed.derogation.acknowledgedAt === 'string' ? parsed.derogation.acknowledgedAt : '',
-							...(typeof parsed.derogation.acknowledgedBy === 'string'
-								? { acknowledgedBy: parsed.derogation.acknowledgedBy }
-								: {})
-						}
-					}
-				: {})
-		};
-	} catch {
-		return undefined;
-	}
-}
-
 /**
  * Règle d'autorisation Casbin / RBAC :
  * Seul un domain_expert dont domains contient subject.domain, ou le lead_architect, peut arbitrer.
@@ -145,117 +99,22 @@ export function canArbitrateSubject(actor: ActorInfo, subjectDomain?: string | n
 }
 
 /**
- * Normalise une ligne Decision Prisma en objet Decision métier (avec assertion K16 éventuelle).
+ * Récupère le contexte complet et évalue la maturité calculée d'un sujet via le sélecteur serveur unique (#386).
  */
-export async function parseSubjectDecision(
-	projectId: string,
-	rawDecision: {
-		id: string;
-		subjectId: string;
-		retainedOptionId: string;
-		rejected: string;
-		rationale: string;
-		reversibility: string;
-		acceptedViolations: string;
-		complianceCheck?: string | null;
-		kbCandidateIds: string;
-		arbiterId: string;
-		arbiterRole: string;
-		decidedAt: Date;
-		version: number;
-	} | null | undefined,
-	assertionEventOverride?: { actorId: string } | null
+export async function getSubjectArbitrationContext(
+	subjectId: string,
+	actor?: ActorInfo
 ): Promise<{
-	parsedDecision: Decision | null;
-	acceptedViolationsFromDecision: Array<{ typedId: string; justification: string }>;
-}> {
-	if (!rawDecision) {
-		return { parsedDecision: null, acceptedViolationsFromDecision: [] };
-	}
-
-	const acceptedViolationsFromDecision: Array<{ typedId: string; justification: string }> = JSON.parse(
-		rawDecision.acceptedViolations || '[]'
-	);
-	const complianceEntry = acceptedViolationsFromDecision.find((v) =>
-		v.typedId.startsWith('COMPLIANCE_STATUS:')
-	);
-	const portabilityEntry = acceptedViolationsFromDecision.find((v) =>
-		v.typedId.startsWith('PORTABILITY:')
-	);
-	const decisionModeEntry = acceptedViolationsFromDecision.find((v) =>
-		v.typedId.startsWith('DECISION_MODE:')
-	);
-	const realViolations = acceptedViolationsFromDecision.filter(
-		(v) =>
-			!v.typedId.startsWith('COMPLIANCE_STATUS:') &&
-			!v.typedId.startsWith('PORTABILITY:') &&
-			!v.typedId.startsWith('DECISION_MODE:')
-	);
-	const complianceStatus: 'Compliant' | 'Partially compliant' | 'Non-compliant' = complianceEntry
-		? (complianceEntry.typedId.replace('COMPLIANCE_STATUS:', '') as any)
-		: realViolations.length > 0
-			? 'Partially compliant'
-			: 'Compliant';
-	const complianceRationale = complianceEntry?.justification || undefined;
-	const portability: 'project_specific' | 'reusable_product_capability' | 'reusable_architecture_doctrine' =
-		portabilityEntry
-			? (portabilityEntry.typedId.replace('PORTABILITY:', '') as any)
-			: 'project_specific';
-	const decisionMode: 'standard' | 'fast_track' =
-		decisionModeEntry?.typedId === 'DECISION_MODE:fast_track' ? 'fast_track' : 'standard';
-	const fastTrackRationale = decisionModeEntry?.justification || undefined;
-
-	const assertedEvent =
-		assertionEventOverride !== undefined
-			? assertionEventOverride
-			: await prisma.domainEvent.findFirst({
-					where: {
-						projectId,
-						entityType: 'decision',
-						entityId: rawDecision.id,
-						type: 'DECISION_ASSERTED'
-					},
-					orderBy: { createdAt: 'desc' }
-				});
-
-	const complianceCheck = parseDecisionComplianceCheck(rawDecision.complianceCheck);
-
-	return {
-		acceptedViolationsFromDecision,
-		parsedDecision: {
-			id: rawDecision.id,
-			subjectId: rawDecision.subjectId,
-			retainedOptionId: rawDecision.retainedOptionId,
-			rejected: JSON.parse(rawDecision.rejected || '[]'),
-			rationale: rawDecision.rationale,
-			reversibility: rawDecision.reversibility as any,
-			complianceStatus,
-			complianceRationale,
-			portability,
-			decisionMode,
-			...(fastTrackRationale ? { fastTrackRationale } : {}),
-			arbiterId: rawDecision.arbiterId,
-			arbiterRole: rawDecision.arbiterRole,
-			decidedAt: rawDecision.decidedAt.toISOString(),
-			acceptedViolations: realViolations,
-			...(complianceCheck ? { complianceCheck } : {}),
-			kbCandidateIds: JSON.parse(rawDecision.kbCandidateIds || '[]'),
-			validatedBy: assertedEvent?.actorId || undefined,
-			version: rawDecision.version
-		}
-	};
-}
-
-/**
- * Récupère le contexte complet et évalue la maturité calculée d'un sujet.
- */
-export async function getSubjectArbitrationContext(subjectId: string): Promise<{
 	subject: any;
 	criteria: Criterion[];
 	options: Option[];
 	evaluations: OptionEvaluation[];
 	arguments: Argument[];
+	level: MaturityLevel;
+	awaitingReview: boolean;
+	isHubCutover: boolean;
 	maturityResult: MaturityComputationResult;
+	criteriaReport: MaturityTransitionsReport;
 	decision: Decision | null;
 	semanticClassification?: Record<string, MaturityArgumentSemanticClass>;
 }> {
@@ -269,7 +128,9 @@ export async function getSubjectArbitrationContext(subjectId: string): Promise<{
 				}
 			},
 			arguments: true,
-			decision: true
+			questions: true,
+			decision: true,
+			draft: { select: { detailedSpec: true } }
 		}
 	});
 
@@ -277,109 +138,29 @@ export async function getSubjectArbitrationContext(subjectId: string): Promise<{
 		throw new Error(`Sujet introuvable : ${subjectId}`);
 	}
 
-	const criteria: Criterion[] = subject.criteria.map((c) => ({
-		id: c.id,
-		subjectId: c.subjectId,
-		name: c.name,
-		description: c.description,
-		kind: c.kind as any,
-		weight: c.weight,
-		kbRef: c.kbRef || undefined,
-		author: c.author,
-		role: c.role || 'lead_architect',
-		productionMode: c.productionMode as any,
-		version: c.version
-	}));
-
-	const options: Option[] = subject.options.map((o) => ({
-		id: o.id,
-		subjectId: o.subjectId,
-		title: o.title,
-		summary: o.summary,
-		origin: o.origin as any,
-		kbRefs: JSON.parse(o.kbRefs || '[]'),
-		status: o.status as any,
-		author: o.author,
-		role: o.role || 'lead_architect',
-		productionMode: o.productionMode as any,
-		version: o.version
-	}));
-
-	const allEvaluations: OptionEvaluation[] = [];
-	for (const opt of subject.options) {
-		for (const ev of opt.evaluations) {
-			allEvaluations.push({
-				optionId: ev.optionId,
-				criterionId: ev.criterionId,
-				score: ev.score,
-				justification: ev.justification,
-				evidenceRefs: JSON.parse(ev.evidenceRefs || '[]'),
-				author: ev.author,
-				role: ev.role || 'lead_architect',
-				productionMode: ev.productionMode as any,
-				version: ev.version
-			});
-		}
-	}
-
-	const args: Argument[] = subject.arguments.map((a) => ({
-		id: a.id,
-		subjectId: a.subjectId,
-		optionId: a.optionId,
-		targetArgumentId: a.targetArgumentId,
-		stance: a.stance as any,
-		verdict: (a.verdict as any) ?? null,
-		claim: a.claim,
-		grounds: a.grounds,
-		kbRefs: JSON.parse(a.kbRefs || '[]'),
-		confidence: a.confidence as any,
-		author: a.author,
-		authorKind: a.authorKind,
-		productionMode: a.productionMode as any,
-		round: a.round,
-		resolution: a.resolution as any,
-		resolvedBy: a.resolvedBy,
-		resolvedAt: a.resolvedAt ? a.resolvedAt.toISOString() : null,
-		version: a.version,
-		createdAt: a.createdAt.toISOString()
-	}));
-
-	const frameworksData = await getProjectFrameworks(subject.projectId);
-
-	const { parsedDecision, acceptedViolationsFromDecision } = await parseSubjectDecision(
-		subject.projectId,
-		subject.decision
-	);
-
-	const semanticClassification = await classifyArgumentsForMaturity(args);
-
-	const maturityResult = computeMaturity({
-		subject: {
-			id: subject.id,
-			name: subject.name,
-			problemStatement: subject.problemStatement,
-			maturityLevel: subject.maturityLevel as any,
-			singleOptionRationale: subject.singleOptionRationale
-		},
-		criteria,
-		options,
-		evaluations: allEvaluations,
-		arguments: args,
-		requiredFrameworks: frameworksData.frameworks,
-		acceptedViolations: acceptedViolationsFromDecision,
-		decision: parsedDecision,
-		semanticClassification
+	const snapshot = await computeSubjectMaturity({
+		projectId: subject.projectId,
+		subjectId: subject.id,
+		subject,
+		actor,
+		includeSemanticClassification: true,
+		includeFrameworks: true,
+		syncDbIfDrifted: false
 	});
 
 	return {
 		subject,
-		criteria,
-		options,
-		evaluations: allEvaluations,
-		arguments: args,
-		maturityResult,
-		decision: parsedDecision,
-		semanticClassification
+		criteria: snapshot.criteria,
+		options: snapshot.options,
+		evaluations: snapshot.evaluations,
+		arguments: snapshot.arguments,
+		level: snapshot.level,
+		awaitingReview: snapshot.awaitingReview,
+		isHubCutover: snapshot.isHubCutover,
+		maturityResult: snapshot.maturityResult,
+		criteriaReport: snapshot.criteriaReport,
+		decision: snapshot.decision,
+		semanticClassification: snapshot.semanticClassification
 	};
 }
 
@@ -408,31 +189,23 @@ export async function recordArbitrationDecision(
 		);
 	}
 
-	// Évaluation de l'arbitrabilité avec les dispenses de violations soumises (et mode Fast-Track G3 éventuel, #442)
+	// Évaluation de l'arbitrabilité via le sélecteur serveur unique avec les dispenses de violations soumises (et mode Fast-Track G3 éventuel, #442)
 	const effectiveFastTrackRationale = data.fastTrack
 		? (data.fastTrackRationale?.trim() || data.rationale.trim())
 		: undefined;
 	const projectFrameworks = (await getProjectFrameworks(subject.projectId)).frameworks;
-	const readinessWithViolations = computeMaturity({
-		subject: {
-			id: subject.id,
-			name: subject.name,
-			problemStatement: subject.problemStatement,
-			maturityLevel: subject.maturityLevel as any,
-			singleOptionRationale: subject.singleOptionRationale,
-			fastTrackRationale: effectiveFastTrackRationale
-		},
-		criteria: ctx.criteria,
-		options: ctx.options,
-		evaluations: ctx.evaluations,
-		arguments: ctx.arguments,
-		acceptedViolations: data.acceptedViolations || [],
-		requiredFrameworks: projectFrameworks,
+	const readinessSnapshot = await computeSubjectMaturity({
+		projectId: subject.projectId,
+		subjectId: subject.id,
+		subject,
+		actor,
 		allowRevision: true,
 		fastTrack: Boolean(data.fastTrack),
 		fastTrackRationale: effectiveFastTrackRationale,
-		semanticClassification: ctx.semanticClassification
+		acceptedViolationsOverride: data.acceptedViolations || [],
+		syncDbIfDrifted: false
 	});
+	const readinessWithViolations = readinessSnapshot.maturityResult;
 
 	if (!readinessWithViolations.readyForArbitration) {
 		throw new MaturityUnreadyError(readinessWithViolations.blockers);
@@ -525,25 +298,17 @@ export async function recordArbitrationDecision(
 	const decisionId = `dec-${subjectId}-${Date.now()}`;
 	const decidesAlone = canDecideAlone(actor.role);
 
-	const violationsToStore = [...(data.acceptedViolations || [])];
-	if (data.complianceStatus) {
-		violationsToStore.push({
-			typedId: `COMPLIANCE_STATUS:${data.complianceStatus}`,
-			justification: data.complianceRationale || ''
-		});
-	}
-	if (data.portability) {
-		violationsToStore.push({
-			typedId: `PORTABILITY:${data.portability}`,
-			justification: ''
-		});
-	}
-	if (data.fastTrack && effectiveFastTrackRationale) {
-		violationsToStore.push({
-			typedId: 'DECISION_MODE:fast_track',
-			justification: effectiveFastTrackRationale
-		});
-	}
+	// #387 : `acceptedViolations` ne contient strictement que des violations réellement acceptées ;
+	// les métadonnées (`complianceStatus`, `complianceRationale`, `portability`, `decisionMode`, `fastTrackRationale`)
+	// sont persistées dans leurs colonnes dédiées sur `Decision`.
+	const violationsToStore = stripMetadataFromAcceptedViolations(data.acceptedViolations || []);
+	const storedComplianceStatus =
+		data.complianceStatus || (violationsToStore.length > 0 ? 'Partially compliant' : 'Compliant');
+	const storedComplianceRationale = data.complianceRationale?.trim() ? data.complianceRationale : null;
+	const storedPortability = data.portability || 'project_specific';
+	const storedDecisionMode = data.fastTrack ? 'fast_track' : 'standard';
+	const storedFastTrackRationale =
+		data.fastTrack && effectiveFastTrackRationale ? effectiveFastTrackRationale : null;
 
 	const created = await prisma.$transaction(async (tx) => {
 		// 1. Enregistrement de la décision
@@ -560,6 +325,11 @@ export async function recordArbitrationDecision(
 				arbiterRole: actor.role,
 				decidedAt,
 				acceptedViolations: JSON.stringify(violationsToStore),
+				complianceStatus: storedComplianceStatus,
+				complianceRationale: storedComplianceRationale,
+				portability: storedPortability,
+				decisionMode: storedDecisionMode,
+				fastTrackRationale: storedFastTrackRationale,
 				complianceCheck: JSON.stringify(complianceCheckRecord),
 				kbCandidateIds: '[]',
 				version: 1
@@ -573,6 +343,11 @@ export async function recordArbitrationDecision(
 				arbiterRole: actor.role,
 				decidedAt,
 				acceptedViolations: JSON.stringify(violationsToStore),
+				complianceStatus: storedComplianceStatus,
+				complianceRationale: storedComplianceRationale,
+				portability: storedPortability,
+				decisionMode: storedDecisionMode,
+				fastTrackRationale: storedFastTrackRationale,
 				complianceCheck: JSON.stringify(complianceCheckRecord),
 				version: { increment: 1 }
 			}

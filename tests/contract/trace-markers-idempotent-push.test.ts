@@ -86,7 +86,7 @@ function statefulNautobot(preload: Array<{ list: string; obj: Record<string, any
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path: url.pathname + url.search, body });
     const list = url.pathname.replace(/[0-9a-z-]+\/$/, (m) => (/^(pre|uuid)-/.test(m.slice(0, -1)) ? '' : m));
-    if (url.pathname === '/api/status/') return ok({ 'nautobot-version': '2.2.4' });
+    if (url.pathname === '/api/status/') return ok({ 'nautobot-version': '3.2.10' });
     if (url.pathname === '/api/extras/statuses/') return ok({ results: [{ id: 'st-planned', name: 'Planned', content_types: statusCT }, { id: 'st-active', name: 'Active' }] });
     if (url.pathname === '/api/extras/statuses/st-planned/' && method === 'PATCH') { statusCT = body.content_types; return ok({ id: 'st-planned' }); }
     if (url.pathname === '/api/dcim/locations/') return ok({ results: [{ id: 'loc', name: 'site', location_type: { id: 'lt' } }] });

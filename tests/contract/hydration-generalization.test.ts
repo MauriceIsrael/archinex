@@ -88,7 +88,7 @@ function recordingNautobot() {
     const method = init?.method || 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ path: url.pathname + url.search, method, body });
-    if (url.pathname === '/api/status/') return new Response(JSON.stringify({ 'nautobot-version': '2.2.4' }), { status: 200 });
+    if (url.pathname === '/api/status/') return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
     if (url.pathname === '/api/extras/statuses/')
       return new Response(JSON.stringify({ results: [{ id: 'st-planned', name: 'Planned' }, { id: 'st-active', name: 'Active' }] }), { status: 200 });
     if (url.pathname === '/api/dcim/locations/')
@@ -134,7 +134,13 @@ describe('Généralisation de l’hydratation : aucun scénario codé en dur (#3
     expect(writes.some((c) => /\/circuits\/|\/vpn\//.test(c.path))).toBe(false);
     // Aucun nom d'objet écrit ne porte un identifiant du scénario A. (Les clauses `satisfied_clauses` d'un objet viennent,
     // elles, de la donnée de la feuille liée : ce n'est pas du couplage du code.)
-    const writtenNames = writes.map((c) => String((c.body as any)?.name ?? (c.body as any)?.cid ?? '')).filter(Boolean);
+    const expectedClauseTagNames = new Set(
+      (inv.satisfied_clauses || []).map((c) => c.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100))
+    );
+    const writtenNames = writes
+      .filter((c) => !(c.path === '/api/extras/tags/' && expectedClauseTagNames.has(String((c.body as any)?.name ?? ''))))
+      .map((c) => String((c.body as any)?.name ?? (c.body as any)?.cid ?? ''))
+      .filter(Boolean);
     expect(writtenNames.join(' ')).not.toMatch(SCENARIO_A_MARKERS);
   });
 

@@ -5,6 +5,7 @@ import { ConcurrencyConflictError } from '$lib/server/projects/projectsDb';
 import { UpdateCriterionSchema } from '$lib/schemas/optionsApiSchemas';
 import { getActorFromEvent } from '$lib/server/projects/actorHelper';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { recomputeAndSyncSubjectMaturity } from '$lib/server/projects/maturitySelector';
 import { z } from 'zod';
 
 export const PATCH: RequestHandler = async (event) => {
@@ -20,7 +21,13 @@ export const PATCH: RequestHandler = async (event) => {
 
 		const actor = getActorFromEvent(event);
 		const updated = await updateCriterion(params.criterionId, parsed.data, actor);
-		return json({ criterion: updated });
+		const maturity = await recomputeAndSyncSubjectMaturity(params.projectId, params.subjectId, actor);
+		return json({
+			criterion: updated,
+			subjectLevel: maturity.level,
+			awaitingReview: maturity.awaitingReview,
+			maturityResult: maturity.maturityResult
+		});
 	} catch (err: any) {
 		if (err instanceof ConcurrencyConflictError) {
 			return json(
@@ -60,7 +67,13 @@ export const DELETE: RequestHandler = async (event) => {
 
 		const actor = getActorFromEvent(event);
 		const result = await deleteCriterion(params.criterionId, expectedVersion, actor);
-		return json(result);
+		const maturity = await recomputeAndSyncSubjectMaturity(params.projectId, params.subjectId, actor);
+		return json({
+			...result,
+			subjectLevel: maturity.level,
+			awaitingReview: maturity.awaitingReview,
+			maturityResult: maturity.maturityResult
+		});
 	} catch (err: any) {
 		if (err instanceof ConcurrencyConflictError) {
 			return json(

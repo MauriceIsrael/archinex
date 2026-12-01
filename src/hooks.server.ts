@@ -9,8 +9,7 @@ export const init: ServerInit = async () => {
   if (process.env.NODE_ENV === 'production') {
     assertValidJwtSecret();
   }
-  const isTestEnv = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
-  if (!isTestEnv && process.env.RECONCILIATION_ENABLED !== 'false') {
+  if (process.env.RECONCILIATION_ENABLED !== 'false') {
     getReconciliationScheduler().start();
   }
 };

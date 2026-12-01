@@ -2,13 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { loadOntologyCatalog } from '$lib/server/edp/ontologyClient';
 import { composeMultiAxisHydration } from '$lib/server/edp/refinementCoverage';
-import {
-  buildArmEnvelopeFromHydrated,
-  canonicalJson,
-  checkIpFlowManagerHealth,
-  computeArmChecksum,
-  pushArmToIpFlowManager
-} from '$lib/server/edp/ipfmSync';
+import { checkIpFlowManagerHealth, computeArmChecksum, pushArmToIpFlowManager, buildArmEnvelopeFromHydrated, canonicalJson } from '$lib/server/edp/ipfmSync';
+import { syncHydratedInventoryToNautobot } from '$lib/server/edp/nautobotSync';
 
 const FORBIDDEN_NETWORK_KEYS = new Set([
   'ip',
@@ -186,5 +181,72 @@ describe('IP Flow Manager — Export ARM 1.6 & Supervision', () => {
     const down = await checkIpFlowManagerHealth(1000, failFetch, 'http://localhost:8001');
     expect(down.available).toBe(false);
     expect(down.url).toBe('http://localhost:8001');
+  });
+
+  it('couvre l’ensemble des collections Nautobot 3.x attendues par IP-flow-mngt POST /netbox/sync (parité #454)', async () => {
+    const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
+    const hydrated = composeMultiAxisHydration('sub_ifm_parity', sampleBindings, catalog);
+
+    const writtenPaths = new Set<string>();
+    const zoneTagNames: string[] = [];
+    const mockNautobot3x: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = (init?.method || 'GET').toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+
+      if (url.pathname === '/api/status/') {
+        return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
+      }
+      if (url.pathname === '/api/extras/statuses/') {
+        return new Response(
+          JSON.stringify({
+            results: [
+              { id: 'st-planned', name: 'Planned', content_types: ['dcim.device'] },
+              { id: 'st-active', name: 'Active', content_types: ['dcim.device'] }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.pathname === '/api/dcim/locations/') {
+        return new Response(
+          JSON.stringify({
+            results: [{ id: 'loc-site', name: 'pop-valmondois', location_type: { id: 'lt-site' } }]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.pathname === '/api/ipam/namespaces/') {
+        return new Response(JSON.stringify({ results: [{ id: 'ns-global', name: 'Global' }] }), { status: 200 });
+      }
+      if (method === 'POST') {
+        writtenPaths.add(url.pathname);
+        if (url.pathname === '/api/extras/tags/' && typeof body?.name === 'string' && body.name.startsWith('zone-')) {
+          zoneTagNames.push(body.name);
+        }
+        return new Response(JSON.stringify({ id: `id-${writtenPaths.size}`, ...(body || {}) }), { status: 201 });
+      }
+      if (method === 'PATCH') {
+        return new Response(JSON.stringify({ id: 'patched', ...(body || {}) }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    };
+
+    const summary = await syncHydratedInventoryToNautobot(hydrated, {
+      baseUrl: 'http://localhost:8080',
+      token: 'mock-token',
+      fetchImpl: mockNautobot3x
+    });
+
+    expect(summary.errors).toEqual([]);
+    // Collections consommées par IP-flow-mngt `COLLECTIONS_NAUTOBOT` alimentées sans perte
+    expect(writtenPaths.has('/api/extras/tags/')).toBe(true);
+    expect(writtenPaths.has('/api/dcim/platforms/')).toBe(true);
+    expect(writtenPaths.has('/api/ipam/vrfs/')).toBe(true);
+    expect(writtenPaths.has('/api/dcim/devices/')).toBe(true);
+    expect(writtenPaths.has('/api/dcim/interfaces/')).toBe(true);
+    expect(writtenPaths.has('/api/ipam/prefixes/')).toBe(true);
+    expect(writtenPaths.has('/api/ipam/ip-addresses/')).toBe(true);
+    expect(zoneTagNames.length).toBeGreaterThanOrEqual(1);
   });
 });

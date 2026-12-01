@@ -12,9 +12,15 @@
 		FileWarning,
 		CircleDashed
 	} from 'lucide-svelte';
-	import type { ProjectDriftOverview } from '$lib/server/edp/driftOverviewService';
+	import type {
+		DriftFindingViewItem,
+		ProjectDriftOverview
+	} from '$lib/server/edp/driftOverviewService';
 	import { formatDurationFr, formatRelativeAgeFr } from '$lib/domain/edp/driftMetrics';
 	import type { RealizationState } from '$lib/domain/edp/realizationStatus';
+	import type { DriftResolutionAction } from '$lib/domain/edp/driftLifecycle';
+	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
+	import Phase5DriftResolutionDialog from './Phase5DriftResolutionDialog.svelte';
 
 	interface Props {
 		projectId: string;
@@ -41,6 +47,10 @@
 	let configStaleMinutes = $state(15);
 	let configSilentDays = $state(7);
 	let savingConfig = $state(false);
+	let activeDialog = $state<{ finding: DriftFindingViewItem; action: DriftResolutionAction } | null>(
+		null
+	);
+	let rehydratingFindingId = $state<string | null>(null);
 
 	const effectiveOverview = $derived(overview ?? initialOverview);
 
@@ -298,6 +308,95 @@
 
 	function isHttpUrl(val: string | null | undefined): boolean {
 		return Boolean(val && /^https?:\/\//i.test(val.trim()));
+	}
+
+	async function openAmendedSubject(subjectId: string) {
+		if (!subjectId) return;
+		if (!deliberationStore.subjects.some((s) => s.id === subjectId)) {
+			try {
+				const res = await fetch(
+					`/api/projects/${encodeURIComponent(projectId)}/subjects/${encodeURIComponent(subjectId)}`
+				);
+				if (res.ok) {
+					const data = await res.json();
+					if (data?.subject) {
+						deliberationStore.subjects = [
+							...deliberationStore.subjects,
+							{
+								id: data.subject.id,
+								section_ref: data.subject.sectionRef || '§AMEND',
+								name: data.subject.name,
+								level: data.subject.maturityLevel || 'L1_framed',
+								blocking_count: 0,
+								unlocks_count: 0,
+								waiting_for_role: data.subject.waitingForRole || 'lead_architect',
+								relative_effort: data.subject.relativeEffort || 'M',
+								last_transition_date: new Date().toISOString(),
+								stall_days: 0,
+								is_stalled: false,
+								dependent_subject_ids: []
+							}
+						];
+					}
+				}
+			} catch {
+				// fallback direct select
+			}
+		}
+		deliberationStore.selectSubject(subjectId);
+		deliberationStore.setPosture('deliberation');
+	}
+
+	async function handleRehydrateFinding(finding: DriftFindingViewItem) {
+		if (!projectId || rehydratingFindingId) return;
+		rehydratingFindingId = finding.id;
+		actionNotice = null;
+		loadError = null;
+		try {
+			const res = await fetch(
+				`/api/projects/${encodeURIComponent(projectId)}/drift/${encodeURIComponent(finding.id)}/rehydrate`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ amendedSubjectId: finding.amendedSubjectId || undefined })
+				}
+			);
+			const data = await res.json();
+			if (!res.ok || data.status === 'error') {
+				loadError = data.error || 'Échec de la réhydratation post-amendement.';
+			} else {
+				if (data.overview) {
+					overview = data.overview;
+				}
+				actionNotice = `EDP réhydraté (${data.newEdp?.id ?? 'nouvelle révision'}) et écart clôturé.`;
+			}
+		} catch (err: any) {
+			loadError = err?.message || 'Erreur réseau lors de la réhydratation.';
+		} finally {
+			rehydratingFindingId = null;
+		}
+	}
+
+	function handleResolutionSuccess(payload: {
+		action: DriftResolutionAction;
+		overview?: any;
+		amendedSubject?: { id: string; name: string; sectionRef: string; domain: string };
+	}) {
+		activeDialog = null;
+		if (payload.overview) {
+			overview = payload.overview;
+		} else {
+			void loadOverview();
+		}
+		if (payload.action === 'remediated') {
+			actionNotice = 'Écart marqué comme remédié avec traçabilité humaine.';
+		} else if (payload.action === 'waived') {
+			actionNotice = 'Dérogation temporaire enregistrée avec date d’expiration.';
+		} else if (payload.action === 'amended') {
+			actionNotice = payload.amendedSubject
+				? `Sujet d’amendement créé (${payload.amendedSubject.name}).`
+				: 'Amendement ouvert en délibération.';
+		}
 	}
 </script>
 
@@ -777,7 +876,8 @@
 							<th scope="col" class="py-1.5 pr-3 font-semibold">Objet Nautobot</th>
 							<th scope="col" class="py-1.5 pr-3 font-semibold">Rattachement</th>
 							<th scope="col" class="py-1.5 pr-3 font-semibold">Âge</th>
-							<th scope="col" class="py-1.5 font-semibold">Attendu → Observé</th>
+							<th scope="col" class="py-1.5 pr-3 font-semibold">Attendu → Observé</th>
+							<th scope="col" class="py-1.5 font-semibold">Résolution &amp; Cycle de vie</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y">
@@ -843,11 +943,99 @@
 									{#if f.state !== 'open'}
 										<div class="text-[10px] text-muted-foreground">({f.state})</div>
 									{/if}
+									{#if f.state === 'open' && f.reopenedAt}
+										<div
+											data-testid="drift-reopened-badge"
+											class="mt-0.5 inline-block px-1.5 py-0.2 rounded bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200 text-[10px] font-semibold"
+										>
+											Réouvert (dérogation expirée)
+										</div>
+									{/if}
 								</td>
-								<td class="py-2 font-mono text-[11px] text-foreground/90">
+								<td class="py-2 pr-3 font-mono text-[11px] text-foreground/90">
 									<span class="text-muted-foreground">{formatValueBrief(f.expected)}</span>
 									<span aria-hidden="true"> → </span>
 									<span class="font-semibold">{formatValueBrief(f.observed)}</span>
+								</td>
+								<td class="py-2 text-[11px] space-y-1">
+									{#if f.state === 'open'}
+										{#if f.amendedSubjectId}
+											<div class="flex items-center gap-1.5 flex-wrap">
+												<span class="px-1.5 py-0.5 rounded border bg-indigo-100 text-indigo-900 border-indigo-300 dark:bg-indigo-950 dark:text-indigo-200 dark:border-indigo-700 font-semibold">
+													Amendement en cours
+												</span>
+												<button
+													type="button"
+													data-testid="drift-open-amended-subject-btn"
+													onclick={() => void openAmendedSubject(f.amendedSubjectId!)}
+													class="px-2 py-0.5 rounded border bg-background hover:bg-muted font-semibold text-foreground cursor-pointer"
+												>
+													Ouvrir le sujet
+												</button>
+												<button
+													type="button"
+													data-testid="drift-action-rehydrate"
+													disabled={rehydratingFindingId === f.id}
+													onclick={() => void handleRehydrateFinding(f)}
+													class="px-2 py-0.5 rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60 font-semibold cursor-pointer"
+												>
+													{rehydratingFindingId === f.id ? 'Réhydratation…' : 'Réhydrater l’EDP'}
+												</button>
+											</div>
+										{:else}
+											<div class="flex items-center gap-1 flex-wrap">
+												<button
+													type="button"
+													data-testid="drift-action-remediate"
+													onclick={() => (activeDialog = { finding: f, action: 'remediated' })}
+													class="px-2 py-0.5 rounded border border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700 font-semibold cursor-pointer"
+												>
+													Remédier
+												</button>
+												<button
+													type="button"
+													data-testid="drift-action-amend"
+													onclick={() => (activeDialog = { finding: f, action: 'amended' })}
+													class="px-2 py-0.5 rounded border border-indigo-400 bg-indigo-50 text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-200 dark:border-indigo-700 font-semibold cursor-pointer"
+												>
+													Amender
+												</button>
+												<button
+													type="button"
+													data-testid="drift-action-derogate"
+													onclick={() => (activeDialog = { finding: f, action: 'waived' })}
+													class="px-2 py-0.5 rounded border border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700 font-semibold cursor-pointer"
+												>
+													Déroger
+												</button>
+											</div>
+										{/if}
+									{:else if f.state === 'waived'}
+										<div class="space-y-0.5">
+											<span
+												data-testid="drift-waived-badge"
+												class="inline-block px-1.5 py-0.5 rounded border bg-amber-100 text-amber-950 border-amber-400 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-700 font-semibold"
+											>
+												Dérogé jusqu’au {formatTimestampFr(f.waiverExpiresAt)}
+											</span>
+											{#if f.resolutionReason}
+												<div class="text-[10px] text-muted-foreground">
+													{f.resolutionActorId ? `${f.resolutionActorId} · ` : ''}{f.resolutionReason}
+												</div>
+											{/if}
+										</div>
+									{:else}
+										<div class="space-y-0.5">
+											<span class="inline-block px-1.5 py-0.5 rounded border bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-700 font-semibold">
+												{f.state === 'amended' ? 'Amendé & réhydraté' : 'Remédié'}
+											</span>
+											{#if f.resolutionReason}
+												<div class="text-[10px] text-muted-foreground">
+													{f.resolutionActorId ? `${f.resolutionActorId} · ` : ''}{f.resolutionReason}
+												</div>
+											{/if}
+										</div>
+									{/if}
 								</td>
 							</tr>
 						{/each}
@@ -887,5 +1075,15 @@
 				{/each}
 			</ul>
 		</div>
+	{/if}
+
+	{#if activeDialog}
+		<Phase5DriftResolutionDialog
+			{projectId}
+			finding={activeDialog.finding}
+			action={activeDialog.action}
+			onClose={() => (activeDialog = null)}
+			onSuccess={handleResolutionSuccess}
+		/>
 	{/if}
 </section>

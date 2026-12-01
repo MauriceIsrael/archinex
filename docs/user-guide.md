@@ -216,7 +216,7 @@ Dans `/deliberation?posture=refinement` (`Phase4RefinementHub`) :
 - **Zéro défaut silencieux** : toute pré-liaison porte le badge **`🟠 Défaut proposé — À ratifier`** jusqu'à ratification explicite (`bindingOrigin = 'explicit'`).
 - **Simulateur de dérive CMDB (Drift)** : déclenche en un clic une dérive sur chaque axe pour vérifier la détection Rego (`multi_axis_refinement.rego`).
 - **Jumeau Numérique de Sylva** : compare en temps réel 3 profils topologiques (**3 DCs Gold `3dc-active`**, **2 DCs + Témoin Silver `2dc-witness`**, **2 DCs Secs Bronze `2dc-split`**) en mode *Proposition Équipe* ou *Fixé par le Client* (vérifié par `edp/policies/twin_resilience.rego`), avec aperçu du bouchon Redfish **`sushy-emulator.conf`**.
-- **Isolation Multi-Projets Nautobot 2.x** : isolation logique automatique par `projectScope` (`Namespace` IPAM, `VLANGroup`, tags et préfixage `<scope>--`) ou instance dédiée par projet.
+- **Isolation Multi-Projets Nautobot 3.x** : isolation logique automatique par `projectScope` (`Namespace` IPAM, `VLANGroup`, tags et préfixage `<scope>--`) ou instance dédiée par projet.
 
 ### 7.3 Phase 5 · Consolidation, 4 Piliers, Graphe Causal & `architecture.lock`
 Dans **Phase 5 · Consolidation** (`Phase5ConsolidationHub` & `LiveArchitectureLockView`) :
@@ -227,6 +227,7 @@ Dans **Phase 5 · Consolidation** (`Phase5ConsolidationHub` & `LiveArchitectureL
   3. **Manifeste `architecture.lock` Temps Réel** (JSON + SHA-256 progressif, bloqué en `409 Conflict` tant qu'un choix reste implicite).
   4. **Graphe Mermaid d'Export Filtré** (`mermaidLockedOnly` ou `mermaidFullWithStatus`).
 - **Graphe Causal d'Impact & Simulateur What-If (`#phase5-impact-graph`)** : contextualisé par sujet, enrichissement IA optionnel (avec repli déterministe), bascule *Optimum Nominal* ↔ *Compromis Coût* et registre de dette technique (`Vx → Vy`).
+- **Cycle de vie de la dérive (`Phase5DriftView.svelte` & fil sujet, `#378`)** : toute dérive `high`/`critical` marque l'EDP `stale` avec `DomainEvent` et alerte dans le fil du sujet (`SubjectDriftBanner.svelte`). L'équipe choisit une résolution humaine tracée (**Remédier**, **Amender** avec réhydratation post-décision, ou **Déroger** avec date d'expiration et réouverture automatique). Toute résolution `llm-derived` est bloquée.
 
 ### 7.4 Pile Docker d'Intégration & Ensemencements Démo
 - **Pile d'outils intégrateur (`deploy/integrator-tools`)** : `.\tools.ps1 up|status|test|reset-nautobot` démarre Nautobot (`8080`), Batfish (`9997`), OPA (`8181`), sushy-emulator (`8001`), OpenBao (`8200`), Keycloak (`8085`), Zot (`5000`), Trivy (`4954`), Technitium DDI (`5380`) et Forgejo (`3001`).

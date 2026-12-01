@@ -112,7 +112,10 @@ describe('EDP Verify and Gate Contract Tests (Palier 4, Issues #182, #178, #179,
     });
 
     it('parses raw Nautobot GraphQL response and extracts BMC OOB IP accurately', () => {
-      expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).toContain('devices(location: $site_slug, status: "planned")');
+      expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).toContain('devices(location: $site_slug, status: ["Planned"])');
+      expect(NAUTOBOT_PLANNED_EXTRACT_QUERY).toContain('vrfs {');
+      const defaultProvenance = transformNautobotExportToRefinedInput({ devices: [] });
+      expect(defaultProvenance.sources.nautobot_planned_devices.provenance.version).toBe('3.2.0');
 
       const mockGqlResponse = {
         data: {

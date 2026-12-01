@@ -93,57 +93,52 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 		}
 	}
 
-	// Rattacher explicitement le compte aux participants de l'espace et à ProjectMember (#61)
+	// Rattacher explicitement le compte à ProjectMember (#61 / #386)
 	if (invitation.projectId) {
 		try {
-			const eng = await prisma.engagement.findUnique({
-				where: { id: invitation.projectId },
-				select: { participants: true }
-			});
-			if (eng) {
-				const participants = JSON.parse(eng.participants || '[]') as any[];
-				const existingIdx = participants.findIndex(
-					(p) =>
-						(p.email && p.email.toLowerCase() === email) ||
-						(p.id && p.id === user.id)
-				);
-				const partObj = {
-					id: user.id,
-					name: user.name,
-					email: user.email,
-					role: invitation.expertRole || 'infra_expert_architect',
-					isLead: invitation.expertRole === 'lead_architect'
-				};
-				if (existingIdx !== -1) {
-					participants[existingIdx] = { ...participants[existingIdx], ...partObj };
-				} else {
-					participants.push(partObj);
+			const role = invitation.expertRole || 'infra_expert_architect';
+			const existingByEmail = await prisma.projectMember.findFirst({
+				where: {
+					projectId: invitation.projectId,
+					email,
+					userId: { not: user.id }
 				}
-				await prisma.engagement.update({
-					where: { id: invitation.projectId },
-					data: { participants: JSON.stringify(participants) }
-				});
-			}
-
-			await prisma.projectMember
-				.upsert({
-					where: {
-						projectId_userId: {
-							projectId: invitation.projectId,
-							userId: user.id
-						}
-					},
-					create: {
-						projectId: invitation.projectId,
+			});
+			if (existingByEmail) {
+				await prisma.projectMember.update({
+					where: { id: existingByEmail.id },
+					data: {
 						userId: user.id,
-						role: invitation.expertRole || 'infra_expert_architect',
-						domains: '[]'
-					},
-					update: {
-						role: invitation.expertRole || 'infra_expert_architect'
+						name: user.name,
+						email,
+						role
 					}
-				})
-				.catch(() => {});
+				});
+			} else {
+				await prisma.projectMember
+					.upsert({
+						where: {
+							projectId_userId: {
+								projectId: invitation.projectId,
+								userId: user.id
+							}
+						},
+						create: {
+							projectId: invitation.projectId,
+							userId: user.id,
+							name: user.name,
+							email,
+							role,
+							domains: '[]'
+						},
+						update: {
+							name: user.name,
+							email,
+							role
+						}
+					})
+					.catch(() => {});
+			}
 		} catch {
 			// Non bloquant
 		}

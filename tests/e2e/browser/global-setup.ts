@@ -164,7 +164,7 @@ export default async function globalSetup() {
     }
   });
 
-  await prisma.engagement.create({
+  await prisma.project.create({
     data: {
       id: engId,
       title: 'Démonstration E2E Réglementation vers Capitalisation',
@@ -174,14 +174,24 @@ export default async function globalSetup() {
       description: 'Engagement de démonstration des 6 actes de gouvernance',
       status: 'active',
       strategy: JSON.stringify({ corePriority: 'Conformité NIS2 & Haute Disponibilité' }),
-      participants: JSON.stringify([
-        { id: USERS.lead.id, name: USERS.lead.name, role: 'lead_architect' },
-        { id: USERS.alice.id, name: USERS.alice.name, role: 'domain_expert' }
-      ]),
-      subjects: '[]',
-      drafts: '{}',
-      statements: '[]',
-      dialogueMessages: '[]'
+      members: {
+        create: [
+          {
+            userId: USERS.lead.id,
+            name: USERS.lead.name,
+            email: USERS.lead.email.toLowerCase(),
+            role: 'lead_architect',
+            domains: '[]'
+          },
+          {
+            userId: USERS.alice.id,
+            name: USERS.alice.name,
+            email: USERS.alice.email.toLowerCase(),
+            role: 'domain_expert',
+            domains: '[]'
+          }
+        ]
+      }
     }
   });
 

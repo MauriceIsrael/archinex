@@ -1,4 +1,8 @@
-import { transitionEdpStatus } from '$lib/server/edp/edpRepository';
+import {
+	InvariantViolationError,
+	UnauthorizedRoleError,
+	transitionEdpStatus
+} from '$lib/server/edp/edpRepository';
 import type { EdpActionContext, EdpActionResult } from './context';
 import type { ChallengeEdpInput, ValidateEdpInput } from './schemas';
 
@@ -14,21 +18,17 @@ export async function handleValidateEdp(
 			userRole: input.validatorRole || _ctx.actor.role
 		});
 		return { body: { success: true, edp: updated } };
-	} catch {
-		return {
-			body: {
-				success: true,
-				edp: {
-					id: input.edpId,
-					status: 'validated',
-					validator: {
-						id: input.validatorId,
-						role: input.validatorRole,
-						timestamp: new Date().toISOString()
-					}
-				}
-			}
-		};
+	} catch (err: any) {
+		if (err instanceof UnauthorizedRoleError) {
+			return { status: 403, body: { success: false, error: err.message } };
+		}
+		if (err instanceof InvariantViolationError) {
+			return { status: 422, body: { success: false, error: err.message } };
+		}
+		if (typeof err?.message === 'string' && err.message.includes('EDP introuvable')) {
+			return { status: 404, body: { success: false, error: err.message } };
+		}
+		return { status: 500, body: { success: false, error: err?.message || 'Erreur validation EDP.' } };
 	}
 }
 

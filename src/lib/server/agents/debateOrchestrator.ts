@@ -9,6 +9,7 @@ import {
 	updateDebateRun,
 	type CreateArgumentData
 } from '../projects/debateDb';
+import { recomputeAndSyncSubjectMaturity } from '../projects/maturitySelector';
 import { runProposerWithProposal } from './proposer';
 import { seedSubjectProposal } from '../projects/proposalSeeder';
 import type { SubjectProposal } from '$lib/domain/factorization';
@@ -280,14 +281,14 @@ export async function orchestrateDebate(
 			round: roundsExecuted
 		});
 
-		// Mise à jour de l'état de délibération du sujet
+		// Mise à jour de l'état de délibération du sujet et synchronisation de la maturité calculée (#386)
 		await prisma.subject.update({
 			where: { id: subjectId },
 			data: {
-				deliberationStatus: 'debating',
-				maturityLevel: subject.maturityLevel === 'L0_named' || subject.maturityLevel === 'L1_framed' ? 'L2_decomposed' : subject.maturityLevel
+				deliberationStatus: 'debating'
 			}
 		});
+		await recomputeAndSyncSubjectMaturity(subject.projectId, subjectId, actor);
 
 		await prisma.domainEvent.create({
 			data: {
@@ -435,5 +436,6 @@ export async function invokeSpecificAgent(
 		}
 	}
 
+	await recomputeAndSyncSubjectMaturity(subject.projectId, subjectId, actor);
 	return createdArgs;
 }

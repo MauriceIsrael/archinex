@@ -234,7 +234,14 @@ is_direct_outside_bastion(path) if {
 }
 
 is_direct_outside_bastion(path) if {
-	trim_space(object.get(path, "bastion_ref", "")) == ""
+	ref := object.get(path, "bastion_ref", "")
+	not is_string(ref)
+}
+
+is_direct_outside_bastion(path) if {
+	ref := object.get(path, "bastion_ref", "")
+	is_string(ref)
+	trim_space(ref) == ""
 }
 
 violations contains v if {

@@ -577,6 +577,28 @@ describe('Issue #417 — Garde insufficient_input, preuve VRF OOB & règle OAM h
         )
       ).toBe(true);
 
+      // Dérive 2b : accessPaths avec bastion_ref null ou non-string -> violé (non contournable)
+      const nullRefInv = composeMultiAxisHydration('sub-417-oam-null-ref', bindings, catalog, {
+        accessPaths: [
+          {
+            id: 'path-null-ref',
+            source: 'admin-workstation',
+            target_zone: String(cleanInv.security_zones[0].zone_id),
+            target_zone_urn: `${U}security:zone:oam`,
+            via_bastion: true,
+            direct: false,
+            bastion_ref: null as unknown as string
+          }
+        ]
+      });
+      const nullRefEval = await evaluateMultiAxisOracle(nullRefInv, bindings, catalog);
+      expect(nullRefEval.verdict).toBe('violated');
+      expect(
+        nullRefEval.violations.some((x) =>
+          x.rule.endsWith('deny_direct_oam_access_outside_bastion')
+        )
+      ).toBe(true);
+
       // Garde anti-vacuité : accessPaths vide alors que bastion_required=true -> insufficient_input
       const emptyPathsInv = composeMultiAxisHydration('sub-417-oam-empty', bindings, catalog, {
         accessPaths: []
@@ -584,6 +606,66 @@ describe('Issue #417 — Garde insufficient_input, preuve VRF OOB & règle OAM h
       const emptyPathsEval = await evaluateMultiAxisOracle(emptyPathsInv, bindings, catalog);
       expect(emptyPathsEval.verdict).toBe('insufficient_input');
       expect(emptyPathsEval.insufficientInputReasons?.join(' ')).toContain('access_paths');
+    });
+
+    it('détecte la suppression totale des vrf-prefix-assignments (Nautobot 3.x count:0) et isole les interfaces étrangères si liveDevices est vide', async () => {
+      const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
+      const bindings = [
+        `${U}infrastructure:server:baremetal`,
+        `${U}telecom:network:oob`,
+        `${U}security:zone:oam`
+      ].map((urn) => ({ urn, revision: catalog.entities[urn].revision }));
+
+      const baseline = composeMultiAxisHydration('sub-417-edge', bindings, catalog);
+
+      // Cas 1 : Nautobot 3.x DRF renvoie { count: 0, results: [] } après suppression de tous les bindings préfixe↔VRF
+      const nb = createStatefulOobNautobot({ supportsVrfStatus: true });
+      await syncHydratedInventoryToNautobot(baseline, {
+        baseUrl: 'http://localhost:8080',
+        token: 'tok',
+        projectScope: 'alpha',
+        fetchImpl: nb.fetchImpl
+      });
+      // Vider la table vrf-prefix-assignments tout en conservant le format DRF { count: 0, results: [] }
+      nb.list('/api/ipam/vrf-prefix-assignments/').length = 0;
+      const pullAfterDelete = await pullLiveInventoryFromNautobot(baseline, {
+        baseUrl: 'http://localhost:8080',
+        token: 'tok',
+        projectScope: 'alpha',
+        fetchImpl: nb.fetchImpl
+      });
+      expect(pullAfterDelete.findings.some((f) => f.attributeKey === 'oob_prefix_vrf_binding')).toBe(
+        true
+      );
+
+      // Cas 2 : liveDevices=[] et interface étrangère sans device.name -> ignorée (aucune fuite inter-projets)
+      const scopedNoDevices = evaluateOobVrfDrift({
+        baselineHydrated: baseline,
+        scope: 'alpha',
+        liveVrfs: [],
+        liveDevices: [],
+        liveInterfaces: [
+          {
+            id: 'if-beta',
+            device: { id: 'beta-dev-only-id' },
+            name: 'oob0',
+            mgmt_only: true,
+            vrf: null
+          }
+        ],
+        driftBase: {
+          projectId: 'proj-alpha',
+          subjectId: 'sub-417-edge',
+          decisionId: null,
+          clauseRefs: [],
+          outOfDecision: false,
+          sourceEvent: 'test'
+        },
+        mutateBaseline: false
+      });
+      expect(scopedNoDevices.findings.filter((f) => f.attributeKey === 'oob_interface_vrf')).toEqual(
+        []
+      );
     });
   });
 });

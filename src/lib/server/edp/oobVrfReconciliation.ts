@@ -369,7 +369,7 @@ export function evaluateOobVrfDrift(input: OobVrfDriftEvaluationInput): OobVrfDr
     if (hasScopedDeviceFilter && !deviceIdToName.has(devId)) {
       continue;
     }
-    if (!hasScopedDeviceFilter && input.scope && devName && !plannedDeviceByName.has(devName)) {
+    if (!hasScopedDeviceFilter && input.scope && (!devName || !plannedDeviceByName.has(devName))) {
       continue;
     }
 
@@ -647,7 +647,8 @@ export async function pullAndEvaluateOobVrfDrift(
     const assignRes = await params.fetchJson('/api/ipam/vrf-prefix-assignments/?limit=500');
     if (assignRes && Array.isArray(assignRes.results)) {
       vrfPrefixAssignments = assignRes.results;
-      vrfPrefixAssignmentsSupported = assignRes.results.length > 0;
+      vrfPrefixAssignmentsSupported =
+        assignRes.results.length > 0 || typeof assignRes.count === 'number';
     }
   } catch {
     vrfPrefixAssignmentsSupported = false;

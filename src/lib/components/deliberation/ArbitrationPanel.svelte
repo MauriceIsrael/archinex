@@ -14,7 +14,7 @@
 		ChevronRight,
 		Info
 	} from 'lucide-svelte';
-	import type { Option, Criterion, Decision } from '$lib/domain/options';
+	import { canDecideAlone, type Option, type Criterion, type Decision } from '$lib/domain/options';
 	import type { MaturityComputationResult, MaturityBlocker } from '$lib/domain/maturityRules';
 	import type { Argument } from '$lib/domain/debate';
 	import CapitalizationPanel from './CapitalizationPanel.svelte';
@@ -255,7 +255,17 @@
 				return;
 			}
 
-			successMessage = 'Arbitrage opposable scellé avec succès (Niveau L3 · Décidé).';
+			if (subjectId && (data?.subjectLevel || data?.maturityResult || data?.criteriaReport)) {
+				deliberationStore.applyServerMaturity(subjectId, {
+					subjectLevel: data.subjectLevel,
+					awaitingReview: data.awaitingReview,
+					maturityResult: data.maturityResult,
+					criteriaReport: data.criteriaReport
+				});
+			}
+			successMessage = data?.awaitingReview
+				? 'Décision enregistrée en revue (L2 · En attente d’affirmation K16).'
+				: 'Arbitrage opposable scellé avec succès (Niveau L3 · Décidé).';
 			onDecisionMade();
 		} catch (err: any) {
 			errorMessage = err.message || 'Erreur réseau lors de l’arbitrage.';
@@ -276,9 +286,15 @@
 				<h3 class="font-semibold text-foreground text-base flex items-center gap-2">
 					Arbitrage d'architecture
 					{#if decision}
-						<span class="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-semibold border border-emerald-500/30">
-							<Lock class="w-3 h-3" /> Décision scellée (L3 · Décidé)
-						</span>
+						{#if !decision.validatedBy && !canDecideAlone(decision.arbiterRole)}
+							<span class="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 font-semibold border border-amber-500/30">
+								<AlertTriangle class="w-3 h-3" /> En revue (L2 · Décomposé · attente K16)
+							</span>
+						{:else}
+							<span class="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-semibold border border-emerald-500/30">
+								<Lock class="w-3 h-3" /> Décision scellée (L3 · Décidé)
+							</span>
+						{/if}
 					{:else if maturityResult?.readyForArbitration}
 						<span class="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-semibold border border-emerald-500/30">
 							<CheckCircle2 class="w-3 h-3" /> Mûr pour Arbitrage

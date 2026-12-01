@@ -10,6 +10,7 @@ import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
 import { doctrineService } from '$lib/server/doctrine/doctrineService';
 import { extractMentions } from '$lib/domain/debate';
 import { invokeSpecificAgent } from '$lib/server/agents/debateOrchestrator';
+import { recomputeAndSyncSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const GET: RequestHandler = async (event) => {
 	const auth = await authorizeProjectAccess(event, event.params.projectId);
@@ -106,7 +107,17 @@ export const POST: RequestHandler = async (event) => {
 			}
 		}
 
-		return json({ ...created, triggeredAgentArguments }, { status: 201 });
+		const maturity = await recomputeAndSyncSubjectMaturity(projectId, subjectId, actor);
+		return json(
+			{
+				...created,
+				triggeredAgentArguments,
+				subjectLevel: maturity.level,
+				awaitingReview: maturity.awaitingReview,
+				maturityResult: maturity.maturityResult
+			},
+			{ status: 201 }
+		);
 	} catch (err: any) {
 		return json({ message: err.message }, { status: 400 });
 	}

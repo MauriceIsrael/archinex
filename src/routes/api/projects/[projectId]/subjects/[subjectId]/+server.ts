@@ -8,8 +8,9 @@ import {
 	ConcurrencyConflictError
 } from '$lib/server/projects/projectsDb';
 import { UpdateSubjectSchema } from '$lib/schemas/projectApiSchemas';
-import { getActorFromEvent } from '$lib/server/projects/actorHelper';
+import { resolveProjectActor } from '$lib/server/projects/actorHelper';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { computeSubjectMaturity, recomputeAndSyncSubjectMaturity } from '$lib/server/projects/maturitySelector';
 import { z } from 'zod';
 
 export const GET: RequestHandler = async (event) => {
@@ -22,7 +23,24 @@ export const GET: RequestHandler = async (event) => {
 		if (!subject) {
 			subject = await ensureSubjectExists(params.projectId, params.subjectId);
 		}
-		return json({ subject });
+		const actor = await resolveProjectActor(event, params.projectId);
+		const snapshot = await computeSubjectMaturity({
+			projectId: params.projectId,
+			subjectId: params.subjectId,
+			actor,
+			includeSemanticClassification: false,
+			syncDbIfDrifted: false
+		});
+		return json({
+			subject: {
+				...subject,
+				maturityLevel: snapshot.level,
+				awaitingReview: snapshot.awaitingReview,
+				deliberationStatus: snapshot.awaitingReview ? 'awaiting_review' : subject.deliberationStatus
+			},
+			maturityResult: snapshot.maturityResult,
+			criteriaReport: snapshot.criteriaReport
+		});
 	} catch (err: any) {
 		return json({ error: err.message || 'Internal server error' }, { status: 500 });
 	}
@@ -45,20 +63,62 @@ export const PATCH: RequestHandler = async (event) => {
 				{ status: 422 }
 			);
 		}
+		const actor = await resolveProjectActor(event, params.projectId);
+		await ensureSubjectExists(params.projectId, params.subjectId);
 		if (parsed.data.maturityLevel && ['L4_specified', 'L5_archived'].includes(parsed.data.maturityLevel)) {
-			const currentSubj = await getSubject(params.projectId, params.subjectId);
-			if (currentSubj && !['L3_decided', 'L4_specified', 'L5_archived'].includes(currentSubj.maturityLevel)) {
+			const isLeadOrAdmin =
+				actor.role === 'lead_architect' ||
+				actor.role === 'Lead Architect' ||
+				actor.role === 'admin';
+			if (!isLeadOrAdmin) {
 				return json(
-					{ error: "Le niveau L3 (décidé) préalable est requis avant d'homologuer ou d'archiver (L4/L5).", code: 'FORMAL_DECISION_REQUIRED' },
+					{
+						error: "Seul le Lead Architect peut homologuer ou archiver un sujet au jalon L4/L5.",
+						code: 'LEAD_ARCHITECT_REQUIRED'
+					},
+					{ status: 403 }
+				);
+			}
+			const preSnapshot = await computeSubjectMaturity({
+				projectId: params.projectId,
+				subjectId: params.subjectId,
+				actor,
+				includeSemanticClassification: false,
+				syncDbIfDrifted: false
+			});
+			if (
+				preSnapshot.awaitingReview ||
+				!['L3_decided', 'L4_specified', 'L5_archived'].includes(preSnapshot.level)
+			) {
+				return json(
+					{
+						error: preSnapshot.awaitingReview
+							? "La décision est en attente de validation 4-yeux (K16) avant toute homologation L4/L5."
+							: "Le niveau L3 (décidé) préalable est requis avant d'homologuer ou d'archiver (L4/L5).",
+						code: 'FORMAL_DECISION_REQUIRED'
+					},
 					{ status: 422 }
 				);
 			}
 		}
 
-		const actor = getActorFromEvent(event);
-		await ensureSubjectExists(params.projectId, params.subjectId);
-		const updated = await updateSubject(params.projectId, params.subjectId, parsed.data, actor);
-		return json({ subject: updated });
+		const updateData =
+			parsed.data.maturityLevel && !['L4_specified', 'L5_archived'].includes(parsed.data.maturityLevel)
+				? (({ maturityLevel: _, ...rest }) => rest)(parsed.data)
+				: parsed.data;
+		const updated = await updateSubject(params.projectId, params.subjectId, updateData, actor);
+		const snapshot = await recomputeAndSyncSubjectMaturity(params.projectId, params.subjectId, actor);
+		return json({
+			subject: {
+				...updated,
+				maturityLevel: snapshot.level,
+				awaitingReview: snapshot.awaitingReview,
+				deliberationStatus: snapshot.awaitingReview ? 'awaiting_review' : updated.deliberationStatus,
+				version: snapshot.subjectVersion
+			},
+			maturityResult: snapshot.maturityResult,
+			criteriaReport: snapshot.criteriaReport
+		});
 	} catch (err: any) {
 		if (err instanceof ConcurrencyConflictError) {
 			return json(
@@ -96,7 +156,7 @@ export const DELETE: RequestHandler = async (event) => {
 			}
 		}
 
-		const actor = getActorFromEvent(event);
+		const actor = await resolveProjectActor(event, params.projectId);
 		const result = await deleteSubject(params.projectId, params.subjectId, expectedVersion, actor);
 		return json(result);
 	} catch (err: any) {

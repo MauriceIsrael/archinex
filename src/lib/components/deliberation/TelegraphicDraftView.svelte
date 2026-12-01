@@ -48,6 +48,13 @@
 
 	const draft = $derived(deliberationStore.activeDraft);
 	const activeSubject = $derived(deliberationStore.activeSubject);
+	const serverMaturity = $derived(
+		activeSubject?.id ? deliberationStore.subjectMaturityReports[activeSubject.id] : undefined
+	);
+	const displayedLevel = $derived(serverMaturity?.level ?? activeSubject?.level);
+	const isAwaitingReview = $derived(
+		serverMaturity ? serverMaturity.awaitingReview : Boolean(activeSubject?.awaiting_review)
+	);
 	const renderedText = $derived(draft ? renderTelegraphicDraft(draft) : '');
 	const toneCheck = $derived(renderedText ? validateTelegraphicTone(renderedText) : { valid: true, errors: [] });
 	const subjectMessages = $derived(deliberationStore.messagesForActiveSubject);
@@ -120,6 +127,13 @@
 				const dData = await dRes.json();
 				matrixDecision = dData.decision || null;
 				subjectMaturityResult = dData.maturityResult || null;
+				if (dData.maturityResult || dData.subjectLevel) {
+					deliberationStore.applyServerMaturity(subjectId, {
+						subjectLevel: dData.subjectLevel,
+						awaitingReview: dData.awaitingReview,
+						maturityResult: dData.maturityResult
+					});
+				}
 			} else {
 				matrixDecision = null;
 				subjectMaturityResult = null;
@@ -323,10 +337,8 @@
 					draft.variante_b = data.elicitedDraft.variante_b;
 				}
 
-				// Progression de maturité : passage en L2 (Décomposé / En débat)
-				if (activeSubject.level === 'L0_named' || activeSubject.level === 'L1_framed') {
-					deliberationStore.setSubjectLevel(activeSubject.id, 'L2_decomposed');
-				}
+				// Rafraîchir la maturité calculée côté serveur après élicitation (#386)
+				void deliberationStore.refreshSubjectFromServer(activeSubject.id);
 
 				// Provocation dialectique injectée dans le chat d'experts
 				if (data.provocationMessage) {
@@ -368,13 +380,13 @@
 				<span class="text-xs font-mono font-bold bg-muted px-2 py-0.5 rounded text-foreground">
 					{draft?.section_id || '§0.0'}
 				</span>
-				{#if draft?.is_provisional}
+				{#if draft?.is_provisional || isAwaitingReview}
 					<span class="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-400 border border-amber-500/30">
-						{formatMaturityLabel(activeSubject?.level || draft?.maturity)}
+						{formatMaturityLabel(displayedLevel)}
 					</span>
 				{:else}
 					<span class="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-						✅ {formatMaturityLabel(activeSubject?.level || draft?.maturity)}
+						✅ {formatMaturityLabel(displayedLevel)}
 					</span>
 				{/if}
 				{#if activeSubject && activeSubject.blocking_count > 0}

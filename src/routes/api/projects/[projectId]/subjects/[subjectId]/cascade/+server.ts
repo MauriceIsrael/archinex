@@ -7,6 +7,7 @@ import {
 } from '$lib/server/cascade/cascadeService';
 import { buildDiscoveryTreeData } from '$lib/domain/cascade';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { resolveProjectSubjectsMaturity } from '$lib/server/projects/maturitySelector';
 
 export const GET: RequestHandler = async (event) => {
 	const auth = await authorizeProjectAccess(event, event.params.projectId);
@@ -32,19 +33,23 @@ export const GET: RequestHandler = async (event) => {
 			};
 		});
 
-		const discoveryTree = await getDiscoveryTreeForSubject({
-			projectId,
-			subjectId,
-			cascade,
-			disabledRules
-		});
+		const [discoveryTree, maturityMap] = await Promise.all([
+			getDiscoveryTreeForSubject({
+				projectId,
+				subjectId,
+				cascade,
+				disabledRules
+			}),
+			resolveProjectSubjectsMaturity([projectId])
+		]);
 
+		const currentLevel = maturityMap.get(subjectId)?.level ?? discoveryTree.currentSubject.maturityLevel;
 		const treeSeries = buildDiscoveryTreeData({
 			parentSubject: {
 				id: subjectId,
 				name: discoveryTree.currentSubject.name,
 				sectionRef: discoveryTree.currentSubject.sectionRef || '§',
-				level: discoveryTree.currentSubject.maturityLevel
+				level: currentLevel
 			},
 			decision: {
 				id: discoveryTree.decision?.id || cascade.decisionId,
@@ -55,7 +60,7 @@ export const GET: RequestHandler = async (event) => {
 				id: c.subjectId,
 				name: c.name,
 				sectionRef: c.sectionRef,
-				level: c.maturityLevel,
+				level: maturityMap.get(c.subjectId)?.level ?? c.maturityLevel,
 				foundationContested:
 					c.foundationContested ||
 					(contestation.foundationContested && c.subjectId.includes('split'))

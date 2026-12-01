@@ -1,14 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { ensureSubjectExists } from '$lib/server/projects/projectsDb';
-import { listArguments } from '$lib/server/projects/debateDb';
 import {
-	listCriteria,
-	listEvaluations,
-	listOptions,
 	listTradeOffs
 } from '$lib/server/projects/optionsDb';
-import { parseSubjectDecision } from '$lib/server/projects/arbitrationDb';
 import { computeSubjectMaturityReport } from '$lib/server/projects/maturityCriteriaService';
 import { resolveSubjectRequirements } from '$lib/server/projects/requirementsDb';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
@@ -29,7 +24,8 @@ const DRIFT_EVENT_TYPES = [
 
 /**
  * Endpoint agrégé pour le chargement rapide de l'espace sujet en phase délibération.
- * Regroupe en une seule requête HTTP les données locales SQLite/Prisma sans bloquer sur LLMOps.
+ * Regroupe en une seule requête HTTP les données locales SQLite/Prisma sans bloquer sur LLMOps,
+ * avec le sélecteur de maturité serveur unique (#386).
  */
 export const GET: RequestHandler = async (event) => {
 	const auth = await authorizeProjectAccess(event, event.params.projectId);
@@ -40,23 +36,16 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		const subject = await ensureSubjectExists(projectId, subjectId);
 
-		const [
-			args,
-			options,
-			criteria,
-			evaluations,
-			tradeOffs,
-			maturityData,
-			subjectRequirements,
-			subjectFindings,
-			subjectEdps
-		] = await Promise.all([
-			listArguments(subjectId),
-			listOptions(subjectId),
-			listCriteria(subjectId),
-			listEvaluations(subjectId),
+		const [tradeOffs, maturityData, subjectRequirements, subjectFindings, subjectEdps] = await Promise.all([
 			listTradeOffs(subjectId),
-			computeSubjectMaturityReport({ event, projectId, subjectId, subject }),
+			computeSubjectMaturityReport({
+				event,
+				projectId,
+				subjectId,
+				subject,
+				includeFrameworks: false,
+				includeSemanticClassification: false
+			}),
 			resolveSubjectRequirements(projectId, subject.requirementRefs),
 			prisma.driftFinding.findMany({
 				where: {
@@ -82,11 +71,13 @@ export const GET: RequestHandler = async (event) => {
 			})
 		]);
 
+		const { snapshot } = maturityData;
+
 		const entityIds = Array.from(
 			new Set(
 				[
 					subjectId,
-					subject.decision?.id,
+					snapshot.decision?.id,
 					...subjectEdps.map((e) => e.id),
 					...subjectFindings.map((f) => f.id)
 				].filter((v): v is string => Boolean(v))
@@ -106,28 +97,24 @@ export const GET: RequestHandler = async (event) => {
 					})
 				: [];
 
-		const { parsedDecision } = await parseSubjectDecision(
-			projectId,
-			subject.decision,
-			maturityData.assertionEvent
-		);
-
 		return json({
 			subject: {
 				id: subject.id,
-				maturityLevel: subject.maturityLevel,
-				deliberationStatus: subject.deliberationStatus,
+				maturityLevel: snapshot.level,
+				awaitingReview: snapshot.awaitingReview,
+				deliberationStatus: snapshot.awaitingReview ? 'awaiting_review' : subject.deliberationStatus,
 				singleOptionRationale: subject.singleOptionRationale,
-				version: subject.version
+				version: snapshot.subjectVersion
 			},
-			arguments: args,
-			options,
-			criteria,
-			evaluations,
+			arguments: snapshot.arguments,
+			options: snapshot.options,
+			criteria: snapshot.criteria,
+			evaluations: snapshot.evaluations,
 			tradeOffs,
-			decision: parsedDecision,
-			criteriaReport: maturityData.report,
-			isHubCutover: maturityData.isHubCutover,
+			decision: snapshot.decision,
+			maturityResult: snapshot.maturityResult,
+			criteriaReport: snapshot.criteriaReport,
+			isHubCutover: snapshot.isHubCutover,
 			requirements: subjectRequirements.items,
 			requirementsUnresolvedRefs: subjectRequirements.unresolvedRefs,
 			requirementsDossierPresent: subjectRequirements.dossierPresent,

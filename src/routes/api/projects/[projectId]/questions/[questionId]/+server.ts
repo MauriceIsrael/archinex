@@ -4,6 +4,7 @@ import { updateQuestion, ConcurrencyConflictError } from '$lib/server/projects/p
 import { UpdateQuestionSchema } from '$lib/schemas/projectApiSchemas';
 import { getActorFromEvent } from '$lib/server/projects/actorHelper';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { recomputeAndSyncSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const PATCH: RequestHandler = async (event) => {
 	const { params } = event;
@@ -18,7 +19,13 @@ export const PATCH: RequestHandler = async (event) => {
 
 		const actor = getActorFromEvent(event);
 		const updated = await updateQuestion(params.projectId, params.questionId, parsed.data, actor);
-		return json({ question: updated });
+		const maturity = await recomputeAndSyncSubjectMaturity(params.projectId, updated.subjectId, actor);
+		return json({
+			question: updated,
+			subjectLevel: maturity.level,
+			awaitingReview: maturity.awaitingReview,
+			maturityResult: maturity.maturityResult
+		});
 	} catch (err: any) {
 		if (err instanceof ConcurrencyConflictError) {
 			return json(

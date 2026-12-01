@@ -61,19 +61,20 @@ export async function resolveProjectActor(event: RequestEvent, projectId: string
 	const userId = sessionUser?.id;
 	if (event.request.headers.get('x-user-role')) return actor;
 	try {
-		const engagement = await prisma.engagement.findUnique({ where: { id: projectId }, select: { participants: true } });
-		const participants = JSON.parse(engagement?.participants || '[]') as Array<{ id?: string; email?: string; role?: string }>;
-		const me = participants.find((p) => (email && p.email?.toLowerCase() === email) || (userId && p.id === userId));
-		if (me?.role) return { ...actor, role: me.role };
-
-		if (userId) {
-			const member = await prisma.projectMember.findUnique({
-				where: { projectId_userId: { projectId, userId } }
+		if (userId || email) {
+			const member = await prisma.projectMember.findFirst({
+				where: {
+					projectId,
+					OR: [
+						...(userId ? [{ userId }] : []),
+						...(email ? [{ email }] : [])
+					]
+				}
 			});
 			if (member?.role) return { ...actor, role: member.role };
 		}
 	} catch {
-		// participants illisibles : on garde le rôle de session
+		// membres illisibles : on garde le rôle de session
 	}
 	return actor;
 }

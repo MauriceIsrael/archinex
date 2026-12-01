@@ -8,6 +8,8 @@ import type {
 } from '$lib/domain/options';
 import type { CascadeResult, DiscoveryTreeData } from '$lib/domain/cascade';
 import type { MaturityTransitionsReport } from '$lib/domain/maturityCriteria';
+import type { MaturityComputationResult } from '$lib/domain/maturityRules';
+import type { MaturityLevel } from '$lib/types/epistemic';
 import type { SubjectRequirementItem } from '../SubjectRequirementsDrawer.svelte';
 
 export type UnifiedWorkspaceTab = 'thread' | 'matrix' | 'kb' | 'cascade';
@@ -71,6 +73,9 @@ export interface SubjectDriftEventItem {
 
 export interface CachedWorkbench {
 	singleOptionRationale: string | null;
+	subjectLevel?: MaturityLevel;
+	awaitingReview?: boolean;
+	maturityResult?: MaturityComputationResult | null;
 	arguments: Argument[];
 	options: Option[];
 	criteria: Criterion[];

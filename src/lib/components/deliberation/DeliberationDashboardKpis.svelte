@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
+	import { isDecidedMaturityLevel } from '$lib/domain/phaseNavigation';
 	import {
 		CheckCircle2,
 		Zap,
@@ -12,9 +13,7 @@
 
 	const totalSubjects = $derived(deliberationStore.subjects.length);
 	const decidedSubjects = $derived(
-		deliberationStore.subjects.filter(
-			(s) => s.level === 'L3_decided' || s.level === 'L4_specified' || s.level === 'L5_archived'
-		).length
+		deliberationStore.subjects.filter((s) => isDecidedMaturityLevel(s.level)).length
 	);
 	const maturityPercent = $derived(
 		totalSubjects > 0 ? Math.round((decidedSubjects / totalSubjects) * 100) : 0

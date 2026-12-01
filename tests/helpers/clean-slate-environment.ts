@@ -95,8 +95,8 @@ export async function setupCleanEnvironment(): Promise<CleanTestEnvironment> {
 		]
 	});
 
-	// 5. Création de l'engagement vierge (0 sujet, 0 énoncé, 0 brouillon)
-	await prisma.engagement.create({
+	// 5. Création du projet vierge relationnel (0 sujet, 0 énoncé, 0 brouillon)
+	await prisma.project.create({
 		data: {
 			id: TEST_ENGAGEMENT_ID,
 			title: 'Test Clean Slate 2026',
@@ -106,13 +106,17 @@ export async function setupCleanEnvironment(): Promise<CleanTestEnvironment> {
 			description: 'Espace de test sans antécédents pour preuve de capitalisation',
 			status: 'active',
 			strategy: JSON.stringify({ corePriority: 'Preuve Élicitation & Capitalisation' }),
-			participants: JSON.stringify([
-				{ id: 'usr_lead_arch_test', name: 'M. Israel', role: 'lead_architect' }
-			]),
-			subjects: '[]',
-			drafts: '{}',
-			statements: '[]',
-			dialogueMessages: '[]'
+			members: {
+				create: [
+					{
+						userId: 'usr_lead_arch_test',
+						name: 'M. Israel',
+						email: 'maurice.israel@free.fr',
+						role: 'lead_architect',
+						domains: '[]'
+					}
+				]
+			}
 		}
 	});
 

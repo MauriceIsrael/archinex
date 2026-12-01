@@ -18,12 +18,10 @@ describe('Deliberation Subject Switch Performance & LLMOps Caching Contract', ()
 
 	beforeAll(async () => {
 		await prisma.project.deleteMany({ where: { id: testProjectId } });
-		await prisma.engagement.deleteMany({ where: { id: testProjectId } });
 	});
 
 	afterAll(async () => {
 		await prisma.project.deleteMany({ where: { id: testProjectId } });
-		await prisma.engagement.deleteMany({ where: { id: testProjectId } });
 	});
 
 	afterEach(async () => {
@@ -124,23 +122,9 @@ describe('Deliberation Subject Switch Performance & LLMOps Caching Contract', ()
 	});
 
 	it('checkSubjectCompliance exécute les vérifications checkOption en parallèle', async () => {
-		await prisma.engagement.upsert({
-			where: { id: testProjectId },
-			update: { strategy: JSON.stringify({ applicableFrameworks: ['NIS2'] }) },
-			create: {
-				id: testProjectId,
-				title: 'Perf Test Engagement',
-				shortName: 'PERF',
-				type: 'project_rfp',
-				badge: 'TEST',
-				description: 'Perf test',
-				strategy: JSON.stringify({ applicableFrameworks: ['NIS2'] }),
-				subjects: '[]'
-			}
-		});
 		await prisma.project.upsert({
 			where: { id: testProjectId },
-			update: {},
+			update: { strategy: JSON.stringify({ applicableFrameworks: ['NIS2'] }) },
 			create: {
 				id: testProjectId,
 				title: 'Perf Test Project',

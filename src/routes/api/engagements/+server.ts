@@ -46,7 +46,7 @@ export const POST: RequestHandler = async (event) => {
 		if (!body?.engagement) {
 			return json({ error: 'Missing engagement payload' }, { status: 400 });
 		}
-		const previous = await prisma.engagement.findUnique({ where: { id: body.engagement.id }, select: { strategy: true } });
+		const previous = await prisma.project.findUnique({ where: { id: body.engagement.id }, select: { strategy: true } });
 		const isCreation = !previous;
 		if (!isCreation) {
 			const auth = await authorizeProjectAccess(event, body.engagement.id);

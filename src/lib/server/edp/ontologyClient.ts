@@ -108,6 +108,12 @@ export interface LoadOntologyOptions {
    * Avec `fixturePath` (mode isolé), seule l'option explicite s'applique.
    */
   projectOverlayPath?: string;
+  /** Source explicite ('hub' par défaut, ou 'fixture' pour exécution hors-ligne configurée — #387). */
+  sourceMode?: 'hub' | 'fixture';
+  /** Injection explicite du mode strict production (par défaut dérivé de `NODE_ENV === 'production'`). */
+  strictProduction?: boolean;
+  /** Implémentation `fetch` injectable pour tests unitaires/contractuels sans mock global (#387). */
+  fetchImpl?: typeof fetch;
 }
 
 /**
@@ -275,12 +281,19 @@ async function loadBaseOntologyCatalog(options: LoadOntologyOptions): Promise<On
     return parsed;
   }
 
-  const isVitestTest = Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test';
+  const strictProduction = options.strictProduction ?? process.env.NODE_ENV === 'production';
+  const configuredSourceMode =
+    options.sourceMode ?? (process.env.ARCHINEX_ONTOLOGY_SOURCE === 'fixture' ? 'fixture' : 'hub');
+  const fetchFn = options.fetchImpl ?? fetch;
 
   // 2. Mode API Hub souverain (LLMOps)
-  // En test, LLMOPS_BASE_URL est intentionnellement fixé à 127.0.0.1:1 par vitest.config.ts pour bloquer les fuites réseau.
-  // Par conséquent, un appel réseau au Hub en test requiert options.hubUrl explicite ou LLMOPS_LIVE_URL.
-  const targetHubUrl = options.hubUrl || (isVitestTest ? process.env.LLMOPS_LIVE_URL : process.env.LLMOPS_BASE_URL);
+  // En mode source='fixture' (ex. configuration explicite vitest.config.ts), on n'interroge le Hub
+  // que si options.hubUrl ou LLMOPS_LIVE_URL est explicitement fourni.
+  const targetHubUrl =
+    options.hubUrl ||
+    (configuredSourceMode === 'fixture' && !strictProduction
+      ? process.env.LLMOPS_LIVE_URL
+      : process.env.LLMOPS_BASE_URL);
 
   if (targetHubUrl) {
     const url = `${targetHubUrl.replace(/\/$/, '')}/api/knowledge/ontology/export`;
@@ -291,7 +304,7 @@ async function loadBaseOntologyCatalog(options: LoadOntologyOptions): Promise<On
     }
 
     try {
-      const res = await fetch(url, { headers });
+      const res = await fetchFn(url, { headers });
       if (!res.ok) {
         throw new Error(`code HTTP ${res.status} (${res.statusText})`);
       }
@@ -310,27 +323,27 @@ async function loadBaseOntologyCatalog(options: LoadOntologyOptions): Promise<On
       }
 
       // En production : interdiction absolue de repli silencieux sur fixture
-      if (process.env.NODE_ENV === 'production') {
+      if (strictProduction) {
         throw new Error(
           `[OntologyClient] Knowledge Hub indisponible (${url}) : ${err.message}. Conformément aux règles d'architecture et de non-complaisance, aucun mock en dur ni repli gracieux n'est autorisé en production.`
         );
       }
 
-      // En mode hors-ligne / test / dev : repli propre sur les fixtures
+      // En mode hors-ligne / dev : repli propre sur les fixtures
       console.warn(
         `[OntologyClient] Knowledge Hub distant injoignable ou en erreur (${url} — ${err.message}), bascule propre sur les fixtures hors-ligne scellées.`
       );
     }
   }
 
-  // 3. En production (NODE_ENV=production) : interdiction absolue de fallback sur fixture
-  if (process.env.NODE_ENV === 'production') {
+  // 3. En production (strictProduction / NODE_ENV=production) : interdiction absolue de fallback sur fixture
+  if (strictProduction) {
     throw new Error(
       "[OntologyClient] Aucun Knowledge Hub configuré (LLMOPS_BASE_URL manquant). Conformément aux règles d'architecture et de non-complaisance, aucun mock en dur ni repli gracieux n'est autorisé en production."
     );
   }
 
-  // 4. Mode CI hermétique déconnecté pour tests Vitest
+  // 4. Mode hors-ligne configuré (sourceMode === 'fixture' ou repli dev autorisé)
   const filePath = DEFAULT_FIXTURE_PATH;
   if (!existsSync(filePath)) {
     throw new Error(`[OntologyClient] Fichier d'ontologie introuvable : ${filePath}`);

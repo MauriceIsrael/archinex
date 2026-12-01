@@ -5,7 +5,7 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { Option, Decision } from '$lib/domain/options';
+	import { canDecideAlone, type Option, type Decision } from '$lib/domain/options';
 	import type { ExtractedFact } from '$lib/server/agents/factExtractor';
 	import { explainActionRefusal, getRoleLabel } from '$lib/domain/spaceActor';
 	import ComplianceCheckBanner, { type UiCompliancePayload } from './ComplianceCheckBanner.svelte';
@@ -383,11 +383,15 @@
 			</div>
 			<div>
 				<h3 class="text-sm font-bold text-foreground flex items-center gap-2">
-					<span>Carte de Décision d'Architecture (Jalon L3 · Décidé)</span>
-					{#if decision?.validatedBy}
+					<span>
+						Carte de Décision d'Architecture ({decision?.validatedBy || canDecideAlone(decision?.arbiterRole)
+							? 'Jalon L3 · Décidé'
+							: 'Proposition · En revue K16'})
+					</span>
+					{#if decision?.validatedBy || canDecideAlone(decision?.arbiterRole)}
 						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
 							<ShieldCheck class="h-3 w-3" />
-							Scellée & Affirmée
+							{decision?.validatedBy ? 'Scellée & Affirmée' : 'Décision Lead Architect (L3)'}
 						</span>
 					{:else}
 						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">

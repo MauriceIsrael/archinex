@@ -69,7 +69,7 @@ Les développeurs se demandent souvent pourquoi deux commandes sont nécessaires
 1. **`npx prisma db push`** :
    - Analyse le fichier `prisma/schema.prisma`.
    - Crée le fichier de base de données SQLite `prisma/dev.db` s'il n'existe pas.
-   - Crée toutes les tables, index et relations (tables `User`, `KbProfile`, `CasbinRule`, `Engagement`, `CorpusDocument`, etc.).
+   - Crée toutes les tables, index et relations (tables relationnelles SSOT `Project`, `ProjectMember`, `Subject`, `SubjectDraft`, `DialogueMessage`, `Decision`, `User`, `KbProfile`, `CasbinRule`, `CorpusDocument`, etc. ; `Engagement` étant conservée uniquement comme source legacy pour `scripts/migrate-json-engagements.ts`).
    - **Mais les tables sont totalement vides.** Il n'y a aucun compte utilisateur, aucun droit d'accès et aucun projet de référence.
 
 2. **`npx prisma db seed`** :

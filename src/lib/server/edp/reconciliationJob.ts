@@ -18,6 +18,7 @@ import {
   normalizeProjectScope,
   projectTagName,
   resolveProjectNautobotOptions,
+  resolveProjectTagFilter,
   unscopeNautobotName,
   type NautobotClientOptions
 } from './nautobotSync';
@@ -29,7 +30,9 @@ import {
   persistDriftFindings,
   resolveAbsentDriftFindings
 } from './driftService';
+import { reopenExpiredWaivedFindings } from './driftLifecycleService.js';
 import type { DriftFindingDraft } from './driftTypes';
+import { pullAndEvaluateOobVrfDrift } from './oobVrfReconciliation';
 import {
   buildNautobotObjectUrl,
   evaluateRealizationStatus,
@@ -411,6 +414,9 @@ export async function reconcileProject(
   });
 
   try {
+    // 0. Réouvrir automatiquement les dérogations expirées avant la passe (#378)
+    await reopenExpiredWaivedFindings(projectId, startedAt, db);
+
     const nautobotOpts = resolveProjectNautobotOptions(project, {
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {})
     });
@@ -418,7 +424,6 @@ export async function reconcileProject(
     const scope = nautobotOpts.projectScope
       ? normalizeProjectScope(nautobotOpts.projectScope)
       : undefined;
-    const tagFilter = scope ? `&tag=${encodeURIComponent(projectTagName(scope))}` : '';
 
     // 1. Vérification de disponibilité Nautobot
     const statusProbe = await fetchNautobotJson('/api/status/', nautobotOpts);
@@ -468,13 +473,25 @@ export async function reconcileProject(
       };
     }
 
-    // 2. Lecture en direct des 3 familles de la tranche minimale (Tenant, Device, Prefix/VLAN/IP)
-    const endpoints: Array<{ modelName: string; path: string; required: boolean }> = [
-      { modelName: 'tenancy.tenant', path: `/api/tenancy/tenants/?limit=200${tagFilter}`, required: false },
-      { modelName: 'dcim.device', path: `/api/dcim/devices/?limit=200${tagFilter}`, required: true },
-      { modelName: 'ipam.prefix', path: `/api/ipam/prefixes/?limit=200${tagFilter}`, required: false },
-      { modelName: 'ipam.vlan', path: `/api/ipam/vlans/?limit=200${tagFilter}`, required: false },
-      { modelName: 'ipam.ipaddress', path: `/api/ipam/ip-addresses/?limit=200${tagFilter}`, required: false }
+    // 2. Résolution du filtre tag Nautobot 3.x (`tags=...`) uniquement si le tag existe et couvre le content_type
+    const resolvedTagFilter = await resolveProjectTagFilter(scope, nautobotOpts);
+
+    // Lecture en direct des 3 familles de la tranche minimale (Tenant, Device, Prefix/VLAN/IP)
+    const buildEndpoint = (modelName: string, basePath: string, required: boolean) => {
+      const tf = resolvedTagFilter.forModel(modelName);
+      return {
+        modelName,
+        path: `${basePath}?limit=200${tf}&depth=1`,
+        required,
+        usesTagFilter: tf !== ''
+      };
+    };
+    const endpoints = [
+      buildEndpoint('tenancy.tenant', '/api/tenancy/tenants/', false),
+      buildEndpoint('dcim.device', '/api/dcim/devices/', true),
+      buildEndpoint('ipam.prefix', '/api/ipam/prefixes/', false),
+      buildEndpoint('ipam.vlan', '/api/ipam/vlans/', false),
+      buildEndpoint('ipam.ipaddress', '/api/ipam/ip-addresses/', false)
     ];
 
     const liveByModel = new Map<string, Map<string, Record<string, any>>>();
@@ -493,13 +510,38 @@ export async function reconcileProject(
       const rawResults: any[] = Array.isArray(res.data?.results) ? res.data.results : [];
       for (const item of rawResults) {
         if (!item || typeof item !== 'object') continue;
-        // Filtrage par scope projet pour les objets nommés (Tenant, Device, VLAN)
-        if (scope && (ep.modelName === 'dcim.device' || ep.modelName === 'tenancy.tenant')) {
-          const rawName = String(item.name || '');
+        // Filtrage par scope projet pour isoler les objets sur instance partagée
+        if (scope) {
           const markers = extractArchinexMarkers(item);
-          const matchesScope =
-            belongsToProjectScope(rawName, scope) || markers.projectId === projectId;
-          if (!matchesScope) continue;
+          const expectedTag = projectTagName(scope).toLowerCase();
+          const hasProjectTag =
+            Array.isArray(item.tags) &&
+            item.tags.some((t: any) => {
+              const name = typeof t === 'string' ? t : t?.name;
+              return typeof name === 'string' && name.toLowerCase() === expectedTag;
+            });
+          const expectedNs = `archinex-${scope}`.toLowerCase();
+          const itemNs = String(item.namespace?.name || item.namespace?.display || '').toLowerCase();
+          const expectedVg = `vg-${scope}`.toLowerCase();
+          const itemVg = String(item.vlan_group?.name || item.vlan_group?.display || '').toLowerCase();
+
+          if (ep.modelName === 'dcim.device' || ep.modelName === 'tenancy.tenant') {
+            const rawName = String(item.name || '');
+            const matchesScope =
+              belongsToProjectScope(rawName, scope) ||
+              markers.projectId === projectId ||
+              hasProjectTag;
+            if (!matchesScope) continue;
+          } else if (!ep.usesTagFilter) {
+            const rawName = String(item.name || '');
+            const matchesScope =
+              hasProjectTag ||
+              markers.projectId === projectId ||
+              (rawName ? belongsToProjectScope(rawName, scope) : false) ||
+              (itemNs !== '' && itemNs === expectedNs) ||
+              (itemVg !== '' && itemVg === expectedVg);
+            if (!matchesScope) continue;
+          }
         }
         const key = extractLiveObjectKey(ep.modelName, item, scope);
         if (!key) continue;
@@ -565,15 +607,23 @@ export async function reconcileProject(
           name: entry.name
         };
 
+        const plannedSinceRaw = edpRow.validatedAt ?? edpRow.createdAt;
+        const plannedSinceIso =
+          plannedSinceRaw instanceof Date
+            ? plannedSinceRaw.toISOString()
+            : typeof plannedSinceRaw === 'string' && plannedSinceRaw.trim()
+              ? plannedSinceRaw
+              : null;
+
         // 3a. Évaluation de l'état de réalisation (#399)
         const realizationEval = evaluateRealizationStatus({
           nautobotReachable: true,
-          isStale: false,
+          isStale: edpRow.status === 'stale',
           observedObject: liveObj,
           expectedDecisionRevision: edpRow.revision,
           now,
           connectorSilentDays,
-          plannedSince: edpRow.validatedAt ?? edpRow.createdAt
+          plannedSince: plannedSinceIso
         });
 
         realizationItems.push({
@@ -588,7 +638,8 @@ export async function reconcileProject(
           reason: realizationEval.reason,
           observedStatus: realizationEval.observedStatus,
           evidence: realizationEval.evidence,
-          nautobotUrl: buildNautobotObjectUrl(nautobotBaseUrl, objectRef)
+          nautobotUrl: buildNautobotObjectUrl(nautobotBaseUrl, objectRef),
+          plannedSince: plannedSinceIso
         });
 
         // 3b. Détection d'écart contre l'intention figée
@@ -644,6 +695,45 @@ export async function reconcileProject(
             ...(delayMs !== null ? { detectedDelayMs: delayMs } : {})
           });
         }
+      }
+
+      const hydratedInv = parsedEdp?.hydratedInventory;
+      if (hydratedInv && Array.isArray(hydratedInv.oob_segments) && hydratedInv.oob_segments.length > 0) {
+        const clauseRefs: string[] = Array.isArray(parsedEdp?.decision_context?.clause_refs)
+          ? parsedEdp.decision_context.clause_refs
+              .map((c: unknown) => String(c).trim())
+              .filter(Boolean)
+          : [];
+        const liveDevicesList = Array.from(liveByModel.get('dcim.device')?.values() ?? []);
+        const livePrefixesList = Array.from(liveByModel.get('ipam.prefix')?.values() ?? []);
+        const oobDrift = await pullAndEvaluateOobVrfDrift({
+          baselineHydrated: hydratedInv,
+          scope,
+          tagFilterForVrf: resolvedTagFilter.forModel('ipam.vrf'),
+          tagFilterForPrefix: resolvedTagFilter.forModel('ipam.prefix'),
+          liveDevices: liveDevicesList,
+          livePrefixes: livePrefixesList,
+          expectedTenantName: hydratedInv.reconciliation_graph?.pivot_tenant_id || undefined,
+          expectedStatus: 'planned',
+          driftBase: {
+            projectId,
+            subjectId: edpRow.subjectId,
+            decisionId: edpRow.decisionId,
+            clauseRefs,
+            outOfDecision: false,
+            sourceEvent
+          },
+          fetchJson: async (path) => {
+            const res = await fetchNautobotJson(path, nautobotOpts);
+            if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`);
+            return res.data;
+          },
+          mutateBaseline: false
+        });
+        for (const d of oobDrift.findings) {
+          allDrafts.push(d);
+        }
+        observedObjects += oobDrift.observedCount;
       }
     }
 
@@ -710,7 +800,7 @@ export async function reconcileProject(
     ).length;
 
     if (allDrafts.length > 0) {
-      await persistDriftFindings(allDrafts, db);
+      await persistDriftFindings(allDrafts, db, { now });
     }
 
     const resolvedFindingsCount = await resolveAbsentDriftFindings(

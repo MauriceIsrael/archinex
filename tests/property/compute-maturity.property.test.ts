@@ -240,4 +240,53 @@ describe('Propriétés — computeMaturity (fast-check)', () => {
 			{ numRuns: 100 }
 		);
 	});
+
+	it('invariant K16 : une décision non-Lead sans validation reste L2_decomposed (awaitingReview: true), alors que Lead ou validée passe L3_decided', () => {
+		fc.assert(
+			fc.property(
+				fc.constantFrom('domain_expert', 'contributor', 'lead_architect'),
+				fc.option(fc.string({ minLength: 1, maxLength: 20 }), { nil: null }),
+				(arbiterRole, validatedBy) => {
+					const criteria = [makeCriterion(0), makeCriterion(1)];
+					const options = [makeOption(0), makeOption(1)];
+					const evaluations = options.flatMap((o) =>
+						criteria.map((c) => makeEval(o.id, c.id, 'Justification'))
+					);
+					const res = computeMaturity({
+						subject: { id: 'subj-k16', name: 'K16', problemStatement: 'Problème posé' },
+						criteria,
+						options,
+						evaluations,
+						arguments: [],
+						decision: {
+							id: 'dec-prop',
+							subjectId: 'subj-k16',
+							retainedOptionId: 'opt-0',
+							rejected: [],
+							rationale: 'Motivation',
+							reversibility: 'reversible',
+							arbiterId: 'actor-1',
+							arbiterRole,
+							decidedAt: new Date().toISOString(),
+							kbCandidateIds: [],
+							validatedBy: validatedBy ?? undefined,
+							complianceCheck: {
+								checkedAt: new Date().toISOString(),
+								status: 'checked',
+								hubRevision: null,
+								unassessedRuleIds: [],
+								frameworks: []
+							},
+							acceptedViolations: []
+						}
+					});
+
+					const expectsPending = arbiterRole !== 'lead_architect' && !validatedBy;
+					expect(res.awaitingReview).toBe(expectsPending);
+					expect(res.level).toBe(expectsPending ? 'L2_decomposed' : 'L3_decided');
+				}
+			),
+			{ numRuns: 60 }
+		);
+	});
 });

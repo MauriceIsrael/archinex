@@ -29,6 +29,7 @@ import {
   type ReconciliationObjectGraph
 } from './reconciliationGraph.js';
 import type {
+  AccessPathEntry,
   HydratedCapacitySummary,
   LldHydrationOverrides,
   MultiAxisHydratedInventory,
@@ -642,6 +643,70 @@ export function composeMultiAxisHydration(
   }
   const referenceGraph = buildReferenceGraph(activeCatalog);
   const danglingReferences = verifyCatalogDanglingReferences(activeCatalog);
+
+  let resolvedBastionRef: string | undefined;
+  for (const b of bindings) {
+    const entity = catalog.entities[b.urn];
+    const mappedComp =
+      componentUrnMap[b.urn] ||
+      (typeof entity?.instantiated_component === 'string'
+        ? entity.instantiated_component.replace(/^urn:archinex:component:/, '')
+        : undefined);
+    const isBastionEntity =
+      b.urn.includes(':bastion:') ||
+      (mappedComp ? mappedComp.includes('bastion') : false);
+    if (isBastionEntity && mappedComp) {
+      const matchedComp = resolvedComponents.find((c) => c.name === mappedComp);
+      resolvedBastionRef = matchedComp?.name || mappedComp;
+      break;
+    }
+  }
+
+  let accessPaths: AccessPathEntry[] = [];
+  if (overrides.accessPaths !== undefined) {
+    accessPaths = overrides.accessPaths.map((p) => ({ ...p }));
+  } else {
+    for (const z of securityZones) {
+      const zoneUrn = String(z.urn || '');
+      const requiresBastion = z.bastion_required === true;
+      const forceDirectOam = Boolean(overrides.oamDirectAccessOutsideBastion) && zoneUrn.endsWith(':oam');
+      if (!requiresBastion && !forceDirectOam) continue;
+
+      const zoneId = String(z.zone_id || 'oam');
+      const zoneSlug =
+        zoneId
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'oam';
+
+      if (requiresBastion) {
+        accessPaths.push({
+          id: `path-bastion-${zoneSlug}`,
+          source: 'admin-workstation',
+          target_zone: zoneId,
+          target_zone_urn: zoneUrn,
+          via_bastion: true,
+          direct: false,
+          bastion_ref: resolvedBastionRef || `bastion-${zoneSlug}`,
+          protocol: 'SSH'
+        });
+      }
+
+      if (overrides.oamDirectAccessOutsideBastion && zoneUrn.endsWith(':oam')) {
+        accessPaths.push({
+          id: `path-direct-${zoneSlug}`,
+          source: 'admin-workstation',
+          target_zone: zoneId,
+          target_zone_urn: zoneUrn,
+          via_bastion: false,
+          direct: true,
+          protocol: 'SSH'
+        });
+      }
+    }
+  }
+
   const trustChain = {
     root_ca_key_custody: overrides.rootCaKeyCustody ?? rootCaKeyCustody,
     vault_unseal_mode: overrides.vaultUnsealMode ?? vaultUnsealMode,
@@ -754,6 +819,7 @@ export function composeMultiAxisHydration(
     k8s_manifests: k8sManifests,
     sylva_workload_cluster_values: sylvaWorkloadClusterValues,
     security_zones: securityZones,
+    access_paths: accessPaths,
     environments,
     power_feeds: powerFeeds,
     coveredDomains: Array.from(coveredDomains),

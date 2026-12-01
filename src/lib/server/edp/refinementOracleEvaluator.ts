@@ -13,6 +13,7 @@ import type {
   MultiAxisHydratedInventory,
   MultiAxisOracleEvaluationResult,
   MultiAxisOracleViolation,
+  OracleRuleProjectionGap,
   OracleVerdictSource,
   RefinementCoverageReport,
   SubjectRefinementInput
@@ -23,6 +24,71 @@ import {
   normalizeText
 } from './refinementConceptMatcher.js';
 import { computeRefinementCoverage } from './refinementCoverage.js';
+
+/**
+ * Garde anti-vacuité (#417) : détecte toute feuille liée qui déclare des `oracle_rules`
+ * sans `projections` exploitable (ou sans les paramètres exigés par `rule_cards`),
+ * afin d'empêcher un faux positif « compliant » par vacuité dans OPA.
+ */
+export function findLeavesWithOracleRulesWithoutProjections(
+  bindings: ReadonlyArray<OntologyBindingItem>,
+  catalog: OntologyCatalog
+): OracleRuleProjectionGap[] {
+  const gaps: OracleRuleProjectionGap[] = [];
+  const seen = new Set<string>();
+
+  for (const b of bindings) {
+    if (!b?.urn || seen.has(b.urn)) continue;
+    seen.add(b.urn);
+
+    if (/^urn:archinex:ontology:application:emergent:(new|allocate)_/i.test(b.urn)) {
+      continue;
+    }
+
+    const entity = catalog.entities?.[b.urn];
+    if (!entity) {
+      gaps.push({ urn: b.urn, reason: 'missing_entity', rules: [] });
+      continue;
+    }
+
+    const rules = Array.isArray(entity.oracle_rules)
+      ? entity.oracle_rules.map((r) => String(r).trim()).filter(Boolean)
+      : [];
+    if (rules.length === 0) continue;
+
+    const proj = entity.projections;
+    if (!proj || typeof proj !== 'object' || Array.isArray(proj) || Object.keys(proj).length === 0) {
+      gaps.push({ urn: b.urn, reason: 'missing_projections', rules });
+      continue;
+    }
+
+    if (catalog.rule_cards && typeof catalog.rule_cards === 'object') {
+      const missingParams = new Set<string>();
+      const affectedRules: string[] = [];
+      for (const rule of rules) {
+        const card = catalog.rule_cards[rule];
+        if (!card || !Array.isArray(card.parameters)) continue;
+        const missingForRule = card.parameters.filter(
+          (param) => (proj as Record<string, unknown>)[param] === undefined
+        );
+        if (missingForRule.length > 0) {
+          affectedRules.push(rule);
+          for (const param of missingForRule) missingParams.add(param);
+        }
+      }
+      if (missingParams.size > 0) {
+        gaps.push({
+          urn: b.urn,
+          reason: 'missing_rule_parameters',
+          rules: affectedRules,
+          missingParameters: Array.from(missingParams)
+        });
+      }
+    }
+  }
+
+  return gaps;
+}
 
 /**
  * Évalue formellement l'inventaire LLD hydraté du sujet face à la politique Rego multi-axes
@@ -84,6 +150,21 @@ export async function evaluateMultiAxisOracle(
         if (!insufficientInputReasons.includes(reason)) {
           insufficientInputReasons.push(reason);
         }
+      }
+    }
+
+    const projectionGaps = findLeavesWithOracleRulesWithoutProjections(bindings, catalog);
+    for (const gap of projectionGaps) {
+      let reason: string;
+      if (gap.reason === 'missing_entity') {
+        reason = `Feuille liée introuvable dans le catalogue : '${gap.urn}'.`;
+      } else if (gap.reason === 'missing_projections') {
+        reason = `Feuille '${gap.urn}' déclare des règles d'oracle (${gap.rules.join(', ')}) sans projections dans le catalogue.`;
+      } else {
+        reason = `Feuille '${gap.urn}' déclare les règles (${gap.rules.join(', ')}) mais ses projections ne fournissent pas le(s) paramètre(s) requis (${(gap.missingParameters || []).join(', ')}).`;
+      }
+      if (!insufficientInputReasons.includes(reason)) {
+        insufficientInputReasons.push(reason);
       }
     }
 

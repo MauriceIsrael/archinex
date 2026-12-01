@@ -1,14 +1,13 @@
 import { evaluateStatusObservation } from '../../domain/edp/fieldOwnership.js';
-import type { MultiAxisHydratedInventory } from './refinementCoverageTypes.js';
+import type { MultiAxisHydratedInventory } from './refinementCoverage.js';
 import type { DriftFindingDraft } from './driftTypes.js';
 import { extractArchinexMarkers, hasTraceabilityMarkers } from './driftService.js';
+import { pullAndEvaluateOobVrfDrift } from './oobVrfReconciliation.js';
 import {
-  DEFAULT_NAUTOBOT_URL,
   belongsToProjectScope,
   nbFetch,
   normalizeProjectScope,
-  projectTagName,
-  scopedNautobotName,
+  resolveProjectTagFilter,
   unscopeNautobotName,
   vpnObjectLogicalNames,
   type NautobotClientOptions,
@@ -16,7 +15,7 @@ import {
 } from './nautobotClient.js';
 
 /**
- * Collecte en temps réel (Pull SSoT — Issue #239) l'état courant des objets dans Nautobot 2.x
+ * Collecte en temps réel (Pull SSoT — Issue #239) l'état courant des objets dans Nautobot 3.x
  * (`GET /api/dcim/devices/`, `/api/circuits/circuits/`, `/api/tenancy/tenants/`, `/api/vpn/`)
  * lors de l'exécution de l'Oracle OPA, afin que toute modification manuelle effectuée par un opérateur
  * dans l'interface web de Nautobot (`http://localhost:8080`) soit immédiatement reflétée dans
@@ -27,7 +26,6 @@ export async function pullLiveInventoryFromNautobot(
   clientOpts: NautobotClientOptions = {}
 ): Promise<NautobotLivePullResult> {
   const scope = clientOpts.projectScope ? normalizeProjectScope(clientOpts.projectScope) : undefined;
-  const tagFilter = scope ? `&tag=${encodeURIComponent(projectTagName(scope))}` : '';
   const cloned: MultiAxisHydratedInventory = JSON.parse(JSON.stringify(baselineHydrated));
   const driftCtx = clientOpts.driftContext || {};
   const findingProjectId = driftCtx.projectId || scope || 'default';
@@ -76,8 +74,14 @@ export async function pullLiveInventoryFromNautobot(
   }
 
   try {
+    const resolvedTagFilter = await resolveProjectTagFilter(scope, clientOpts);
+
     // 1. Lecture en direct des Tenants (/api/tenancy/tenants/)
-    const tenantsRes = await nbFetch(`/api/tenancy/tenants/?limit=100${tagFilter}`, {}, clientOpts);
+    const tenantsRes = await nbFetch(
+      `/api/tenancy/tenants/?limit=100&depth=1${resolvedTagFilter.forModel('tenancy.tenant')}`,
+      {},
+      clientOpts
+    );
     const rawTenants: any[] = Array.isArray(tenantsRes?.results) ? tenantsRes.results : [];
     const liveTenants = scope
       ? rawTenants.filter((t) => belongsToProjectScope(String(t?.name || ''), scope))
@@ -120,7 +124,11 @@ export async function pullLiveInventoryFromNautobot(
     }
 
     // 2. Lecture en direct des Équipements DCIM (/api/dcim/devices/)
-    const devicesRes = await nbFetch(`/api/dcim/devices/?limit=100${tagFilter}`, {}, clientOpts);
+    const devicesRes = await nbFetch(
+      `/api/dcim/devices/?limit=100&depth=1${resolvedTagFilter.forModel('dcim.device')}`,
+      {},
+      clientOpts
+    );
     const rawDevices: any[] = Array.isArray(devicesRes?.results) ? devicesRes.results : [];
     const liveDevices = scope
       ? rawDevices.filter((d) => belongsToProjectScope(String(d?.name || ''), scope))
@@ -153,12 +161,19 @@ export async function pullLiveInventoryFromNautobot(
         liveDev.device_type?.display ||
         (typeof liveDev.device_type === 'string' ? liveDev.device_type : undefined);
       if (liveModel) {
-        const normalizedModel = String(liveModel).toLowerCase();
-        let mappedType = String(liveModel);
-        if (normalizedModel.includes('r750')) {
-          mappedType = 'Dell-PowerEdge-R750-Telco';
-        } else if (normalizedModel.includes('dl380')) {
-          mappedType = 'HPE-ProLiant-DL380-Gen11';
+        const r750TokenRe = /(?:^|[-_\s])r750(?:$|[-_\s])/i;
+        const dl380TokenRe = /(?:^|[-_\s])dl380(?:$|[-_\s])/i;
+        const liveModelStr = String(liveModel);
+        const plannedStr = String(plannedDev.device_type || '');
+        let mappedType = liveModelStr;
+        if (r750TokenRe.test(liveModelStr)) {
+          mappedType = r750TokenRe.test(plannedStr)
+            ? String(plannedDev.device_type)
+            : 'Dell-PowerEdge-R750-Telco';
+        } else if (dl380TokenRe.test(liveModelStr)) {
+          mappedType = dl380TokenRe.test(plannedStr)
+            ? String(plannedDev.device_type)
+            : 'HPE-ProLiant-DL380-Gen11';
         }
         if (mappedType !== plannedDev.device_type) {
           result.detectedDrifts.push(
@@ -326,7 +341,11 @@ export async function pullLiveInventoryFromNautobot(
     }
 
     // 3. Lecture en direct des Circuits (/api/circuits/circuits/)
-    const circuitsRes = await nbFetch(`/api/circuits/circuits/?limit=100${tagFilter}`, {}, clientOpts);
+    const circuitsRes = await nbFetch(
+      `/api/circuits/circuits/?limit=100&depth=1${resolvedTagFilter.forModel('circuits.circuit')}`,
+      {},
+      clientOpts
+    );
     const rawCircuits: any[] = Array.isArray(circuitsRes?.results) ? circuitsRes.results : [];
     const liveCircuits = scope
       ? rawCircuits.filter((c) => belongsToProjectScope(String(c?.cid || ''), scope))
@@ -369,39 +388,55 @@ export async function pullLiveInventoryFromNautobot(
       }
     }
 
-    // 4. Lecture en direct du Module VPN Nautobot 2.2+ (/api/vpn/ipsec-proposals/ & /api/vpn/vpn-tunnels/)
+    // 4. Lecture en direct du Module VPN Nautobot 3.x (/api/vpn/vpn-phase-2-policies/ & /api/vpn/vpn-tunnels/)
     try {
-      const ipsecPropsRes = await nbFetch('/api/vpn/ipsec-proposals/?limit=50', {}, clientOpts);
-      const liveIpsecProps: any[] = Array.isArray(ipsecPropsRes?.results)
-        ? ipsecPropsRes.results
+      const phase2PoliciesRes = await nbFetch(
+        '/api/vpn/vpn-phase-2-policies/?limit=50&depth=1',
+        {},
+        clientOpts
+      );
+      const livePhase2Policies: any[] = Array.isArray(phase2PoliciesRes?.results)
+        ? phase2PoliciesRes.results
         : [];
       const firstTunnel = cloned.reconciliation_graph?.ipsec_tunnels?.[0];
       const expectedIpsecPropName = firstTunnel?.id
         ? vpnObjectLogicalNames(String(firstTunnel.id)).ipsecProposal
         : null;
       const targetProp = expectedIpsecPropName
-        ? liveIpsecProps.find(
+        ? livePhase2Policies.find(
             (p) =>
               belongsToProjectScope(String(p.name || ''), scope) &&
               unscopeNautobotName(String(p.name), scope) === expectedIpsecPropName
           )
         : undefined;
       if (targetProp && cloned.reconciliation_graph?.ipsec_tunnels?.[0]) {
-        const liveAlgo =
-          targetProp.encryption_algorithm?.value ||
-          targetProp.encryption_algorithm?.name ||
-          targetProp.encryption_algorithm;
+        const liveChoices = (Array.isArray(targetProp.encryption_algorithm)
+          ? targetProp.encryption_algorithm
+          : targetProp.encryption_algorithm
+            ? [targetProp.encryption_algorithm]
+            : []
+        )
+          .map((item: any) => String(item?.value || item?.name || item || '').trim().toUpperCase())
+          .filter(Boolean);
         const expectedAlgo = String(cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite || '');
-        if (liveAlgo && expectedAlgo && String(liveAlgo).toUpperCase() !== expectedAlgo.toUpperCase()) {
+        const expectedChoices = normalizeVpnEncryptionChoices(expectedAlgo).map((c) => c.toUpperCase());
+        const liveMatchesExpected =
+          liveChoices.length > 0 &&
+          (expectedChoices.length > 0
+            ? expectedChoices.every((c) => liveChoices.includes(c)) &&
+              liveChoices.length === expectedChoices.length
+            : liveChoices[0] === expectedAlgo.trim().toUpperCase());
+        if (liveChoices.length > 0 && expectedAlgo && !liveMatchesExpected) {
+          const liveSummary = liveChoices.join(', ');
           result.detectedDrifts.push(
-            `Proposition IPsec '${targetProp.name}' dégradée dans Nautobot : encryption_algorithm='${liveAlgo}' (attendu: '${expectedAlgo}')`
+            `Politique VPN Phase 2 '${targetProp.name}' dégradée dans Nautobot : encryption_algorithm='${liveSummary}' (attendu: '${expectedAlgo}')`
           );
-          cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite = String(liveAlgo);
+          cloned.reconciliation_graph.ipsec_tunnels[0].cipher_suite = liveSummary;
         }
       }
 
       const vpnTunnelsRes = await nbFetch(
-        `/api/vpn/vpn-tunnels/?limit=50${tagFilter}`,
+        `/api/vpn/vpn-tunnels/?limit=50&depth=1${resolvedTagFilter.forModel('vpn.vpntunnel')}`,
         {},
         clientOpts
       );
@@ -413,7 +448,34 @@ export async function pullLiveInventoryFromNautobot(
         : rawVpnTunnels;
       result.observedCounts.vpnTunnels = liveVpnTunnels.length;
     } catch {
-      // Module VPN optionnel si instance < 2.2
+      // Module VPN optionnel si absent
+    }
+
+    // 5. Preuve en dérive de la VRF OOB dédiée (VRFs, Interface.vrf, VRFPrefixAssignment) (#417)
+    if (Array.isArray(cloned.oob_segments) && cloned.oob_segments.length > 0) {
+      const oobDrift = await pullAndEvaluateOobVrfDrift({
+        baselineHydrated: cloned,
+        scope,
+        tagFilterForVrf: resolvedTagFilter.forModel('ipam.vrf'),
+        tagFilterForPrefix: resolvedTagFilter.forModel('ipam.prefix'),
+        liveDevices,
+        expectedTenantName: cloned.reconciliation_graph?.pivot_tenant_id || undefined,
+        expectedStatus: 'planned',
+        driftBase: {
+          projectId: findingProjectId,
+          subjectId: driftCtx.subjectId ?? null,
+          decisionId: driftCtx.decisionId ?? null,
+          clauseRefs: driftCtx.clauseRefs || [],
+          outOfDecision: !driftCtx.decisionId && !driftCtx.subjectId,
+          sourceEvent: findingSourceEvent
+        },
+        fetchJson: (path) => nbFetch(path, {}, clientOpts),
+        mutateBaseline: true
+      });
+      result.findings.push(...oobDrift.findings);
+      result.detectedDrifts.push(...oobDrift.detectedDrifts);
+      result.observedCounts.vrfs = oobDrift.observedVrfsCount;
+      result.observedCounts.interfaces = oobDrift.observedInterfaceVrfs.length;
     }
   } catch (e: any) {
     result.errors.push(e.message);
@@ -421,4 +483,3 @@ export async function pullLiveInventoryFromNautobot(
 
   return result;
 }
-

@@ -1,16 +1,18 @@
 import { guardIntentPush, ownedTypeFromListPath } from '../../domain/edp/fieldOwnership.js';
 import {
+  REALIZATION_CUSTOM_FIELD_DEFINITIONS,
   TRACE_CONTENT_TYPES,
   TRACE_CUSTOM_FIELD_DEFINITIONS,
   buildTraceCustomFields,
   computeObjectIntentHash,
   planIntentWrite,
   readIntentHash,
+  summarizeSyncPlan,
   type IntentWriteAction,
   type SyncPlanEntry,
   type TraceContext
 } from './traceMarkers.js';
-import type { MultiAxisHydratedInventory } from './refinementCoverageTypes.js';
+import type { MultiAxisHydratedInventory } from './refinementCoverage.js';
 import type { DriftFindingDraft } from './driftTypes.js';
 
 export const DEFAULT_NAUTOBOT_URL = process.env.NAUTOBOT_URL || 'http://localhost:8080';
@@ -65,6 +67,8 @@ export interface NautobotLivePullResult {
     circuits: number;
     tenants: number;
     vpnTunnels: number;
+    vrfs?: number;
+    interfaces?: number;
   };
   /** Écarts typés et structurés prêts à persister dans `drift_findings` (Issue #377). */
   findings: DriftFindingDraft[];
@@ -114,6 +118,71 @@ export function normalizeProjectScope(raw: string): string {
 
 export function projectTagName(scope: string): string {
   return `project-${normalizeProjectScope(scope)}`;
+}
+
+export interface ResolvedProjectTagFilter {
+  /** Nom du tag projet (`project-<scope>`) si un scope est actif. */
+  tagName: string | null;
+  /** Vrai si le tag existe dans Nautobot (`/api/extras/tags/`). */
+  exists: boolean;
+  /** Types de contenu autorisés par ce tag dans Nautobot (`null` si non renseigné par l'instance). */
+  contentTypes: Set<string> | null;
+  /**
+   * Retourne le fragment de query string Nautobot 3.x (`&tags=<tagName>`) pour un `modelName` donné,
+   * ou `''` si le tag n'existe pas encore ou ne couvre pas ce `content_type`.
+   */
+  forModel: (modelName: string) => string;
+}
+
+/**
+ * Résout la disponibilité du tag d'isolation projet (`project-<scope>`) dans Nautobot 3.x.
+ *
+ * En Nautobot 3.x (`STRICT_FILTERING = True` par défaut) :
+ *  - le paramètre de filtre sur les tags s'appelle `tags` (pluriel, et non `tag`) ;
+ *  - filtrer par `?tags=<nom>` alors que le tag n'existe pas encore ou n'est pas autorisé
+ *    pour le `content_type` de l'endpoint renvoie HTTP 400.
+ */
+export async function resolveProjectTagFilter(
+  scope: string | undefined,
+  clientOpts: NautobotClientOptions = {}
+): Promise<ResolvedProjectTagFilter> {
+  if (!scope) {
+    return { tagName: null, exists: false, contentTypes: null, forModel: () => '' };
+  }
+  const tagName = projectTagName(scope);
+  try {
+    const res = await nbFetch(
+      `/api/extras/tags/?name=${encodeURIComponent(tagName)}`,
+      {},
+      clientOpts
+    );
+    const results: any[] = Array.isArray(res?.results) ? res.results : [];
+    const match = results.find(
+      (t) => typeof t?.name === 'string' && t.name.toLowerCase() === tagName.toLowerCase()
+    );
+    if (!match) {
+      return { tagName, exists: false, contentTypes: null, forModel: () => '' };
+    }
+    const rawTypes = Array.isArray(match.content_types) ? match.content_types : null;
+    const contentTypes =
+      rawTypes && rawTypes.length > 0
+        ? new Set<string>(rawTypes.map((ct: unknown) => String(ct).trim().toLowerCase()))
+        : null;
+    const encoded = `&tags=${encodeURIComponent(tagName)}`;
+    return {
+      tagName,
+      exists: true,
+      contentTypes,
+      forModel: (modelName: string) => {
+        if (contentTypes && !contentTypes.has(modelName.toLowerCase())) {
+          return '';
+        }
+        return encoded;
+      }
+    };
+  } catch {
+    return { tagName, exists: false, contentTypes: null, forModel: () => '' };
+  }
 }
 
 export function scopedNautobotName(baseName: string, scope?: string, maxLen = 64): string {
@@ -340,17 +409,27 @@ export async function writeIntentObject(
   }
 }
 
-/**
- * Crée (idempotent) les champs personnalisés de traçabilité `archinex_*` sur les types de la tranche minimale.
- * Prérequis Nautobot : droit d'écriture sur `extras.customfield` pour le jeton utilisé.
- */
-export async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promise<{ ensured: number; errors: string[] }> {
+async function ensureCustomFieldDefinitions(
+  definitions: ReadonlyArray<{ key: string; label: string; type: 'text' | 'integer' }>,
+  clientOpts: NautobotClientOptions
+): Promise<{ ensured: number; errors: string[] }> {
   let ensured = 0;
   const errors: string[] = [];
-  for (const def of TRACE_CUSTOM_FIELD_DEFINITIONS) {
+  const existingKeys = new Set<string>();
+  try {
+    // Nautobot 3.x (`STRICT_FILTERING = True`) n'expose pas le filtre `?key=` sur `/api/extras/custom-fields/`.
+    const listed = await nbFetch('/api/extras/custom-fields/?limit=200', {}, clientOpts);
+    for (const cf of Array.isArray(listed?.results) ? listed.results : []) {
+      if (typeof cf?.key === 'string') existingKeys.add(cf.key);
+    }
+  } catch (e: any) {
+    errors.push(`Lecture champs personnalisés : ${e.message}`);
+    return { ensured, errors };
+  }
+
+  for (const def of definitions) {
+    if (existingKeys.has(def.key)) continue;
     try {
-      const found = await nbFetch(`/api/extras/custom-fields/?key=${encodeURIComponent(def.key)}`, {}, clientOpts);
-      if (found?.results && found.results.length > 0) continue;
       await nbFetch(
         '/api/extras/custom-fields/',
         {
@@ -373,6 +452,24 @@ export async function ensureTraceCustomFields(clientOpts: NautobotClientOptions)
   return { ensured, errors };
 }
 
+/**
+ * Crée (idempotent) les champs personnalisés de traçabilité `archinex_*` sur les types de la tranche minimale.
+ * Prérequis Nautobot : droit d'écriture sur `extras.customfield` pour le jeton utilisé.
+ */
+export async function ensureTraceCustomFields(clientOpts: NautobotClientOptions): Promise<{ ensured: number; errors: string[] }> {
+  return ensureCustomFieldDefinitions(TRACE_CUSTOM_FIELD_DEFINITIONS, clientOpts);
+}
+
+/**
+ * Crée (idempotent) les champs personnalisés de write-back `realized_*` et `evidence_ref` (#399)
+ * sur les types de la tranche minimale, pour que tout connecteur puisse y écrire ses preuves.
+ */
+export async function ensureRealizationCustomFields(
+  clientOpts: NautobotClientOptions
+): Promise<{ ensured: number; errors: string[] }> {
+  return ensureCustomFieldDefinitions(REALIZATION_CUSTOM_FIELD_DEFINITIONS, clientOpts);
+}
+
 export async function getOrCreateByQuery(
   listPath: string,
   queryParam: string,
@@ -381,7 +478,7 @@ export async function getOrCreateByQuery(
   clientOpts: NautobotClientOptions = {}
 ): Promise<any> {
   const sep = listPath.includes('?') ? '&' : '?';
-  const existing = await nbFetch(`${listPath}${sep}${queryParam}`, {}, clientOpts);
+  const existing = await nbFetch(`${listPath}${sep}${queryParam}&depth=1`, {}, clientOpts);
   const ownedType = ownedTypeFromListPath(listPath);
   if (ownedType) {
     return writeIntentObject(ownedType, listPath, existing?.results?.[0] ?? null, createPayload, patchOnExisting, clientOpts);
@@ -460,6 +557,56 @@ export function mapNautobotInterfaceType(ifaceType: string): string {
   return '1000base-t';
 }
 
+const NAUTOBOT_VPN_ENCRYPTION_CHOICES = [
+  'AES-128-CBC',
+  'AES-128-GCM',
+  'AES-192-CBC',
+  'AES-192-GCM',
+  'AES-256-CBC',
+  'AES-256-GCM',
+  'DES',
+  '3DES'
+] as const;
+
+const NAUTOBOT_VPN_DH_GROUP_CHOICES = new Set([
+  '1', '2', '5', '14', '19', '20', '21', '22', '23', '24', '25',
+  '26', '27', '28', '29', '30', '31', '32', '33', '34'
+]);
+
+const VPN_ENCRYPTION_TOKEN_REGEX =
+  /(?<![A-Z0-9])(AES-256-GCM|AES-256-CBC|AES-192-GCM|AES-192-CBC|AES-128-GCM|AES-128-CBC|3DES-CBC|3DES|DES)(?![A-Z0-9])/g;
+
+export function normalizeVpnEncryptionChoices(raw: string): string[] {
+  const cleaned = String(raw || '').trim().toUpperCase();
+  if (!cleaned || cleaned === 'UNSPECIFIED') return [];
+  const choices: string[] = [];
+  const seen = new Set<string>();
+  for (const match of cleaned.matchAll(VPN_ENCRYPTION_TOKEN_REGEX)) {
+    const token = match[1] === '3DES-CBC' ? '3DES' : match[1];
+    if (
+      (NAUTOBOT_VPN_ENCRYPTION_CHOICES as readonly string[]).includes(token) &&
+      !seen.has(token)
+    ) {
+      seen.add(token);
+      choices.push(token);
+    }
+  }
+  return choices;
+}
+
+export function normalizeVpnDhGroupChoices(raw: string): string[] {
+  const groups: string[] = [];
+  const seen = new Set<string>();
+  for (const match of String(raw || '').matchAll(/(?<![0-9])(\d{1,2})(?![0-9])/g)) {
+    const token = String(Number(match[1]));
+    if (NAUTOBOT_VPN_DH_GROUP_CHOICES.has(token) && !seen.has(token)) {
+      seen.add(token);
+      groups.push(token);
+    }
+  }
+  return groups.length > 0 ? groups : ['20'];
+}
+
 /**
  * Noms logiques (avant préfixage de projet) des objets VPN natifs Nautobot associés à un tunnel du graphe.
  * Dérivés de l'identifiant du tunnel : partagés par la synchronisation (écriture) et la détection de dérive (lecture),
@@ -476,4 +623,3 @@ export function vpnObjectLogicalNames(tunnelId: string): {
     profile: `vpn-prof-${tunnelId}`
   };
 }
-

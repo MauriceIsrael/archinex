@@ -5,6 +5,7 @@ import { ResolveArgumentSchema } from '$lib/schemas/debateApiSchemas';
 import { resolveProjectActor } from '$lib/server/projects/actorHelper';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
 import { ConcurrencyConflictError } from '$lib/server/projects/projectsDb';
+import { recomputeAndSyncSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const PATCH: RequestHandler = async (event) => {
 	const { params, request } = event;
@@ -27,7 +28,13 @@ export const PATCH: RequestHandler = async (event) => {
 			actor,
 			true // Appelé par endpoint HTTP utilisateur (humain)
 		);
-		return json(updated);
+		const maturity = await recomputeAndSyncSubjectMaturity(projectId, params.subjectId, actor);
+		return json({
+			...updated,
+			subjectLevel: maturity.level,
+			awaitingReview: maturity.awaitingReview,
+			maturityResult: maturity.maturityResult
+		});
 	} catch (err: any) {
 		if (err instanceof ConcurrencyConflictError) {
 			return json(

@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://archinex.io/schemas/write-back-contract.v1.schema.json",
+  "title": "Archinex Connector Write-Back Contract v1.0",
+  "description": "Versioned contract (#399, ADR-017) for connector realization proof written to Nautobot custom fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "realized_status",
+    "realized_at",
+    "realized_revision",
+    "realized_by",
+    "evidence_ref"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "realized_status": {
+      "type": "string",
+      "enum": [
+        "staged",
+        "provisioning",
+        "active",
+        "failed",
+        "decommissioning",
+        "decommissioned",
+        "unverified"
+      ]
+    },
+    "realized_at": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1
+    },
+    "realized_revision": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      ]
+    },
+    "realized_by": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "evidence_ref": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

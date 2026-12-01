@@ -63,7 +63,6 @@ describe("Dossier d'exigences : accès et réenregistrement depuis l'analyse (#6
 
 	afterAll(async () => {
 		await prisma.project.deleteMany({ where: { id: projectId } });
-		await prisma.engagement.deleteMany({ where: { id: projectId } });
 		await prisma.factorizationRun.deleteMany({ where: { id: runId } });
 	});
 

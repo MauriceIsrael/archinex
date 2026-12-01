@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  applyConnectorSilenceToRealizationItem,
   buildNautobotObjectUrl,
   evaluateRealizationStatus,
-  summarizeRealizationItems
+  summarizeRealizationItems,
+  validateWriteBackRecord
 } from '../../src/lib/domain/edp/realizationStatus';
 import {
   computeDriftIndicators,
@@ -163,6 +165,128 @@ describe('Issue #379 / #399 — État de réalisation (contrat write-back)', () 
     ).toBe('https://nautobot.internal/ipam/prefixes/?q=10.10.0.0%2F24');
 
     expect(buildNautobotObjectUrl('', { type: 'dcim.device', id: 'x' })).toBeNull();
+  });
+
+  it('valide un enregistrement write-back complet via Ajv côté lecture Archinex', () => {
+    expect(
+      validateWriteBackRecord({
+        schema_version: '1.0',
+        realized_status: 'active',
+        realized_at: '2026-11-21T11:30:00.000Z',
+        realized_revision: 3,
+        realized_by: 'connector-gitops@1.2.0',
+        evidence_ref: 'https://git.example/org/repo/commit/abc123'
+      }).valid
+    ).toBe(true);
+
+    const bad = validateWriteBackRecord({
+      schema_version: '1.0',
+      realized_status: 'active',
+      realized_at: '2026-11-21T11:30:00.000Z',
+      realized_revision: 3,
+      realized_by: 'connector-gitops@1.2.0',
+      evidence_ref: '',
+      extra_field: 'forbidden'
+    });
+    expect(bad.valid).toBe(false);
+    expect(bad.errors.length).toBeGreaterThan(0);
+
+    const infRev = validateWriteBackRecord({
+      schema_version: '1.0',
+      realized_status: 'active',
+      realized_at: '2026-11-21T11:30:00.000Z',
+      realized_revision: Number.POSITIVE_INFINITY,
+      realized_by: 'connector-gitops@1.2.0',
+      evidence_ref: 'https://git.example/org/repo/commit/abc123'
+    });
+    expect(infRev.valid).toBe(false);
+    expect(infRev.errors.some((e) => e.includes('realized_revision'))).toBe(true);
+
+    const negInfRev = validateWriteBackRecord({
+      schema_version: '1.0',
+      realized_status: 'active',
+      realized_at: '2026-11-21T11:30:00.000Z',
+      realized_revision: Number.NEGATIVE_INFINITY,
+      realized_by: 'connector-gitops@1.2.0',
+      evidence_ref: 'https://git.example/org/repo/commit/abc123'
+    });
+    expect(negInfRev.valid).toBe(false);
+  });
+
+  it('détecte les cas limites de connecteur muet (staged figé, objet absent > N j, realized_at invalide, réévaluation à la lecture)', () => {
+    // 1. Objet bloqué en `staged` avec `realized_at` ancien ET `evidence_ref` provisoire -> `unverified`
+    const stalledStaged = evaluateRealizationStatus({
+      nautobotReachable: true,
+      observedObject: {
+        status: { value: 'staged' },
+        custom_fields: {
+          realized_status: 'staged',
+          realized_at: '2026-11-05T12:00:00.000Z',
+          realized_revision: 2,
+          evidence_ref: 'https://forge.example/pulls/12'
+        }
+      },
+      expectedDecisionRevision: 2,
+      connectorSilentDays: 7,
+      now
+    });
+    expect(stalledStaged.state).toBe('unverified');
+
+    // 2. Objet non encore observé dans Nautobot mais planifié au-delà du seuil -> `unverified`
+    const missingPastThreshold = evaluateRealizationStatus({
+      nautobotReachable: true,
+      observedObject: null,
+      expectedDecisionRevision: 1,
+      plannedSince: '2026-11-01T12:00:00.000Z',
+      connectorSilentDays: 7,
+      now
+    });
+    expect(missingPastThreshold.state).toBe('unverified');
+
+    // 3. `realized_at` malformé sur statut actif -> `declared_unproven`
+    const badTimestamp = evaluateRealizationStatus({
+      nautobotReachable: true,
+      observedObject: {
+        status: { value: 'active' },
+        custom_fields: {
+          realized_status: 'active',
+          realized_at: 'not-an-iso-date',
+          realized_revision: 2,
+          evidence_ref: 'https://ci.example/runs/7'
+        }
+      },
+      expectedDecisionRevision: 2,
+      now
+    });
+    expect(badTimestamp.state).toBe('declared_unproven');
+    expect(badTimestamp.reason).toContain('realized_at');
+
+    // 4. Réévaluation à la lecture lorsque connectorSilentDays est abaissé
+    const updated = applyConnectorSilenceToRealizationItem(
+      {
+        objectType: 'dcim.device',
+        objectId: 'dev-1',
+        objectName: 'node-01',
+        subjectId: 'sub-1',
+        decisionId: 'dec-1',
+        decisionRevision: 1,
+        clauseRefs: [],
+        state: 'planned',
+        reason: 'En attente',
+        observedStatus: 'planned',
+        evidence: {
+          realizedStatus: null,
+          realizedAt: null,
+          realizedRevision: null,
+          realizedBy: null,
+          evidenceRef: null
+        },
+        nautobotUrl: null,
+        plannedSince: '2026-11-18T12:00:00.000Z'
+      },
+      { connectorSilentDays: 2, now }
+    );
+    expect(updated.state).toBe('unverified');
   });
 });
 

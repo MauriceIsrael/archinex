@@ -25,10 +25,10 @@ case "$COMMAND" in
     docker compose -f compose.yml up -d
 
     echo ">>> Attente de la disponibilité de Nautobot..."
-    for i in {1..30}; do
-      if curl -fsS http://127.0.0.1:8080/api/ >/dev/null 2>&1; then
+    for i in {1..40}; do
+      if curl -fsS http://127.0.0.1:8080/health/ >/dev/null 2>&1; then
         echo ">>> Nautobot est prêt ! Injection du seed..."
-        docker compose -f compose.yml exec -T nautobot nautobot-server nbshell < seed-nautobot.py
+        docker compose -f compose.yml exec -T nautobot python /opt/nautobot/seed-nautobot.py
         echo ">>> Stack intégrateur opérationnelle !"
         break
       fi
@@ -72,7 +72,7 @@ case "$COMMAND" in
     check_docker
     echo ">>> Exécution du script de seed dans Nautobot..."
     cd "$SCRIPT_DIR"
-    docker compose -f compose.yml exec -T nautobot nautobot-server nbshell < seed-nautobot.py
+    docker compose -f compose.yml exec -T nautobot python /opt/nautobot/seed-nautobot.py
     ;;
 
   status)

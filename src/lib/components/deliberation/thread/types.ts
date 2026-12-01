@@ -8,6 +8,8 @@ import type {
 } from '$lib/domain/options';
 import type { CascadeResult, DiscoveryTreeData } from '$lib/domain/cascade';
 import type { MaturityTransitionsReport } from '$lib/domain/maturityCriteria';
+import type { MaturityComputationResult } from '$lib/domain/maturityRules';
+import type { MaturityLevel } from '$lib/types/epistemic';
 import type { SubjectRequirementItem } from '../SubjectRequirementsDrawer.svelte';
 
 export type UnifiedWorkspaceTab = 'thread' | 'matrix' | 'kb' | 'cascade';
@@ -34,8 +36,46 @@ export interface SubjectDoctrineItem {
 	relevance_method?: string;
 }
 
+export interface SubjectDriftFindingItem {
+	id: string;
+	severity: string;
+	kind: string;
+	state: string;
+	objectRef: { type: string; id: string; name?: string };
+	reopenedAt?: string | null;
+	amendedSubjectId?: string | null;
+}
+
+export interface SubjectStaleEdpItem {
+	id: string;
+	decisionId: string;
+	revision: number;
+	status: string;
+	staleReason: string | null;
+	updatedAt: string;
+}
+
+export interface SubjectDriftAlerts {
+	findings: SubjectDriftFindingItem[];
+	staleEdps: SubjectStaleEdpItem[];
+}
+
+export interface SubjectDriftEventItem {
+	id: string;
+	type: string;
+	entityType: string;
+	entityId: string;
+	actorId: string;
+	actorRole: string;
+	createdAt: string;
+	payload: Record<string, unknown>;
+}
+
 export interface CachedWorkbench {
 	singleOptionRationale: string | null;
+	subjectLevel?: MaturityLevel;
+	awaitingReview?: boolean;
+	maturityResult?: MaturityComputationResult | null;
 	arguments: Argument[];
 	options: Option[];
 	criteria: Criterion[];
@@ -46,6 +86,8 @@ export interface CachedWorkbench {
 	requirements: SubjectRequirementItem[];
 	requirementsUnresolvedRefs: string[];
 	requirementsDossierPresent: boolean;
+	driftAlerts?: SubjectDriftAlerts | null;
+	driftEvents?: SubjectDriftEventItem[];
 }
 
 export interface CachedCascade {

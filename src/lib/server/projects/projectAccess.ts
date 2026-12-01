@@ -12,40 +12,23 @@ export async function getAccessibleProjectIds(session: Session): Promise<Set<str
 		return null;
 	}
 
-	const [memberships, engagements] = await Promise.all([
-		prisma.projectMember.findMany({
-			where: { userId: session.user.id },
-			select: { projectId: true }
-		}),
-		prisma.engagement.findMany({
-			select: { id: true, participants: true }
-		})
-	]);
-
-	const allowed = new Set<string>(memberships.map((m) => m.projectId));
 	const email = session.user.email?.toLowerCase();
+	const memberships = await prisma.projectMember.findMany({
+		where: {
+			OR: [
+				{ userId: session.user.id },
+				...(email ? [{ email }] : [])
+			]
+		},
+		select: { projectId: true }
+	});
 
-	if (email) {
-		for (const eng of engagements) {
-			if (!eng.participants) continue;
-			try {
-				const participants = JSON.parse(eng.participants) as Array<{ email?: string }>;
-				if (Array.isArray(participants) && participants.some((p) => p.email?.toLowerCase() === email)) {
-					allowed.add(eng.id);
-				}
-			} catch {
-				// participants illisibles : ignoré
-			}
-		}
-	}
-
-	return allowed;
+	return new Set<string>(memberships.map((m) => m.projectId));
 }
 
 /**
- * Accès d'un utilisateur connecté à un projet : admin, membre (compte rattaché au projet) ou participant de
- * l'engagement retrouvé par son e-mail. Les participants sont saisis à la création de l'espace sans compte :
- * l'e-mail est le seul lien fiable entre les deux (#61).
+ * Accès d'un utilisateur connecté à un projet : admin ou membre `ProjectMember` (rattaché par userId ou par e-mail
+ * pour les participants saisis avant création de compte, #61 / #386).
  */
 export async function authorizeProjectAccess(event: RequestEvent, projectId: string) {
 	const session = event.locals?.session;
@@ -53,25 +36,19 @@ export async function authorizeProjectAccess(event: RequestEvent, projectId: str
 		return { error: json({ status: 'error', error: 'Non authentifié : session requise' }, { status: 401 }) };
 	}
 	const project = await prisma.project.findUnique({ where: { id: projectId }, include: { members: true } });
-	const engagement = await prisma.engagement.findUnique({ where: { id: projectId }, select: { participants: true } });
-	if (!project && !engagement) {
+	if (!project || project.status === 'deleted') {
 		return { error: json({ status: 'error', error: `Projet ${projectId} introuvable` }, { status: 404 }) };
 	}
-	if (session.user.role === 'admin' || project?.members.some((m) => m.userId === session.user.id)) {
+	const email = session.user.email?.toLowerCase();
+	if (
+		session.user.role === 'admin' ||
+		project.members.some(
+			(m) => m.userId === session.user.id || (email && m.email?.toLowerCase() === email)
+		)
+	) {
 		return { session, project };
 	}
 
-	const email = session.user.email?.toLowerCase();
-	if (email && engagement?.participants) {
-		try {
-			const participants = JSON.parse(engagement.participants || '[]') as Array<{ email?: string }>;
-			if (participants.some((p) => p.email?.toLowerCase() === email)) {
-				return { session, project };
-			}
-		} catch {
-			// participants illisibles : accès refusé ci-dessous
-		}
-	}
 	return { error: json({ status: 'error', error: 'forbidden', reason: 'Réservé aux membres du projet' }, { status: 403 }) };
 }
 

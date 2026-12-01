@@ -92,7 +92,7 @@ describe('Issue #76 — Gestion centralisée des comptes (compte, rôle applicat
         OR: [{ id: { in: createdUserIds } }, { email: { in: [testEmail1, testEmail2] } }]
       }
     });
-    await prisma.engagement.deleteMany({ where: { id: testEngagementId } });
+    await prisma.project.deleteMany({ where: { id: testEngagementId } });
     await prisma.resource.deleteMany({
       where: {
         type: 'audit:admin_account',
@@ -115,15 +115,14 @@ describe('Issue #76 — Gestion centralisée des comptes (compte, rôle applicat
   });
 
   it('2. Détecte les responsables du registre LLMOps sans adresse e-mail (ex: @data-protection-officer) et la couverture par domaine', async () => {
-    await prisma.engagement.create({
+    await prisma.project.create({
       data: {
         id: testEngagementId,
         title: 'Espace Test #76',
         shortName: 'T76',
         type: 'project_rfp',
         badge: 'TEST',
-        description: 'Engagement de test pour les rôles par espace',
-        participants: '[]'
+        description: 'Engagement de test pour les rôles par espace'
       }
     });
 

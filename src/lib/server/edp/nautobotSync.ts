@@ -1,44 +1,70 @@
-import { summarizeSyncPlan, type SyncPlanEntry } from './traceMarkers.js';
-import type { MultiAxisHydratedInventory } from './refinementCoverageTypes.js';
+import {
+  buildTraceCustomFields,
+  summarizeSyncPlan,
+  type SyncPlanEntry
+} from './traceMarkers.js';
+import type { MultiAxisHydratedInventory } from './refinementCoverage.js';
+import {
+  buildOobVrfPayload,
+  planOobVrfEntries,
+  resolvePlannedInterfaceVrfId
+} from './oobVrfReconciliation.js';
 import {
   DEFAULT_NAUTOBOT_URL,
+  belongsToProjectScope,
   cidrToNetworkPrefix,
+  ensureRealizationCustomFields,
   ensureTraceCustomFields,
   getOrCreateByQuery,
   isSkippedUnmarked,
   mapNautobotInterfaceType,
   nbFetch,
   normalizeProjectScope,
+  normalizeVpnDhGroupChoices,
+  normalizeVpnEncryptionChoices,
+  payloadAlreadyApplied,
   projectTagName,
+  resolveProjectNautobotOptions,
+  resolveProjectTagFilter,
   scopedNautobotName,
   toZoneTagName,
+  unscopeNautobotName,
   vpnObjectLogicalNames,
+  writeIntentObject,
   type NautobotClientOptions,
-  type NautobotSyncSummary
+  type NautobotDriftContext,
+  type NautobotLivePullResult,
+  type NautobotSyncSummary,
+  type ResolvedProjectTagFilter
 } from './nautobotClient.js';
 
 export {
   belongsToProjectScope,
+  ensureRealizationCustomFields,
   normalizeProjectScope,
+  normalizeVpnDhGroupChoices,
+  normalizeVpnEncryptionChoices,
   payloadAlreadyApplied,
   projectTagName,
   resolveProjectNautobotOptions,
+  resolveProjectTagFilter,
   scopedNautobotName,
   unscopeNautobotName,
   vpnObjectLogicalNames,
   type NautobotClientOptions,
   type NautobotDriftContext,
   type NautobotLivePullResult,
-  type NautobotSyncSummary
-} from './nautobotClient.js';
+  type NautobotSyncSummary,
+  type ResolvedProjectTagFilter
+};
 export { pullLiveInventoryFromNautobot } from './nautobotLivePull.js';
 
 /**
  * Synchronise de manière idempotente l'inventaire hydraté multi-axes et son graphe de réconciliation
  * (Tenants partenaires, Provider, CircuitType, Circuits, Terminaisons A/Z,
- * objets natifs du module VPN Nautobot 2.2+ : `vpn.IKEProposal`, `vpn.IPSecProposal`, `vpn.VPNProfile`, `vpn.VPNTunnel`,
+ * objets natifs du module VPN Nautobot 3.x : `vpn.VPNPhase1Policy`, `vpn.VPNPhase2Policy`, `vpn.VPNProfile`, `vpn.VPNTunnel`,
  * VLAN et préfixes IP des liens, équipements externes et nœuds de médiation déclarés par le graphe,
- * et serveurs Bare-Metal Sylva) dans l'instance Nautobot 2.x active.
+ * et serveurs Bare-Metal Sylva) dans l'instance Nautobot 3.x active.
  * Un graphe de réconciliation vide (aucune feuille d'ontologie liée n'en déclare) ne produit aucun de ces objets.
  */
 export async function syncHydratedInventoryToNautobot(
@@ -115,20 +141,45 @@ export async function syncHydratedInventoryToNautobot(
   };
   const ensuredFields = await ensureTraceCustomFields(clientOpts);
   summary.errors.push(...ensuredFields.errors);
-  const clauseTags = satisfiedClauses.map((c) => ({
-    name: c.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100),
-    slug: c.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 100)
-  }));
+  const ensuredRealizationFields = await ensureRealizationCustomFields(clientOpts);
+  summary.errors.push(...ensuredRealizationFields.errors);
+  const clauseTags: Array<{ name: string }> = [];
+  for (const c of satisfiedClauses) {
+    const tagName = c.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
+    if (!tagName) continue;
+    try {
+      await getOrCreateByQuery(
+        '/api/extras/tags/',
+        `name=${encodeURIComponent(tagName)}`,
+        {
+          name: tagName,
+          color: '607d8b',
+          content_types: ['dcim.device', 'circuits.circuit'],
+          description: `Clause satisfaite Archinex (${c})`
+        },
+        false,
+        clientOpts
+      );
+      clauseTags.push({ name: tagName });
+    } catch (e: any) {
+      summary.errors.push(`Tag clause ${tagName}: ${e.message}`);
+    }
+  }
 
   try {
     // 0. Récupérer les référentiels de base Nautobot (Status Active/Planned, Location pop-valmondois, Namespace Global)
     const statusesRes = await nbFetch('/api/extras/statuses/?limit=50', {}, clientOpts);
     const statusPlannedObj = statusesRes.results?.find((s: any) => s.name === 'Planned');
     const statusPlanned = statusPlannedObj?.id || 'Planned';
+    const supportsVrfStatus =
+      Array.isArray(statusPlannedObj?.content_types) &&
+      statusPlannedObj.content_types.some(
+        (ct: unknown) => String(ct).toLowerCase() === 'ipam.vrf'
+      );
     const statusActive =
       statusesRes.results?.find((s: any) => s.name === 'Active')?.id || 'Active';
 
-    // S'assurer que le statut "Planned" autorise également ipam.vlan, ipam.prefix et ipam.ipaddress dans Nautobot 2.x
+    // S'assurer que le statut "Planned" autorise également ipam.vlan, ipam.prefix, ipam.ipaddress et vpn.vpntunnel dans Nautobot 3.x
     if (statusPlannedObj?.id) {
       const existingStatusTypes: string[] = Array.isArray(statusPlannedObj.content_types)
         ? statusPlannedObj.content_types
@@ -210,21 +261,36 @@ export async function syncHydratedInventoryToNautobot(
     let projectVlanGroupId: string | undefined;
     if (scope) {
       const vgName = `vg-${scope}`;
+      const vgBasePayload: Record<string, unknown> = {
+        name: vgName,
+        description: `VLAN Group isolé pour le projet ${scope}`
+      };
       try {
         const vgObj = await getOrCreateByQuery(
           '/api/ipam/vlan-groups/',
           `name=${encodeURIComponent(vgName)}`,
-          {
-            name: vgName,
-            ...(defaultLocationId ? { location: defaultLocationId } : {}),
-            description: `VLAN Group isolé pour le projet ${scope}`
-          },
+          defaultLocationId ? { ...vgBasePayload, location: defaultLocationId } : vgBasePayload,
           true,
           clientOpts
         );
         if (vgObj?.id) projectVlanGroupId = String(vgObj.id);
       } catch {
-        // Optionnel selon la version/mock Nautobot
+        // Nautobot 3.x : LocationType("Site") peut refuser ipam.vlangroup (HTTP 400).
+        // Dans ce cas, on retente sans `location` pour garantir l'isolation VLAN du projet.
+        if (defaultLocationId) {
+          try {
+            const vgObj = await getOrCreateByQuery(
+              '/api/ipam/vlan-groups/',
+              `name=${encodeURIComponent(vgName)}`,
+              vgBasePayload,
+              true,
+              clientOpts
+            );
+            if (vgObj?.id) projectVlanGroupId = String(vgObj.id);
+          } catch {
+            // Optionnel selon la version/mock Nautobot
+          }
+        }
       }
     }
 
@@ -242,6 +308,8 @@ export async function syncHydratedInventoryToNautobot(
               'dcim.device',
               'ipam.prefix',
               'ipam.vrf',
+              'ipam.vlan',
+              'ipam.ipaddress',
               'circuits.circuit',
               'tenancy.tenant',
               'vpn.vpntunnel'
@@ -384,6 +452,37 @@ export async function syncHydratedInventoryToNautobot(
       }
     }
 
+    const oobVrfIdMap = new Map<string, string>();
+    for (const spec of planOobVrfEntries(hydrated)) {
+      const { vrfName, payload } = buildOobVrfPayload(spec, {
+        scope,
+        defaultNamespaceId,
+        pivotTenantUuid,
+        tags: withProjectTags([]),
+        statusPlanned,
+        supportsVrfStatus
+      });
+      try {
+        const vrfQuery =
+          scope && defaultNamespaceId
+            ? `name=${encodeURIComponent(vrfName)}&namespace=${encodeURIComponent(defaultNamespaceId)}`
+            : `name=${encodeURIComponent(vrfName)}`;
+        const vrfObj = await getOrCreateByQuery(
+          '/api/ipam/vrfs/',
+          vrfQuery,
+          payload,
+          true,
+          clientOpts
+        );
+        if (vrfObj?.id) {
+          oobVrfIdMap.set(spec.logicalName, String(vrfObj.id));
+          summary.vrfsSynced++;
+        }
+      } catch (e: any) {
+        summary.errors.push(`OOB VRF ${vrfName}: ${e.message}`);
+      }
+    }
+
     // 2. Synchronisation du Provider, CircuitType, Circuit & CircuitTerminations A/Z (objets déclarés par le graphe)
     if (rg?.ip_underlay_links && rg.ip_underlay_links.length > 0) {
       try {
@@ -511,6 +610,7 @@ export async function syncHydratedInventoryToNautobot(
               } else if (defaultLocationId) {
                 vlanPayload.location = defaultLocationId;
               }
+              if (projectTag) vlanPayload.tags = [projectTag];
 
               const vlanQuery = projectVlanGroupId
                 ? `vid=${link.vlan_id}&vlan_group=${encodeURIComponent(projectVlanGroupId)}`
@@ -696,7 +796,7 @@ export async function syncHydratedInventoryToNautobot(
       const syncDeviceInterfacesAndIps = async (
         deviceId: string,
         deviceName: string,
-        ifaces: Array<{ name: string; type: string; ip?: string }>,
+        ifaces: Array<{ name: string; type: string; ip?: string; vrf?: string }>,
         zoneHints: string[],
         profileLabel: string
       ): Promise<void> => {
@@ -709,20 +809,24 @@ export async function syncHydratedInventoryToNautobot(
             const ifaceName = String(iface.name);
             const ifaceType = String(iface.type || 'data');
             const isMgmt = ifaceType.toLowerCase() === 'management' || ifaceType.toLowerCase() === 'oob';
+            const ifaceVrfId = resolvePlannedInterfaceVrfId(iface, oobVrfIdMap, zoneVrfId);
+            const ifacePayload: Record<string, unknown> = {
+              device: deviceId,
+              name: ifaceName,
+              type: mapNautobotInterfaceType(ifaceType),
+              mgmt_only: isMgmt,
+              enabled: true,
+              status: statusPlanned,
+              description: isCapacitySizing
+                ? `Interface ${ifaceType} (${profileLabel}) [Planned-Capacity : IP différée au LLD]`
+                : `Interface ${ifaceType} (${profileLabel})`
+            };
+            if (ifaceVrfId) ifacePayload.vrf = ifaceVrfId;
+
             const ifaceObj = await getOrCreateByQuery(
               '/api/dcim/interfaces/',
               `device_id=${deviceId}&name=${encodeURIComponent(ifaceName)}`,
-              {
-                device: deviceId,
-                name: ifaceName,
-                type: mapNautobotInterfaceType(ifaceType),
-                mgmt_only: isMgmt,
-                enabled: true,
-                status: statusPlanned,
-                description: isCapacitySizing
-                  ? `Interface ${ifaceType} (${profileLabel}) [Planned-Capacity : IP différée au LLD]`
-                  : `Interface ${ifaceType} (${profileLabel})`
-              },
+              ifacePayload,
               true,
               clientOpts
             );
@@ -744,7 +848,6 @@ export async function syncHydratedInventoryToNautobot(
                 };
                 if (defaultNamespaceId) pfxPayload.namespace = defaultNamespaceId;
                 if (pivotTenantUuid) pfxPayload.tenant = pivotTenantUuid;
-                if (!isMgmt && zoneVrfId) pfxPayload.vrf = zoneVrfId;
                 if (projectTag) pfxPayload.tags = [projectTag];
 
                 const devPfxQuery =
@@ -761,6 +864,20 @@ export async function syncHydratedInventoryToNautobot(
                 if (pfxObj?.id) {
                   syncedPrefixes.add(netPrefix);
                   summary.prefixesSynced++;
+                  const targetPrefixVrfId = ifaceVrfId || (!isMgmt ? zoneVrfId : undefined);
+                  if (targetPrefixVrfId) {
+                    try {
+                      await getOrCreateByQuery(
+                        '/api/ipam/vrf-prefix-assignments/',
+                        `vrf=${encodeURIComponent(targetPrefixVrfId)}&prefix=${encodeURIComponent(String(pfxObj.id))}`,
+                        { vrf: targetPrefixVrfId, prefix: String(pfxObj.id) },
+                        false,
+                        clientOpts
+                      );
+                    } catch {
+                      // Meilleur effort : certains mocks ou versions Nautobot n'exposent pas vrf-prefix-assignments
+                    }
+                  }
                 }
               }
 
@@ -771,6 +888,7 @@ export async function syncHydratedInventoryToNautobot(
                 description: `Adresse ${ifaceType} sur ${deviceName}:${ifaceName}`
               };
               if (defaultNamespaceId) ipPayload.namespace = defaultNamespaceId;
+              if (projectTag) ipPayload.tags = [projectTag];
 
               const ipQuery =
                 scope && defaultNamespaceId
@@ -869,7 +987,7 @@ export async function syncHydratedInventoryToNautobot(
             summary.devicesSynced++;
 
             const rawIfaces = Array.isArray(dev.interfaces)
-              ? (dev.interfaces as Array<{ name: string; type: string; ip?: string }>)
+              ? (dev.interfaces as Array<{ name: string; type: string; ip?: string; vrf?: string }>)
               : [];
             const ifacesToSync = [...rawIfaces];
             if (dev.oob_ip && !ifacesToSync.some((i) => i.type === 'management' || i.name === 'oob0')) {
@@ -998,8 +1116,8 @@ export async function syncHydratedInventoryToNautobot(
       }
     }
 
-    // 5. Module VPN Natif Nautobot 2.2+ (Issue #240) :
-    //    Instanciation idempotente de vpn.IKEProposal, vpn.IPSecProposal, vpn.VPNProfile et vpn.VPNTunnel
+    // 5. Module VPN Natif Nautobot 3.x (`nautobot.vpn`, #240, #454) :
+    //    Instanciation idempotente de vpn.VPNPhase1Policy, vpn.VPNPhase2Policy, vpn.VPNProfile (+ assignments) et vpn.VPNTunnel
     if (rg?.ipsec_tunnels && rg.ipsec_tunnels.length > 0) {
       for (const tun of rg.ipsec_tunnels) {
         try {
@@ -1012,41 +1130,57 @@ export async function syncHydratedInventoryToNautobot(
           const vpnProfName = scopedNautobotName(vpnNames.profile, scope, 100);
           const cipherSuite = String(tun.cipher_suite || 'unspecified');
           const dhGroup = String(tun.pfs_dh_group || 'unspecified');
+          const encChoices = normalizeVpnEncryptionChoices(cipherSuite);
+          const dhChoices = normalizeVpnDhGroupChoices(dhGroup);
 
-          // 5a. vpn.IKEProposal
-          const ikeProposal = await getOrCreateByQuery(
-            '/api/vpn/ike-proposals/',
+          // 5a. vpn.VPNPhase1Policy
+          const phase1Payload: Record<string, unknown> = {
+            name: ikePropName,
+            ike_version: 'IKEv2',
+            aggressive_mode: false,
+            authentication_method: 'Certificate',
+            integrity_algorithm: ['SHA384'],
+            dh_group: dhChoices,
+            lifetime_seconds: 28800,
+            description: `IKEv2 Phase 1 Policy du tunnel ${logicalTunId} — ${cipherSuite} / ${dhGroup}`
+          };
+          if (encChoices.length > 0) {
+            phase1Payload.encryption_algorithm = encChoices;
+          }
+          if (pivotTenantUuid) {
+            phase1Payload.tenant = pivotTenantUuid;
+          }
+          const phase1Policy = await getOrCreateByQuery(
+            '/api/vpn/vpn-phase-1-policies/',
             `name=${encodeURIComponent(ikePropName)}`,
-            {
-              name: ikePropName,
-              authentication_method: 'Certificate',
-              encryption_algorithm: cipherSuite,
-              authentication_algorithm: 'HMAC-SHA2-384',
-              group: '20',
-              sa_lifetime: 28800,
-              description: `IKEv2 Proposal du tunnel ${logicalTunId} — ${cipherSuite} / ${dhGroup}`
-            },
+            phase1Payload,
             true,
             clientOpts
           );
 
-          // 5b. vpn.IPSecProposal
-          const ipsecProposal = await getOrCreateByQuery(
-            '/api/vpn/ipsec-proposals/',
+          // 5b. vpn.VPNPhase2Policy
+          const phase2Payload: Record<string, unknown> = {
+            name: ipsecPropName,
+            integrity_algorithm: ['SHA384'],
+            pfs_group: dhChoices,
+            lifetime: 3600,
+            description: `IPsec ESP Phase 2 Policy du tunnel ${logicalTunId} — ${cipherSuite}`
+          };
+          if (encChoices.length > 0) {
+            phase2Payload.encryption_algorithm = encChoices;
+          }
+          if (pivotTenantUuid) {
+            phase2Payload.tenant = pivotTenantUuid;
+          }
+          const phase2Policy = await getOrCreateByQuery(
+            '/api/vpn/vpn-phase-2-policies/',
             `name=${encodeURIComponent(ipsecPropName)}`,
-            {
-              name: ipsecPropName,
-              protocol: 'ESP',
-              encryption_algorithm: cipherSuite,
-              authentication_algorithm: 'HMAC-SHA2-384',
-              sa_lifetime_seconds: 3600,
-              description: `IPsec ESP Proposal du tunnel ${logicalTunId} — ${cipherSuite}`
-            },
+            phase2Payload,
             true,
             clientOpts
           );
 
-          // 5c. vpn.VPNProfile
+          // 5c. vpn.VPNProfile + assignments Phase 1 / Phase 2
           const vpnProfilePayload: Record<string, unknown> = {
             name: vpnProfName,
             description: `Profil VPN du tunnel ${logicalTunId} (${cipherSuite}, PFS ${dhGroup})`,
@@ -1054,12 +1188,6 @@ export async function syncHydratedInventoryToNautobot(
             keepalive_interval: Number(tun.dpd_timeout_sec || 10),
             keepalive_retries: 3
           };
-          if (ikeProposal?.id) {
-            vpnProfilePayload.ike_proposals = [ikeProposal.id];
-          }
-          if (ipsecProposal?.id) {
-            vpnProfilePayload.ipsec_proposals = [ipsecProposal.id];
-          }
           if (pivotTenantUuid) {
             vpnProfilePayload.tenant = pivotTenantUuid;
           }
@@ -1071,6 +1199,34 @@ export async function syncHydratedInventoryToNautobot(
             true,
             clientOpts
           );
+
+          if (vpnProfile?.id && phase1Policy?.id) {
+            await getOrCreateByQuery(
+              '/api/vpn/vpn-profile-phase-1-policy-assignments/',
+              `vpn_profile=${encodeURIComponent(String(vpnProfile.id))}&vpn_phase1_policy=${encodeURIComponent(String(phase1Policy.id))}`,
+              {
+                vpn_profile: vpnProfile.id,
+                vpn_phase1_policy: phase1Policy.id,
+                weight: 100
+              },
+              false,
+              clientOpts
+            );
+          }
+
+          if (vpnProfile?.id && phase2Policy?.id) {
+            await getOrCreateByQuery(
+              '/api/vpn/vpn-profile-phase-2-policy-assignments/',
+              `vpn_profile=${encodeURIComponent(String(vpnProfile.id))}&vpn_phase2_policy=${encodeURIComponent(String(phase2Policy.id))}`,
+              {
+                vpn_profile: vpnProfile.id,
+                vpn_phase2_policy: phase2Policy.id,
+                weight: 100
+              },
+              false,
+              clientOpts
+            );
+          }
 
           // 5d. vpn.VPNTunnel
           const tunnelPayload: Record<string, unknown> = {
@@ -1114,4 +1270,3 @@ export async function syncHydratedInventoryToNautobot(
   summary.planSummary = summarizeSyncPlan(planSink);
   return summary;
 }
-

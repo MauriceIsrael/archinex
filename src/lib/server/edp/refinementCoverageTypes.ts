@@ -195,6 +195,10 @@ export interface LldHydrationOverrides {
   interfacesCount?: number;
   oamIsolationLevel?: string;
   oamBastionRequired?: boolean;
+  /** Simule un accès direct à la zone OAM hors bastion. */
+  oamDirectAccessOutsideBastion?: boolean;
+  /** Chemins d'accès explicites vers les zones de sécurité (remplace la génération nominale). */
+  accessPaths?: AccessPathEntry[];
   /** Simule un plan OOB qui partage le réseau des données (interface de gestion hors de la VRF OOB dédiée). */
   oobSharedNetwork?: boolean;
   stagingIsoprod?: boolean;
@@ -286,6 +290,24 @@ export {
   findLeavesRequiringReconciliationGraph
 } from './reconciliationGraph';
 
+export interface AccessPathEntry {
+  id: string;
+  source: string;
+  target_zone: string;
+  target_zone_urn: string;
+  via_bastion: boolean;
+  direct: boolean;
+  bastion_ref?: string;
+  protocol?: string;
+}
+
+export interface OracleRuleProjectionGap {
+  urn: string;
+  reason: 'missing_entity' | 'missing_projections' | 'missing_rule_parameters';
+  rules: string[];
+  missingParameters?: string[];
+}
+
 export interface MultiAxisHydratedInventory {
   planning_granularity?: PlanningGranularity;
   planning_stage_label?: PlanningStageLabel;
@@ -294,6 +316,8 @@ export interface MultiAxisHydratedInventory {
   k8s_manifests: Array<Record<string, unknown>>;
   sylva_workload_cluster_values?: Record<string, unknown>;
   security_zones: Array<Record<string, unknown>>;
+  /** Chemins d'accès d'administration vers les zones de sécurité (preuve du passage par bastion). */
+  access_paths?: AccessPathEntry[];
   /** Segments OOB (VRF dédiée au plan hors-bande) déclarés par la feuille OOB ; vide si la feuille n'est pas liée. */
   oob_segments: Array<{ name: string; vrf: string; dhcp_isolated: boolean }>;
   environments: Array<Record<string, unknown>>;

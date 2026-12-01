@@ -15,6 +15,7 @@ import {
   type TogafDomainId
 } from '../../domain/edp/togafTaxonomy.js';
 import {
+  type AccessPathEntry,
   type AxisActivationReason,
   type AxisActivationSource,
   type AxisCoverageItem,
@@ -33,6 +34,7 @@ import {
   type MultiAxisHydratedInventory,
   type MultiAxisOracleEvaluationResult,
   type MultiAxisOracleViolation,
+  type OracleRuleProjectionGap,
   type OracleVerdictSource,
   type PlanningGranularity,
   type PlanningStageLabel,
@@ -59,6 +61,7 @@ import {
 } from './refinementConceptMatcher.js';
 
 export type {
+  AccessPathEntry,
   AxisActivationReason,
   AxisActivationSource,
   AxisCoverageItem,
@@ -77,6 +80,7 @@ export type {
   MultiAxisHydratedInventory,
   MultiAxisOracleEvaluationResult,
   MultiAxisOracleViolation,
+  OracleRuleProjectionGap,
   OracleVerdictSource,
   PlanningGranularity,
   PlanningStageLabel,
@@ -103,7 +107,8 @@ export { composeMultiAxisHydration } from './refinementMultiAxisHydration.js';
 export {
   computeRefinementCoverageAsync,
   decomposeIntentionClausesAsync,
-  evaluateMultiAxisOracle
+  evaluateMultiAxisOracle,
+  findLeavesWithOracleRulesWithoutProjections
 } from './refinementOracleEvaluator.js';
 
 export function computeRefinementCoverage(

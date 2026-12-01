@@ -1,4 +1,8 @@
 import { prisma } from '../prisma.js';
+import {
+  isAuthorizedDriftActorRole,
+  normalizeDriftActorRole
+} from '../../domain/edp/driftLifecycle.js';
 
 export class InvariantViolationError extends Error {
   constructor(message: string) {
@@ -19,8 +23,27 @@ export const AUTHORIZED_VALIDATOR_ROLES = new Set([
   'Domain Expert Architect',
   'Enterprise Architect',
   'Solution Architect',
-  'Security Architect'
+  'Security Architect',
+  'lead_architect',
+  'domain_expert',
+  'domain_expert_architect',
+  'enterprise_architect',
+  'solution_architect',
+  'security_architect',
+  'infra_expert_architect',
+  'network_architect',
+  'cloud_architect',
+  'data_architect',
+  'domain_architect',
+  'decider'
 ]);
+
+export function isAuthorizedValidatorRole(role: string | null | undefined): boolean {
+  if (!role) return false;
+  if (AUTHORIZED_VALIDATOR_ROLES.has(role)) return true;
+  const normalized = normalizeDriftActorRole(role);
+  return AUTHORIZED_VALIDATOR_ROLES.has(normalized) || isAuthorizedDriftActorRole(normalized);
+}
 
 export interface EdpPackageInput {
   id: string;
@@ -58,7 +81,7 @@ export async function saveEdpPackage(data: EdpPackageInput) {
           'Invariant II : Un EDP produit par un LLM (llm-derived) ne peut jamais porter le statut "validated" sans un validateur humain habilité.'
         );
       }
-      if (!AUTHORIZED_VALIDATOR_ROLES.has(data.validatorRole)) {
+      if (!isAuthorizedValidatorRole(data.validatorRole)) {
         throw new UnauthorizedRoleError(
           `Invariant VII : Le rôle "${data.validatorRole}" n'est pas habilité à valider un EDP.`
         );
@@ -156,7 +179,7 @@ export async function transitionEdpStatus(options: TransitionStatusOptions) {
       );
     }
 
-    if (!AUTHORIZED_VALIDATOR_ROLES.has(options.userRole)) {
+    if (!isAuthorizedValidatorRole(options.userRole)) {
       throw new UnauthorizedRoleError(
         `Invariant VII : Le rôle "${options.userRole}" n'a pas l'autorité requise pour homologuer ou valider un EDP.`
       );
@@ -169,16 +192,59 @@ export async function transitionEdpStatus(options: TransitionStatusOptions) {
     }
   }
 
-  return await (prisma as any).executableDecisionPackage.update({
+  const updated = await (prisma as any).executableDecisionPackage.update({
     where: { id: options.id },
     data: {
       status: options.newStatus,
       validatorId: options.newStatus === 'validated' ? options.userId : existing.validatorId,
       validatorRole: options.newStatus === 'validated' ? options.userRole : existing.validatorRole,
       validatedAt: options.newStatus === 'validated' ? new Date() : existing.validatedAt,
-      staleReason: options.newStatus === 'stale' ? options.reason || 'Transition manuelle vers stale' : existing.staleReason
+      staleReason:
+        options.newStatus === 'stale'
+          ? options.reason || 'Transition manuelle vers stale'
+          : options.newStatus === 'validated'
+            ? null
+            : existing.staleReason
     }
   });
+
+  if (options.newStatus === 'stale' || options.newStatus === 'retracted' || options.newStatus === 'validated') {
+    try {
+      const subject = await (prisma as any).subject?.findUnique({
+        where: { id: existing.subjectId },
+        select: { projectId: true }
+      });
+      if (subject?.projectId && (prisma as any).domainEvent?.create) {
+        await (prisma as any).domainEvent.create({
+          data: {
+            projectId: subject.projectId,
+            entityType: 'edp',
+            entityId: updated.id,
+            type:
+              options.newStatus === 'stale'
+                ? 'EDP_MARKED_STALE'
+                : options.newStatus === 'retracted'
+                  ? 'EDP_RETRACTED'
+                  : 'EDP_VALIDATED',
+            actorId: options.userId || 'system',
+            actorRole: options.userRole || 'system',
+            productionMode: options.userId ? 'human-authored' : 'system',
+            payload: JSON.stringify({
+              edpId: updated.id,
+              decisionId: updated.decisionId,
+              subjectId: updated.subjectId,
+              status: updated.status,
+              staleReason: updated.staleReason
+            })
+          }
+        });
+      }
+    } catch {
+      // Non bloquant si le sujet n'est pas matérialisé en base (tests contractuels isolés)
+    }
+  }
+
+  return updated;
 }
 
 /**

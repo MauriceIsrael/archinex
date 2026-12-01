@@ -70,14 +70,20 @@
 			onCriteriaChanged={(newCrit) => {
 				criteria = [...newCrit];
 				onSyncCache();
+				void onReloadContext();
+				void deliberationStore.refreshSubjectFromServer(subjectId, projectId);
 			}}
 			onOptionsChanged={(newOpts) => {
 				options = [...newOpts];
 				onSyncCache();
+				void onReloadContext();
+				void deliberationStore.refreshSubjectFromServer(subjectId, projectId);
 			}}
 			onEvaluationsChanged={(newEvals) => {
 				evaluations = [...newEvals];
 				onSyncCache();
+				void onReloadContext();
+				void deliberationStore.refreshSubjectFromServer(subjectId, projectId);
 			}}
 			onDecisionMade={() => {
 				void onReloadContext();

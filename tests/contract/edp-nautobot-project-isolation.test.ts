@@ -8,6 +8,8 @@ import {
   syncHydratedInventoryToNautobot,
   pullLiveInventoryFromNautobot,
   resolveProjectNautobotOptions,
+  resolveProjectTagFilter,
+  projectTagName,
   normalizeProjectScope,
   scopedNautobotName,
   unscopeNautobotName
@@ -46,9 +48,11 @@ function createInMemoryNautobotFetch() {
     '/api/dcim/platforms/': [],
     '/api/dcim/devices/': [],
     '/api/dcim/interfaces/': [],
-    '/api/vpn/ike-proposals/': [],
-    '/api/vpn/ipsec-proposals/': [],
+    '/api/vpn/vpn-phase-1-policies/': [],
+    '/api/vpn/vpn-phase-2-policies/': [],
     '/api/vpn/vpn-profiles/': [],
+    '/api/vpn/vpn-profile-phase-1-policy-assignments/': [],
+    '/api/vpn/vpn-profile-phase-2-policy-assignments/': [],
     '/api/vpn/vpn-tunnels/': []
   };
 
@@ -61,7 +65,7 @@ function createInMemoryNautobotFetch() {
     const method = (init?.method || 'GET').toUpperCase();
 
     if (path === '/api/status/') {
-      return new Response(JSON.stringify({ 'nautobot-version': '2.3.0' }), { status: 200 });
+      return new Response(JSON.stringify({ 'nautobot-version': '3.2.10' }), { status: 200 });
     }
 
     // PATCH /api/.../<id>/
@@ -82,27 +86,81 @@ function createInMemoryNautobotFetch() {
     const list = store[path] || (store[path] = []);
 
     if (method === 'GET') {
+      // Simule STRICT_FILTERING = True de Nautobot 3.x : `tag` (singulier) et `custom-fields?key=` sont rejetés en HTTP 400
+      if (url.searchParams.has('tag')) {
+        return new Response(JSON.stringify({ tag: ['Unknown filter field'] }), { status: 400 });
+      }
+      if (path === '/api/extras/custom-fields/' && url.searchParams.has('key')) {
+        return new Response(JSON.stringify({ key: ['Unknown filter field'] }), { status: 400 });
+      }
       let results = [...list];
-      const tag = url.searchParams.get('tag');
-      if (tag) {
+      const tagsParam = url.searchParams.get('tags');
+      if (tagsParam) {
+        const knownTags = store['/api/extras/tags/'] || [];
+        const matchedTag = knownTags.find((t) => String(t.name) === tagsParam);
+        const pathToContentType: Record<string, string> = {
+          '/api/tenancy/tenants/': 'tenancy.tenant',
+          '/api/dcim/devices/': 'dcim.device',
+          '/api/circuits/circuits/': 'circuits.circuit',
+          '/api/ipam/prefixes/': 'ipam.prefix',
+          '/api/ipam/vlans/': 'ipam.vlan',
+          '/api/ipam/ip-addresses/': 'ipam.ipaddress',
+          '/api/vpn/vpn-tunnels/': 'vpn.vpntunnel'
+        };
+        const expectedCt = pathToContentType[path];
+        const allowedForModel =
+          !expectedCt ||
+          !Array.isArray(matchedTag?.content_types) ||
+          matchedTag.content_types.includes(expectedCt);
+        if (!matchedTag || !allowedForModel) {
+          return new Response(
+            JSON.stringify({
+              tags: [`Select a valid choice. ${tagsParam} is not one of the available choices.`]
+            }),
+            { status: 400 }
+          );
+        }
         results = results.filter((r) =>
-          Array.isArray(r.tags) && r.tags.some((t: any) => t?.name === tag || t === tag)
+          Array.isArray(r.tags) && r.tags.some((t: any) => t?.name === tagsParam || t === tagsParam)
         );
       }
-      for (const key of ['name', 'cid', 'model', 'vid', 'prefix', 'address', 'namespace', 'vlan_group', 'device_id', 'circuit', 'term_side']) {
+      for (const key of ['name', 'cid', 'model', 'vid', 'prefix', 'address', 'namespace', 'vlan_group', 'device_id', 'circuit', 'term_side', 'vpn_profile', 'vpn_phase1_policy', 'vpn_phase2_policy']) {
         const val = url.searchParams.get(key);
         if (val !== null) {
           results = results.filter((r) => String(r[key]) === val);
         }
       }
+      // Simule fidèlement Nautobot 3.x depth=0 vs depth=1 sur les relations imbriquées
+      const isDepth1 = url.searchParams.get('depth') === '1';
       if (path === '/api/dcim/devices/') {
         results = results.map((r) => {
           const dt = store['/api/dcim/device-types/'].find((x) => x.id === r.device_type);
           const st = store['/api/extras/statuses/'].find((x) => x.id === r.status);
           return {
             ...r,
-            device_type: dt ? { id: dt.id, model: dt.model } : r.device_type,
-            status: st ? { id: st.id, value: st.name.toLowerCase(), name: st.name } : r.status
+            device_type: dt
+              ? isDepth1
+                ? { id: dt.id, model: dt.model }
+                : { id: dt.id, object_type: 'dcim.devicetype', url: `http://localhost:8080/api/dcim/device-types/${dt.id}/` }
+              : r.device_type,
+            status: st
+              ? isDepth1
+                ? { id: st.id, value: st.name.toLowerCase(), name: st.name }
+                : { id: st.id, object_type: 'extras.status', url: `http://localhost:8080/api/extras/statuses/${st.id}/` }
+              : r.status
+          };
+        });
+      }
+      if (path === '/api/circuits/circuits/') {
+        results = results.map((r) => {
+          const ten = r.tenant ? store['/api/tenancy/tenants/'].find((x) => x.id === r.tenant) : null;
+          return {
+            ...r,
+            tenant: ten
+              ? isDepth1
+                ? { id: ten.id, name: ten.name, display: ten.name }
+                : { id: ten.id, object_type: 'tenancy.tenant', url: `http://localhost:8080/api/tenancy/tenants/${ten.id}/` }
+              : r.tenant
           };
         });
       }
@@ -122,7 +180,7 @@ function createInMemoryNautobotFetch() {
   return { store, fetchImpl };
 }
 
-describe('EDP Nautobot 2.x Multi-Project Isolation & Per-Project Configuration', () => {
+describe('EDP Nautobot 3.x Multi-Project Isolation & Per-Project Configuration', () => {
   it('résout le scope logique sur instance partagée et le désactive par défaut sur instance dédiée', () => {
     const shared = resolveProjectNautobotOptions({
       id: 'proj_abc123',
@@ -255,5 +313,134 @@ describe('EDP Nautobot 2.x Multi-Project Isolation & Per-Project Configuration',
     expect(pullBeta.inventory.reconciliation_graph?.service_mediation_flows?.[0]?.tenant_ref).not.toBe(
       'ORPHAN_NO_TENANT'
     );
+
+    // Vérifier que le tag projet créé couvre bien ipam.vlan et ipam.ipaddress
+    const alphaTag = store['/api/extras/tags/'].find((t) => t.name === projectTagName('proj-alpha'));
+    expect(alphaTag).toBeDefined();
+    expect(alphaTag!.content_types).toContain('ipam.vlan');
+    expect(alphaTag!.content_types).toContain('ipam.ipaddress');
+  });
+
+  it('utilise le filtre Nautobot 3.x `tags` (pluriel) et tolère un tag projet inexistant sans HTTP 400', async () => {
+    const { store, fetchImpl } = createInMemoryNautobotFetch();
+
+    // Avant toute synchro, le tag `project-nouveau` n'existe pas encore dans Nautobot
+    const absent = await resolveProjectTagFilter('nouveau', {
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      fetchImpl
+    });
+    expect(absent.exists).toBe(false);
+    expect(absent.forModel('dcim.device')).toBe('');
+
+    // Pull sur un projet encore non synchronisé : aucun HTTP 400 malgré STRICT_FILTERING
+    const pullEmpty = await pullLiveInventoryFromNautobot(
+      {
+        subject_id: 'sub_empty',
+        nautobot_planned_devices: []
+      } as any,
+      {
+        baseUrl: 'http://localhost:8080',
+        token: 'tok',
+        projectScope: 'nouveau',
+        fetchImpl
+      }
+    );
+    expect(pullEmpty.reachable).toBe(true);
+    expect(pullEmpty.errors).toEqual([]);
+
+    // Une fois le tag présent avec un sous-ensemble de content_types, forModel respecte content_types
+    store['/api/extras/tags/'].push({
+      id: 'tag-nouveau',
+      name: 'project-nouveau',
+      content_types: ['dcim.device', 'tenancy.tenant']
+    });
+    const present = await resolveProjectTagFilter('nouveau', {
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      fetchImpl
+    });
+    expect(present.exists).toBe(true);
+    expect(present.forModel('dcim.device')).toBe('&tags=project-nouveau');
+    expect(present.forModel('ipam.vlan')).toBe('');
+  });
+
+  it('retente la création du VLAN group projet sans `location` si Nautobot 3.x rejette LocationType("Site") en HTTP 400', async () => {
+    const catalog = await loadOntologyCatalog({ includeRuntimeOverlay: true });
+    const coverage = computeRefinementCoverage(
+      {
+        subjectId: 'sub_vg_fallback',
+        title: 'Interconnexion IPsec & VLAN group sans location',
+        problem: 'Garantir l’isolation VLAN quand LocationType("Site") refuse ipam.vlangroup',
+        decisionText: 'Substrat Bare-Metal Sylva, OOB Redfish, chiffrement IPsec ESP AES-256-GCM',
+        autoBindFromText: true
+      },
+      catalog
+    );
+    const hydrated = composeMultiAxisHydration('sub_vg_fallback', coverage.composedBindings, catalog, {});
+
+    const { store, fetchImpl: baseFetch } = createInMemoryNautobotFetch();
+    const vgPostPayloads: Array<Record<string, any>> = [];
+    const strictLocationFetch: typeof fetch = async (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/ipam/vlan-groups/' && method === 'POST') {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        vgPostPayloads.push(body);
+        if (body.location) {
+          return new Response(
+            JSON.stringify({
+              location: ['VLAN groups may not associate to locations of type "Site".']
+            }),
+            { status: 400 }
+          );
+        }
+      }
+      if (url.pathname.startsWith('/api/ipam/vlan-groups/') && method === 'PATCH') {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (body.location) {
+          return new Response(
+            JSON.stringify({
+              location: ['VLAN groups may not associate to locations of type "Site".']
+            }),
+            { status: 400 }
+          );
+        }
+      }
+      return baseFetch(input, init);
+    };
+
+    const summary1 = await syncHydratedInventoryToNautobot(hydrated, {
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      projectScope: 'proj-vg-fallback',
+      fetchImpl: strictLocationFetch
+    });
+
+    expect(summary1.reachable).toBe(true);
+    expect(summary1.errors).toEqual([]);
+    expect(summary1.vlansSynced).toBeGreaterThanOrEqual(1);
+    expect(vgPostPayloads).toHaveLength(2);
+    expect(vgPostPayloads[0].location).toBe('loc-1');
+    expect(vgPostPayloads[1].location).toBeUndefined();
+
+    const vgList = store['/api/ipam/vlan-groups/'];
+    expect(vgList).toHaveLength(1);
+    expect(vgList[0].name).toBe('vg-proj-vg-fallback');
+    expect(vgList[0].location).toBeUndefined();
+
+    const vlans = store['/api/ipam/vlans/'];
+    expect(vlans.length).toBeGreaterThanOrEqual(1);
+    expect(vlans[0].vlan_group).toBe(vgList[0].id);
+
+    // 2e synchro : idempotente et sans erreur malgré l'absence de `location` sur le VLAN group
+    const summary2 = await syncHydratedInventoryToNautobot(hydrated, {
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      projectScope: 'proj-vg-fallback',
+      fetchImpl: strictLocationFetch
+    });
+    expect(summary2.errors).toEqual([]);
+    expect(store['/api/ipam/vlan-groups/']).toHaveLength(1);
   });
 });

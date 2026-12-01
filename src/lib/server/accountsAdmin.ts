@@ -162,30 +162,32 @@ export async function loadCentralizedAccountsView(
   actorEmail?: string,
   client: LLMOpsClient = llmopsClient
 ): Promise<CentralizedAccountsView> {
-  const [users, engagements, ownersRegistry] = await Promise.all([
+  const [users, projects, ownersRegistry] = await Promise.all([
     prisma.user.findMany({
       include: { kbProfile: true },
       orderBy: { createdAt: 'desc' }
     }),
-    prisma.engagement.findMany({
+    prisma.project.findMany({
+      where: { status: { not: 'deleted' } },
+      include: { members: true },
       orderBy: { updatedAt: 'desc' }
     }),
     client.getOwners(actorEmail)
   ]);
 
-  const workspaces: WorkspaceSummary[] = engagements.map((e) => ({
-    id: e.id,
-    title: e.title,
-    shortName: e.shortName,
-    status: e.status
+  const workspaces: WorkspaceSummary[] = projects.map((p) => ({
+    id: p.id,
+    title: p.title,
+    shortName: p.shortName,
+    status: p.status
   }));
 
-  // Indexer les participants par engagement
-  const engagementParticipants = engagements.map((eng) => ({
-    id: eng.id,
-    title: eng.title,
-    shortName: eng.shortName,
-    participants: parseJsonSafe<ProjectParticipant[]>(eng.participants, [])
+  // Indexer les membres par projet
+  const projectMemberships = projects.map((proj) => ({
+    id: proj.id,
+    title: proj.title,
+    shortName: proj.shortName,
+    members: proj.members
   }));
 
   // Indexer le registre LLMOps par e-mail et par handle
@@ -226,21 +228,21 @@ export async function loadCentralizedAccountsView(
       }
     }
 
-    // Rôles par espace (engagement)
+    // Rôles par espace (projet relationnel)
     const workspaceRoles: AccountWorkspaceRole[] = [];
-    for (const eng of engagementParticipants) {
-      const match = eng.participants.find(
-        (part) =>
-          (part.email && part.email.trim().toLowerCase() === emailNorm) ||
-          part.id === u.id
+    for (const proj of projectMemberships) {
+      const match = proj.members.find(
+        (m) =>
+          (m.email && m.email.trim().toLowerCase() === emailNorm) ||
+          m.userId === u.id
       );
       if (match && match.role) {
         workspaceRoles.push({
-          engagementId: eng.id,
-          engagementTitle: eng.title,
-          engagementShortName: eng.shortName,
-          role: match.role,
-          isLead: Boolean(match.isLead || match.role === 'lead_architect')
+          engagementId: proj.id,
+          engagementTitle: proj.title,
+          engagementShortName: proj.shortName,
+          role: match.role as ArchitectRole,
+          isLead: match.role === 'lead_architect'
         });
       }
     }
@@ -414,76 +416,63 @@ export async function loadCentralizedAccountsView(
 }
 
 /**
- * Synchronise les rôles d'une personne dans chaque espace (Engagement.participants + ProjectMember)
+ * Synchronise les rôles d'une personne dans chaque espace (ProjectMember, source unique relationnelle #386)
  */
 export async function syncUserWorkspaceRoles(
   user: { id: string; name: string; email: string },
   workspaceRoles: Record<string, ArchitectRole | 'none' | null>
 ): Promise<void> {
   const emailNorm = user.email.trim().toLowerCase();
-  const engagementIds = Object.keys(workspaceRoles);
-  if (engagementIds.length === 0) return;
+  const projectIds = Object.keys(workspaceRoles);
+  if (projectIds.length === 0) return;
 
-  for (const engId of engagementIds) {
-    const desiredRole = workspaceRoles[engId];
-    const eng = await prisma.engagement.findUnique({ where: { id: engId } });
-    if (!eng) continue;
-
-    const participants = parseJsonSafe<ProjectParticipant[]>(eng.participants, []);
-    const existingIdx = participants.findIndex(
-      (p) =>
-        (p.email && p.email.trim().toLowerCase() === emailNorm) || p.id === user.id
-    );
+  for (const projectId of projectIds) {
+    const desiredRole = workspaceRoles[projectId];
+    const proj = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!proj) continue;
 
     if (!desiredRole || desiredRole === 'none') {
-      if (existingIdx !== -1) {
-        participants.splice(existingIdx, 1);
-        await prisma.engagement.update({
-          where: { id: engId },
-          data: { participants: JSON.stringify(participants) }
-        });
-      }
-      // Supprimer aussi de ProjectMember si le projet existe
       await prisma.projectMember
         .deleteMany({
-          where: { projectId: engId, userId: user.id }
+          where: {
+            projectId,
+            OR: [{ userId: user.id }, { email: emailNorm }]
+          }
         })
         .catch(() => {});
     } else {
-      const updatedParticipant: ProjectParticipant = {
-        id: existingIdx !== -1 ? participants[existingIdx].id : user.id,
-        name: user.name,
-        email: emailNorm,
-        role: desiredRole,
-        isLead: desiredRole === 'lead_architect'
-      };
-      if (existingIdx !== -1) {
-        participants[existingIdx] = updatedParticipant;
-      } else {
-        participants.push(updatedParticipant);
-      }
-      await prisma.engagement.update({
-        where: { id: engId },
-        data: { participants: JSON.stringify(participants) }
+      const existingByEmail = await prisma.projectMember.findFirst({
+        where: { projectId, email: emailNorm, userId: { not: user.id } }
       });
-
-      // Synchroniser ProjectMember si le Project normalisé existe
-      const proj = await prisma.project.findUnique({ where: { id: engId } });
-      if (proj) {
+      if (existingByEmail) {
+        await prisma.projectMember.update({
+          where: { id: existingByEmail.id },
+          data: {
+            userId: user.id,
+            name: user.name,
+            email: emailNorm,
+            role: desiredRole
+          }
+        });
+      } else {
         await prisma.projectMember.upsert({
           where: {
             projectId_userId: {
-              projectId: engId,
+              projectId,
               userId: user.id
             }
           },
           create: {
-            projectId: engId,
+            projectId,
             userId: user.id,
+            name: user.name,
+            email: emailNorm,
             role: desiredRole,
             domains: '[]'
           },
           update: {
+            name: user.name,
+            email: emailNorm,
             role: desiredRole
           }
         });

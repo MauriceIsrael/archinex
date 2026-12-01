@@ -2,6 +2,7 @@
 	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 	import type { MaturitySubject } from '$lib/domain/maturityBoard';
 	import { formatMaturityLevel, getMaturityBadgeClass } from '$lib/domain/debate';
+	import { isDecidedMaturityLevel } from '$lib/domain/phaseNavigation';
 	import { partitionSubjectsByParts, type SubjectPart } from '$lib/domain/subjectPartitioning';
 	import {
 		AlertCircle,
@@ -187,7 +188,7 @@
 					? 'bg-amber-600 text-white font-semibold shadow-2xs'
 					: 'bg-muted text-muted-foreground hover:text-foreground'}"
 			>
-				À arbitrer ({partSubjects.filter((s) => s.level < 'L3').length})
+				À arbitrer ({partSubjects.filter((s) => !isDecidedMaturityLevel(s.level)).length})
 			</button>
 			<button
 				type="button"
@@ -196,7 +197,7 @@
 					? 'bg-emerald-600 text-white font-semibold shadow-2xs'
 					: 'bg-muted text-muted-foreground hover:text-foreground'}"
 			>
-				Actés L3+ ({partSubjects.filter((s) => s.level >= 'L3').length})
+				Actés L3+ ({partSubjects.filter((s) => isDecidedMaturityLevel(s.level)).length})
 			</button>
 		</div>
 	</div>

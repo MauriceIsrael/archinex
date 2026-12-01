@@ -9,6 +9,7 @@
 
 import { prisma } from '../prisma';
 import { listDriftFindings } from './driftService';
+import { reopenExpiredWaivedFindings } from './driftLifecycleService.js';
 import { resolveProjectNautobotOptions } from './nautobotSync';
 import type { DriftFindingRecord } from './driftTypes';
 import {
@@ -19,11 +20,13 @@ import {
   type ReconciliationHealthStatus
 } from '../../domain/edp/driftMetrics.js';
 import {
+  applyConnectorSilenceToRealizationItem,
   buildNautobotObjectUrl,
   summarizeRealizationItems,
   type RealizationCounts,
   type RealizationItem
 } from '../../domain/edp/realizationStatus.js';
+import type { CoveragePlannedObject } from '../../domain/coverageModel.js';
 
 const DEFAULT_NAUTOBOT_URL = process.env.NAUTOBOT_URL || 'http://localhost:8080';
 
@@ -123,6 +126,8 @@ export async function getProjectDriftOverview(
   const db = options.db ?? prisma;
   const now = options.now ?? new Date();
   const nowMs = now.getTime();
+
+  await reopenExpiredWaivedFindings(projectId, now, db);
 
   const [project, stateRow, allFindings, subjects, recentRunsRows] = await Promise.all([
     db.project.findUnique({
@@ -230,22 +235,25 @@ export async function getProjectDriftOverview(
   );
   const isUnverified = postureEval.posture === 'unverified';
   const realizationItems: RealizationItem[] = rawRealizationItems.map((item) => {
+    const evaluated = isUnverified
+      ? item
+      : applyConnectorSilenceToRealizationItem(item, { connectorSilentDays, now });
     const url =
-      item.nautobotUrl ||
+      evaluated.nautobotUrl ||
       buildNautobotObjectUrl(nautobotBaseUrl, {
-        type: item.objectType,
-        id: item.objectId,
-        name: item.objectName
+        type: evaluated.objectType,
+        id: evaluated.objectId,
+        name: evaluated.objectName
       });
-    if (isUnverified && item.state !== 'unverified') {
+    if (isUnverified && evaluated.state !== 'unverified') {
       return {
-        ...item,
+        ...evaluated,
         state: 'unverified',
         reason: postureEval.reason,
         nautobotUrl: url
       };
     }
-    return { ...item, nautobotUrl: url };
+    return { ...evaluated, nautobotUrl: url };
   });
 
   const realizationSummary = summarizeRealizationItems(realizationItems);
@@ -318,4 +326,205 @@ export async function getProjectRealizationCoverage(
     summary: overview.realization.summary,
     items: overview.realization.items
   };
+}
+
+function extractRawPlannedRefsFromEdp(edpContent: string): Array<{ id: string; kind: string; label: string; url?: string }> {
+  let parsed: Record<string, any>;
+  try {
+    parsed = JSON.parse(edpContent) as Record<string, any>;
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== 'object') return [];
+
+  if (Array.isArray(parsed.nautobotPlan) && parsed.nautobotPlan.length > 0) {
+    return parsed.nautobotPlan.map((item: any, idx: number) => ({
+      id: String(item?.id || `nb-plan-${idx}`),
+      kind: String(item?.kind || 'nautobot_object'),
+      label: String(item?.label || item?.id || `Objet ${idx + 1}`),
+      ...(typeof item?.url === 'string' && item.url ? { url: item.url } : {})
+    }));
+  }
+
+  const inv = parsed.hydratedInventory;
+  if (!inv || typeof inv !== 'object') return [];
+
+  if (Array.isArray(inv.resolved_components) && inv.resolved_components.length > 0) {
+    return inv.resolved_components.map((c: any, idx: number) => ({
+      id: String(c?.id || c?.name || `comp-${idx}`),
+      kind: String(c?.kind || 'component'),
+      label: String(c?.name || c?.id || `Composant ${idx + 1}`),
+      ...(typeof c?.nautobotUrl === 'string' && c.nautobotUrl ? { url: c.nautobotUrl } : {})
+    }));
+  }
+
+  const refs: Array<{ id: string; kind: string; label: string }> = [];
+  const pushItem = (id: unknown, kind: string, label: unknown) => {
+    const cleanId = String(id || '').trim();
+    const cleanLabel = String(label || id || '').trim();
+    if (!cleanId && !cleanLabel) return;
+    refs.push({ id: cleanId || cleanLabel, kind, label: cleanLabel || cleanId });
+  };
+
+  if (Array.isArray(inv.nautobot_planned_devices)) {
+    for (const d of inv.nautobot_planned_devices) {
+      pushItem(d?.id || d?.name, 'dcim.device', d?.name || d?.id);
+    }
+  }
+  const tenants = [
+    ...(Array.isArray(inv.tenants) ? inv.tenants : []),
+    ...(Array.isArray(inv.reconciliation_graph?.partner_organizations)
+      ? inv.reconciliation_graph.partner_organizations
+      : [])
+  ];
+  for (const t of tenants) {
+    pushItem(t?.id || t?.name, 'tenancy.tenant', t?.name || t?.id);
+  }
+  const prefixes = Array.isArray(inv.ipam_prefixes)
+    ? inv.ipam_prefixes
+    : Array.isArray(inv.prefixes)
+      ? inv.prefixes
+      : [];
+  for (const p of prefixes) {
+    pushItem(p?.id || p?.prefix || p?.cidr, 'ipam.prefix', p?.prefix || p?.cidr || p?.id);
+  }
+  const vlans = Array.isArray(inv.vlans)
+    ? inv.vlans
+    : Array.isArray(inv.ipam_vlans)
+      ? inv.ipam_vlans
+      : [];
+  for (const v of vlans) {
+    pushItem(v?.id || v?.name || v?.vid, 'ipam.vlan', v?.name || v?.vid || v?.id);
+  }
+  if (Array.isArray(inv.ip_addresses)) {
+    for (const ip of inv.ip_addresses) {
+      pushItem(ip?.id || ip?.address || ip?.ip, 'ipam.ipaddress', ip?.address || ip?.ip || ip?.id);
+    }
+  }
+  return refs;
+}
+
+/**
+ * Réconcilie les objets planifiés d'un EDP contre l'état de réalisation Nautobot (#399 / #402).
+ * Ne fait JAMAIS confiance au booléen brut `realizedProven` stocké dans le JSON de l'EDP :
+ * un objet n'est `realizedProven: true` que si la réconciliation est vérifiée, l'état est
+ * `realized_proven`, `evidence_ref` est non vide et `realized_revision` concorde.
+ */
+export function resolveCoveragePlannedObjectsForEdp(
+  edpContent: string,
+  edpMeta: { subjectId: string; revision: number },
+  realizationCoverage: ProjectRealizationCoverage
+): CoveragePlannedObject[] {
+  const subjectItems = realizationCoverage.items.filter(
+    (item) => item.subjectId === edpMeta.subjectId
+  );
+  const byKey = new Map<string, RealizationItem>();
+  const untypedByKey = new Map<string, RealizationItem>();
+  for (const item of subjectItems) {
+    const itemType = String(item.objectType || '').trim().toLowerCase();
+    const cleanId = item.objectId ? item.objectId.trim().toLowerCase() : '';
+    const cleanName = item.objectName ? item.objectName.trim().toLowerCase() : '';
+    if (itemType) {
+      if (cleanId) byKey.set(`${itemType}|${cleanId}`, item);
+      if (cleanName) byKey.set(`${itemType}|${cleanName}`, item);
+    } else {
+      if (cleanId) untypedByKey.set(cleanId, item);
+      if (cleanName) untypedByKey.set(cleanName, item);
+    }
+  }
+
+  const rawRefs = extractRawPlannedRefsFromEdp(edpContent);
+  const toCoverageObj = (
+    base: { id: string; kind: string; label: string; url?: string },
+    matched?: RealizationItem
+  ): CoveragePlannedObject => {
+    if (!realizationCoverage.verified) {
+      return {
+        id: base.id,
+        kind: base.kind,
+        label: base.label,
+        url: matched?.nautobotUrl ?? base.url,
+        realizedProven: false,
+        realizedAt: null,
+        realizationState: 'unverified',
+        evidenceRef: null,
+        realizedRevision: null
+      };
+    }
+
+    if (!matched) {
+      return {
+        id: base.id,
+        kind: base.kind,
+        label: base.label,
+        url: base.url,
+        realizedProven: false,
+        realizedAt: null,
+        realizationState: 'planned',
+        evidenceRef: null,
+        realizedRevision: null
+      };
+    }
+
+    const expectedRevision = edpMeta.revision;
+    const snapshotRevisionMatchesEdp =
+      matched.decisionRevision === null || matched.decisionRevision === edpMeta.revision;
+    const hasEvidence = Boolean(matched.evidence.evidenceRef?.trim());
+    const revisionMatches =
+      snapshotRevisionMatchesEdp &&
+      matched.evidence.realizedRevision !== null &&
+      matched.evidence.realizedRevision === expectedRevision;
+    const isProven =
+      matched.state === 'realized_proven' && hasEvidence && revisionMatches;
+
+    return {
+      id: base.id,
+      kind: base.kind,
+      label: base.label,
+      url: matched.nautobotUrl ?? base.url,
+      realizedProven: isProven,
+      realizedAt: isProven ? matched.evidence.realizedAt : null,
+      realizationState: isProven
+        ? 'realized_proven'
+        : matched.state === 'realized_proven'
+          ? 'declared_unproven'
+          : matched.state,
+      evidenceRef: matched.evidence.evidenceRef,
+      realizedRevision: matched.evidence.realizedRevision
+    };
+  };
+
+  if (rawRefs.length === 0) {
+    return subjectItems.map((item) =>
+      toCoverageObj(
+        {
+          id: item.objectId,
+          kind: item.objectType,
+          label: item.objectName,
+          ...(item.nautobotUrl ? { url: item.nautobotUrl } : {})
+        },
+        item
+      )
+    );
+  }
+
+  return rawRefs.map((ref) => {
+    const cleanKind = ref.kind.trim().toLowerCase();
+    const cleanId = ref.id.trim().toLowerCase();
+    const cleanLabel = ref.label.trim().toLowerCase();
+    const typedMatch = cleanKind
+      ? (byKey.get(`${cleanKind}|${cleanId}`) ?? byKey.get(`${cleanKind}|${cleanLabel}`))
+      : undefined;
+    const untypedCandidate = typedMatch
+      ? undefined
+      : (untypedByKey.get(cleanId) ?? untypedByKey.get(cleanLabel));
+    const matched =
+      typedMatch ??
+      (untypedCandidate &&
+      (!untypedCandidate.objectType?.trim() ||
+        untypedCandidate.objectType.trim().toLowerCase() === cleanKind)
+        ? untypedCandidate
+        : undefined);
+    return toCoverageObj(ref, matched);
+  });
 }

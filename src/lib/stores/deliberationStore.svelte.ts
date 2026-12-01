@@ -4,6 +4,8 @@ import type { RequirementAuditInput } from '$lib/domain/requirementAudit';
 import type { MaturityLevel, ArchitectRole, Statement } from '$lib/types/epistemic';
 import type { TelegraphicDraft } from '$lib/domain/telegraphic';
 import type { Decision, Option } from '$lib/domain/options';
+import type { MaturityComputationResult } from '$lib/domain/maturityRules';
+import type { MaturityTransitionsReport } from '$lib/domain/maturityCriteria';
 import {
 	sortMaturityBoard,
 	resolveSubjectArbitration,
@@ -186,6 +188,7 @@ class DeliberationStore {
 		this.currentUser = user;
 		if (!user) {
 			this.engagements = [];
+			this.subjectMaturityReports = {};
 			this.isHydratedFromDb = false;
 			return;
 		}
@@ -227,6 +230,21 @@ class DeliberationStore {
 	>({});
 	detailedSpecs = $state<Record<string, string>>({});
 	resolvedPatterns = $state<Record<string, ArchitectureProjectionPattern>>({});
+	/**
+	 * Cache autoritaire de maturité calculée côté serveur par sujet (#386).
+	 * Tous les écrans (En-tête, Stepper, Tableau, Carte d'arbitrage) lisent ce même état.
+	 */
+	subjectMaturityReports = $state<
+		Record<
+			string,
+			{
+				level: MaturityLevel;
+				awaitingReview: boolean;
+				maturityResult: MaturityComputationResult | null;
+				criteriaReport: MaturityTransitionsReport | null;
+			}
+		>
+	>({});
 	selectedStatementForWhy = $state<Statement | null>(null);
 	isFreezeDialogOpen = $state<boolean>(false);
 	isWhyInspectorOpen = $state<boolean>(false);
@@ -254,6 +272,11 @@ class DeliberationStore {
 	docEngineUrl = $state<string>('http://localhost:3001');
 	docStudioUrl = $state<string>('http://localhost:5174');
 	isCheckingDocEngine = $state<boolean>(false);
+
+	// État d'intégration IP Flow Manager (Référentiel des flux réseau)
+	ipfmStatus = $state<'idle' | 'connected' | 'offline' | 'checking'>('idle');
+	ipfmUrl = $state<string>('http://localhost:8001');
+	isCheckingIpfm = $state<boolean>(false);
 
 	private engagementCache: Record<
 		string,
@@ -365,6 +388,7 @@ class DeliberationStore {
 		}
 
 		this.activeEngagementId = targetId;
+		this.subjectMaturityReports = {};
 		this.syncRoleWithWorkspace();
 		if (typeof window !== 'undefined') {
 			try {
@@ -432,6 +456,7 @@ class DeliberationStore {
 	initFromDb(engagements: EngagementProfile[], commonDocs: CorpusDocument[]) {
 		this.isHydratedFromDb = true;
 		untrack(() => {
+			this.subjectMaturityReports = {};
 			if (engagements && engagements.length > 0) {
 				// Normaliser les sujets à la frontière serveur -> store (snake_case / camelCase / valeurs par défaut)
 				const normalizedEngagements = engagements.map((e) => ({
@@ -867,6 +892,57 @@ class DeliberationStore {
 	}
 
 	/**
+	 * Applique atomiquement l'instantané de maturité retourné par le serveur (#386) :
+	 * met à jour `subjects[i].level`, `awaiting_review`, `drafts[id].maturity` et `subjectMaturityReports[id]`.
+	 */
+	applyServerMaturity(
+		subjectId: string,
+		payload: {
+			level?: MaturityLevel;
+			maturityLevel?: MaturityLevel;
+			subjectLevel?: MaturityLevel;
+			awaitingReview?: boolean;
+			deliberationStatus?: string;
+			maturityResult?: MaturityComputationResult | null;
+			criteriaReport?: MaturityTransitionsReport | null;
+		}
+	) {
+		const resolvedLevel =
+			payload.level ??
+			payload.subjectLevel ??
+			payload.maturityLevel ??
+			payload.maturityResult?.level ??
+			payload.criteriaReport?.displayedLevel;
+		if (!resolvedLevel) return;
+
+		const awaitingReview =
+			typeof payload.awaitingReview === 'boolean'
+				? payload.awaitingReview
+				: payload.deliberationStatus === 'awaiting_review'
+					? true
+					: Boolean(payload.maturityResult?.awaitingReview);
+
+		const prev = this.subjectMaturityReports[subjectId];
+		this.subjectMaturityReports = {
+			...this.subjectMaturityReports,
+			[subjectId]: {
+				level: resolvedLevel,
+				awaitingReview,
+				maturityResult:
+					payload.maturityResult !== undefined ? payload.maturityResult : (prev?.maturityResult ?? null),
+				criteriaReport:
+					payload.criteriaReport !== undefined ? payload.criteriaReport : (prev?.criteriaReport ?? null)
+			}
+		};
+
+		this.applyServerSubjectLevel(
+			subjectId,
+			resolvedLevel,
+			awaitingReview ? 'awaiting_review' : payload.deliberationStatus
+		);
+	}
+
+	/**
 	 * Reporte dans la liste des sujets le niveau qu'en connaît le serveur, qui fait foi : décision formelle,
 	 * affirmation par un décideur distinct, etc. À appeler après toute action du panneau central qui l'a changé.
 	 */
@@ -898,8 +974,17 @@ class DeliberationStore {
 		try {
 			const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/subjects/${encodeURIComponent(subjectId)}`);
 			if (!res.ok) return;
-			const { subject } = await res.json();
-			if (subject?.maturityLevel) this.applyServerSubjectLevel(subjectId, subject.maturityLevel, subject.deliberationStatus);
+			const data = await res.json();
+			const subject = data?.subject;
+			if (subject?.maturityLevel || data?.maturityResult || data?.criteriaReport) {
+				this.applyServerMaturity(subjectId, {
+					maturityLevel: subject?.maturityLevel,
+					awaitingReview: subject?.awaitingReview,
+					deliberationStatus: subject?.deliberationStatus,
+					maturityResult: data?.maturityResult,
+					criteriaReport: data?.criteriaReport
+				});
+			}
 		} catch {
 			// la liste sera resynchronisée au prochain chargement de l'espace
 		}
@@ -1108,17 +1193,10 @@ class DeliberationStore {
 			parentSubjectName: parent.name
 		});
 
-		// Faire évoluer le sujet parent à L2_decomposed
-		parent.level = 'L2_decomposed';
-		parent.last_transition_date = new Date().toISOString();
-		if (this.drafts[parentId]) {
-			this.drafts[parentId].maturity = 'L2_decomposed';
+		// Synchronisation de la maturité depuis le serveur après scission (#386 : jamais d'écrasement JSON client)
+		if (this.activeEngagement?.id) {
+			void this.refreshSubjectFromServer(parentId, this.activeEngagement.id);
 		}
-
-		// Enregistrer et persister
-		this.activeEngagement.subjects = $state.snapshot(this.subjects);
-		this.activeEngagement.drafts = $state.snapshot(this.drafts);
-		this.persistCustomState();
 
 		this.logNotification(
 			`✂️ Macro-sujet "${parent.name}" scindé en 2 sous-problèmes : "${childA.name}" (${refA}) et "${childB.name}" (${refB})`,
@@ -1417,11 +1495,12 @@ class DeliberationStore {
 		}
 
 		// 1. Affectation réactive de la variante B au brouillon
+		const inMemoryOnly = typeof window === 'undefined';
 		this.drafts = {
 			...this.drafts,
 			[subjectId]: {
 				...draft,
-				maturity: 'L2_decomposed',
+				...(inMemoryOnly ? { maturity: 'L2_decomposed' } : {}),
 				variante_b: {
 					title: cleanTitle,
 					cost_delta: cleanCost,
@@ -1430,10 +1509,12 @@ class DeliberationStore {
 			}
 		};
 
-		// 2. Si le sujet était en L0 ou L1, il passe en L2_decomposed car il y a confrontation d'options
-		const targetSubject = this.subjects.find((s) => s.id === subjectId);
-		if (targetSubject && (targetSubject.level === 'L0_named' || targetSubject.level === 'L1_framed')) {
-			targetSubject.level = 'L2_decomposed';
+		// 2. Fallback purement en mémoire pour tests unitaires sans serveur
+		if (inMemoryOnly) {
+			const targetSubject = this.subjects.find((s) => s.id === subjectId);
+			if (targetSubject && (targetSubject.level === 'L0_named' || targetSubject.level === 'L1_framed')) {
+				targetSubject.level = 'L2_decomposed';
+			}
 		}
 
 		// 3. Consignation de l'énoncé auditable
@@ -1721,6 +1802,13 @@ class DeliberationStore {
 					decision: dData?.decision ?? null,
 					options: Array.isArray(oData) ? oData : (oData?.options ?? [])
 				};
+				if (dData?.maturityResult || dData?.subjectLevel) {
+					this.applyServerMaturity(subjectId, {
+						subjectLevel: dData.subjectLevel,
+						awaitingReview: dData.awaitingReview,
+						maturityResult: dData.maturityResult
+					});
+				}
 			}
 
 			const prevEdp = this.edpContexts[subjectId];
@@ -1967,6 +2055,46 @@ class DeliberationStore {
 		}
 	}
 
+	async checkIpfm(
+		options: { silent?: boolean; customFetch?: typeof fetch } = {}
+	): Promise<{ connected: boolean; url: string; error?: string }> {
+		this.isCheckingIpfm = true;
+		this.ipfmStatus = 'checking';
+		try {
+			const fetcher = options.customFetch || (typeof window !== 'undefined' ? window.fetch.bind(window) : fetch);
+			const res = await fetcher('/api/ipfm/health');
+			if (!res.ok) {
+				throw new Error(`Erreur HTTP ${res.status}`);
+			}
+			const data = await res.json();
+			const isAvailable = Boolean(data.ipfm?.available);
+			this.ipfmStatus = isAvailable ? 'connected' : 'offline';
+			if (data.ipfm?.url) this.ipfmUrl = data.ipfm.url;
+
+			if (!options.silent) {
+				if (isAvailable) {
+					this.logNotification(`IP Flow Manager prêt (${this.ipfmUrl}) · Import ARM & Réalité Nautobot actifs`, 'success');
+				} else {
+					this.logNotification(
+						`IP Flow Manager hors ligne (${this.ipfmUrl}) : vérifiez uvicorn sur IP-flow-mngt.`,
+						'warning'
+					);
+				}
+			}
+
+			return { connected: isAvailable, url: this.ipfmUrl };
+		} catch (err: unknown) {
+			this.ipfmStatus = 'offline';
+			const msg = err instanceof Error ? err.message : 'Erreur de connexion';
+			if (!options.silent) {
+				this.logNotification(`IP Flow Manager indisponible (${this.ipfmUrl})`, 'warning');
+			}
+			return { connected: false, url: this.ipfmUrl, error: msg };
+		} finally {
+			this.isCheckingIpfm = false;
+		}
+	}
+
 	/**
 	 * Acter directement une réponse factuelle, de gouvernance ou organisationnelle (Fast-track)
 	 * Idéal pour les questions de processus ou de gouvernance ne nécessitant pas de débat contradictoire.
@@ -2040,7 +2168,8 @@ class DeliberationStore {
 	}
 
 	/**
-	 * Change le niveau de maturité d'un sujet (ex: passage à L2_decomposed lors de l'élicitation)
+	 * @deprecated Fallback en mémoire uniquement pour les tests unitaires sans serveur (#386).
+	 * Ne jamais appeler depuis l'UI connectée à un projet (la maturité provient exclusivement du serveur).
 	 */
 	setSubjectLevel(subjectId: string, level: MaturityLevel) {
 		const subj = this.subjects.find((s) => s.id === subjectId);
@@ -2056,7 +2185,6 @@ class DeliberationStore {
 			if (draft) {
 				draft.maturity = level;
 			}
-			this.persistCustomState();
 		}
 	}
 

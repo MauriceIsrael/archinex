@@ -217,6 +217,56 @@ violations contains v if {
 	}
 }
 
+is_oam_access_path(path, oam_urn, _oam_zone_ids) if {
+	object.get(path, "target_zone_urn", "") == oam_urn
+}
+
+is_oam_access_path(path, _oam_urn, oam_zone_ids) if {
+	object.get(path, "target_zone", "") in oam_zone_ids
+}
+
+is_direct_outside_bastion(path) if {
+	object.get(path, "via_bastion", false) != true
+}
+
+is_direct_outside_bastion(path) if {
+	object.get(path, "direct", false) == true
+}
+
+is_direct_outside_bastion(path) if {
+	ref := object.get(path, "bastion_ref", "")
+	not is_string(ref)
+}
+
+is_direct_outside_bastion(path) if {
+	ref := object.get(path, "bastion_ref", "")
+	is_string(ref)
+	trim_space(ref) == ""
+}
+
+violations contains v if {
+	oam_proj := data.ontology.security_zone_oam
+	oam_proj.bastion_required == true
+	oam_zone_ids := {z.zone_id | some z in object.get(input, "security_zones", []); z.urn == oam_proj.urn}
+	some path in object.get(input, "access_paths", [])
+	is_oam_access_path(path, oam_proj.urn, oam_zone_ids)
+	is_direct_outside_bastion(path)
+	v := {
+		"rule": "data.archinex.edp.multiaxis.deny_direct_oam_access_outside_bastion",
+		"axis": "urn:archinex:ontology:axis:security_zoning",
+		"message": sprintf("Accès direct à la zone OAM '%v' détecté hors bastion (%v -> %v, via_bastion=%v, direct=%v, bastion_ref='%v')", [
+			object.get(path, "target_zone", oam_proj.urn),
+			object.get(path, "source", "unknown"),
+			object.get(path, "id", "path"),
+			object.get(path, "via_bastion", false),
+			object.get(path, "direct", false),
+			object.get(path, "bastion_ref", ""),
+		]),
+		"violated_clause_urn": get_clause_urn(oam_proj, "urn:archinex:kb:clause:nis2:oam_strict_bastion"),
+		"violated_requirement_id": get_req_id(oam_proj, ""),
+	}
+}
+
 # ==============================================================================
 # AXE 4 : FIDÉLITÉ & PARITÉ DES ENVIRONNEMENTS (data.ontology.platform_env_iso_prod_3tiers)
 # ==============================================================================
@@ -1005,6 +1055,16 @@ insufficient_inputs contains msg if {
 	count(object.get(rg, "ipsec_tunnels", [])) == 0
 	count(object.get(rg, "service_mediation_flows", [])) == 0
 	msg := "Graphe de réconciliation vide : aucune instance projet fournie (ipsec_tunnels, service_mediation_flows) pour évaluer l'axe wan_interco_encryption."
+}
+
+insufficient_inputs contains msg if {
+	oam_proj := object.get(data.ontology, "security_zone_oam", null)
+	oam_proj != null
+	oam_proj.bastion_required == true
+	oam_zone_ids := {z.zone_id | some z in object.get(input, "security_zones", []); z.urn == oam_proj.urn}
+	oam_paths := [p | some p in object.get(input, "access_paths", []); is_oam_access_path(p, oam_proj.urn, oam_zone_ids)]
+	count(oam_paths) == 0
+	msg := "Aucun chemin d'accès vers la zone OAM n'est déclaré dans access_paths alors que bastion_required=true."
 }
 
 # ==============================================================================

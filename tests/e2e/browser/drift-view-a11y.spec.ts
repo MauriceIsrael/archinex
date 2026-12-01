@@ -176,6 +176,10 @@ test.describe('Issue #379 — Accessibilité (axe) de la vue « Dérive » et de
 		await page.getByTestId('drift-config-toggle-btn').click();
 		await expect(page.getByTestId('drift-config-form')).toBeVisible();
 
+		await expect(page.getByTestId('drift-action-remediate').first()).toBeVisible();
+		await expect(page.getByTestId('drift-action-amend').first()).toBeVisible();
+		await expect(page.getByTestId('drift-action-derogate').first()).toBeVisible();
+
 		const axeResults = await new AxeBuilder({ page })
 			.include('[data-testid="phase5-drift-view"]')
 			.include('[data-testid="header-drift-pill"]')

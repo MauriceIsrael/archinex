@@ -27,6 +27,7 @@ describe('Registre de propriété des champs (#398)', () => {
     expect(classifyField('dcim.device', 'champ_inconnu')).toBe('operational');
     expect(classifyField('dcim.device', 'archinex_intent_hash')).toBe('intent');
     expect(classifyField('dcim.device', 'realized_status')).toBe('realized');
+    expect(classifyField('dcim.device', 'evidence_ref')).toBe('realized');
     expect(classifyField('type.inconnu', 'status')).toBe('operational');
   });
 
@@ -124,7 +125,7 @@ function fakeNautobot(opts: { devices?: any[] } = {}) {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path: url.pathname + url.search, body });
     const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
-    if (url.pathname === '/api/status/') return ok({ 'nautobot-version': '2.2.4' });
+    if (url.pathname === '/api/status/') return ok({ 'nautobot-version': '3.2.10' });
     if (url.pathname === '/api/extras/statuses/') return ok({ results: [{ id: 'st-planned', name: 'Planned' }, { id: 'st-active', name: 'Active' }] });
     if (url.pathname === '/api/dcim/locations/') return ok({ results: [{ id: 'loc', name: 'site', location_type: { id: 'lt' } }] });
     if (url.pathname === '/api/ipam/namespaces/') return ok({ results: [{ id: 'ns' }] });

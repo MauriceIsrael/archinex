@@ -35,7 +35,7 @@ Un second push de la même décision ne produit **aucune écriture** : les champ
 
 ## Prérequis Nautobot
 
-- Nautobot 2.x ; le module VPN natif (hors tranche minimale) demande 2.2+.
+- Nautobot 3.x (`3.2+`) avec module VPN natif (`nautobot.vpn` : `VPNPhase1Policy`, `VPNPhase2Policy`, `VPNProfile`, `VPNTunnel`).
 - Le jeton du projet doit pouvoir **lire et créer des champs personnalisés** (`extras.customfield`) : ils sont créés au premier push, de façon idempotente, sur les cinq types.
 - Les types de site utilisés doivent autoriser les types de contenu requis ; Archinex les **fusionne** avec l'existant (il n'en retire jamais).
 

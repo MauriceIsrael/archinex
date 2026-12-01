@@ -25,17 +25,11 @@ export async function loadHldFragment(projectId: string, subjectId: string): Pro
 
 	const requirementRefs = parseIds(subject.requirementRefs);
 	const dependsOnIds = parseIds(subject.dependsOn);
-	const [dependsOn, sources, assertion, dbStatements, edpRow] = await Promise.all([
+	const [dependsOn, sources, dbStatements, edpRow] = await Promise.all([
 		dependsOnIds.length
 			? prisma.subject.findMany({ where: { id: { in: dependsOnIds } }, select: { id: true, name: true, maturityLevel: true } })
 			: Promise.resolve([]),
 		prisma.requirementSource.findMany({ where: { projectId }, include: { requirements: true } }),
-		ctx.decision
-			? prisma.domainEvent.findFirst({
-					where: { projectId, entityType: 'decision', entityId: ctx.decision.id, type: 'DECISION_ASSERTED' },
-					orderBy: { createdAt: 'desc' }
-				})
-			: Promise.resolve(null),
 		prisma.statement.findMany({
 			where: {
 				projectId,
@@ -143,14 +137,7 @@ export async function loadHldFragment(projectId: string, subjectId: string): Pro
 			text: r.text
 		}))
 	);
-	let affirmedBy: string | null = null;
-	if (assertion) {
-		try {
-			affirmedBy = JSON.parse(assertion.payload || '{}').validatedBy || assertion.actorId;
-		} catch {
-			affirmedBy = assertion.actorId;
-		}
-	}
+	const affirmedBy: string | null = ctx.decision?.validatedBy ?? null;
 
 	const retainedOption = ctx.options.find((o) => o.id === ctx.decision?.retainedOptionId || o.status === 'retained');
 	const patternCorpus = [

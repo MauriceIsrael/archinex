@@ -100,7 +100,6 @@ describe("API Quick-Ask Exigences : POST /api/projects/[projectId]/requirements/
 
 	afterAll(async () => {
 		await prisma.project.deleteMany({ where: { id: { in: [projectId, emptyProjectId] } } });
-		await prisma.engagement.deleteMany({ where: { id: { in: [projectId, emptyProjectId] } } });
 	});
 
 	it('refuse un appel non authentifié (401) ou hors projet (403)', async () => {

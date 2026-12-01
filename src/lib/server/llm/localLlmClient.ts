@@ -18,9 +18,13 @@ import type { LocalLlmConfig, LocalLlmModel, ChatOptions } from './types';
  * Charge les variables définies dans le fichier `.env` lorsque `process.env` n'a pas été hydraté
  * (ex: lancement sous `vite dev` sans `--env-file=.env` ou scripts autonomes).
  */
-export function parseDotEnvFile(envFilePath?: string | false): Record<string, string> {
+export function parseDotEnvFile(
+	envFilePath?: string | false,
+	options?: { disableDotEnv?: boolean }
+): Record<string, string> {
 	if (envFilePath === false) return {};
-	if (envFilePath === undefined && process.env.VITEST) return {};
+	const disableDotEnv = options?.disableDotEnv ?? process.env.ARCHINEX_DISABLE_DOTENV === 'true';
+	if (envFilePath === undefined && disableDotEnv) return {};
 
 	const targetPath = envFilePath || path.resolve(process.cwd(), '.env');
 	const out: Record<string, string> = {};

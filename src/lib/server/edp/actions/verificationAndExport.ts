@@ -331,7 +331,8 @@ export async function handleExportSylvaGitops(
 			hydratedInventory,
 			repoUrl: input.repoUrl,
 			baseBranch: input.baseBranch,
-			gitToken: input.gitToken
+			gitToken: input.gitToken,
+			allowDeprecatedDirectGitops: input.allowDeprecatedDirectGitops
 		});
 
 		const updatedEdp = {
@@ -368,6 +369,9 @@ export async function handleExportSylvaGitops(
 				success: true,
 				edp: updatedEdp,
 				sylvaGitopsExport: gitopsExport,
+				...(gitopsExport.deprecationWarning
+					? { deprecationWarning: gitopsExport.deprecationWarning }
+					: {}),
 				message: gitopsExport.pullRequestUrl
 					? `PR/MR GitOps Sylva ouverte avec succès : ${gitopsExport.pullRequestUrl}`
 					: `Artefact GitOps Sylva généré (${gitopsExport.targetPath}, sha256:${gitopsExport.sha256.slice(0, 10)}) prêt pour FluxCD !`

@@ -116,6 +116,8 @@ model Resource {
 
 // ── Engagements & Projets d'Architecture ────────────────────────────────────
 
+/// @deprecated Legacy JSON-blob storage kept read-only for one-shot migration (`scripts/migrate-json-engagements.ts`).
+/// Zero runtime reads or writes in `src/` (#386).
 model Engagement {
   id                String   @id
   title             String
@@ -141,28 +143,31 @@ model Engagement {
   @@map("engagements")
 }
 
-// ── Projets Normalisés & Entités Métier (Lot A1) ────────────────────────────
+// ── Projets Normalisés & Entités Métier (Lot A1, SSOT #386) ─────────────────
 
 model Project {
-  id          String   @id
-  title       String
-  shortName   String
-  type        String   // generic_blueprint, project_rfp, audit_resilience, poc_migration
-  badge       String
-  description String
-  status      String   @default("active") // active, archived
-  strategy    String   @default("{}")     // ProjectStrategy JSON
-  version     Int      @default(1)
+  id               String   @id
+  title            String
+  shortName        String
+  type             String   // generic_blueprint, project_rfp, audit_resilience, poc_migration
+  badge            String
+  description      String
+  defaultSubjectId String?
+  defaultDocId     String?
+  status           String   @default("active") // active, archived
+  strategy         String   @default("{}")     // ProjectStrategy JSON
+  version          Int      @default(1)
   
-  members     ProjectMember[]
-  subjects    Subject[]
-  statements  Statement[]
-  events      DomainEvent[]
-  frameworks  ProjectFramework[]
+  members          ProjectMember[]
+  subjects         Subject[]
+  statements       Statement[]
+  dialogueMessages DialogueMessage[]
+  events           DomainEvent[]
+  frameworks       ProjectFramework[]
   requirementSources RequirementSource[]
   
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@map("projects")
 }
@@ -171,6 +176,8 @@ model ProjectMember {
   id        String   @id @default(cuid())
   projectId String
   userId    String
+  name      String?
+  email     String?  // Normalized lowercase email for pre-account participants (#61, #76, #386)
   role      String   // lead_architect, domain_expert, contributor, viewer
   domains   String   @default("[]") // JSON array of domain tags
   
@@ -180,6 +187,7 @@ model ProjectMember {
   updatedAt DateTime @updatedAt
 
   @@unique([projectId, userId])
+  @@index([projectId, email])
   @@map("project_members")
 }
 
@@ -191,7 +199,7 @@ model Subject {
   domain             String?  @default("general")
   problemStatement   String?  @default("")
   maturityLevel      String   @default("L0_named") // L0_named, L1_framed, L2_decomposed, L3_decided, L4_specified, L5_archived
-  deliberationStatus String   @default("open")     // open, debating, ready_for_arbitration, arbitrated
+  deliberationStatus String   @default("open")     // open, debating, ready_for_arbitration, awaiting_review, arbitrated, specified
   waitingForRole     String?  @default("lead_architect")
   requirementRefs    String   @default("[]")          // JSON array d'identifiants d'exigences du dossier (SRC-xxxx:clause)
   nature                String?                       // architecture | contractuel | organisationnel (proposée à la factorisation)
@@ -209,12 +217,60 @@ model Subject {
   decision           Decision?
   arguments          Argument[]
   debateRuns         DebateRun[]
+  draft              SubjectDraft?
+  dialogueMessages   DialogueMessage[]
   
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   @@index([projectId, sectionRef])
   @@map("subjects")
+}
+
+/// Brouillon télégraphique & spécification détaillée HLD rattachés 1:1 au sujet (#386).
+/// Ne stocke pas de colonne `maturity` propre : la maturité provient toujours du sélecteur serveur unique.
+model SubjectDraft {
+  id              String   @id @default(cuid())
+  subjectId       String   @unique
+  isProvisional   Boolean  @default(true)
+  retenu          String   @default("[]") // JSON string[]
+  suppose         String   @default("[]") // JSON TelegraphicHypothesis[]
+  conflit         String   @default("[]") // JSON TelegraphicConflict[]
+  manque          String   @default("[]") // JSON TelegraphicGap[]
+  varianteB       String?  // JSON TelegraphicVariant | null
+  expertQuestions String   @default("[]") // JSON string[]
+  expertAnswers   String   @default("{}") // JSON Record<string, { answer, mode }>
+  detailedSpec    String?
+  updatedBy       String?
+  version         Int      @default(1)
+
+  subject         Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("subject_drafts")
+}
+
+/// Fil de messages dialectiques du projet / sujet (#386).
+model DialogueMessage {
+  id        String   @id
+  projectId String
+  subjectId String?
+  channel   String   @default("internal")
+  author    String
+  role      String
+  content   String
+  timestamp String
+  isAi      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subject   Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([subjectId])
+  @@map("dialogue_messages")
 }
 
 model Statement {
@@ -415,13 +471,18 @@ model Decision {
   rejected           String   @default("[]") // JSON array [{optionId, reason}]
   rationale          String
   reversibility      String   // reversible, costly, irreversible
-  arbiterId          String
-  arbiterRole        String
-  decidedAt          DateTime @default(now())
-  acceptedViolations String   @default("[]") // JSON array [{typedId, justification}]
-  complianceCheck    String?  // JSON object DecisionComplianceCheck { status, hubRevision, checkedAt, unassessedRuleIds, frameworks, derogation? }
-  kbCandidateIds     String   @default("[]") // JSON array
-  version            Int      @default(1)
+  arbiterId           String
+  arbiterRole         String
+  decidedAt           DateTime @default(now())
+  acceptedViolations  String   @default("[]") // JSON array [{typedId, justification}] — uniquement les violations acceptées (#387)
+  complianceStatus    String   @default("Compliant") // Compliant | Partially compliant | Non-compliant (#387)
+  complianceRationale String?  // Justification de la position de conformité (#387)
+  portability         String   @default("project_specific") // project_specific | reusable_product_capability | reusable_architecture_doctrine (#387)
+  decisionMode        String   @default("standard") // standard | fast_track (#387)
+  fastTrackRationale  String?  // Motivation explicite si decisionMode = fast_track (#387)
+  complianceCheck     String?  // JSON object DecisionComplianceCheck { status, hubRevision, checkedAt, unassessedRuleIds, frameworks, derogation? }
+  kbCandidateIds      String   @default("[]") // JSON array
+  version             Int      @default(1)
   
   subject            Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   
@@ -724,13 +785,24 @@ model DriftFinding {
   detectedDelayMs Int?      // délai estimé entre changement réel (Nautobot) et première détection (#379)
   state           String    @default("open") // open | remediated | amended | waived
   sourceEvent     String    // identifiant de l'événement webhook ou du pull de réconciliation
+  resolutionActorId    String?
+  resolutionActorRole  String?
+  resolutionReason     String?
+  waiverExpiresAt      DateTime?
+  reopenedAt           DateTime?
+  amendedSubjectId     String?
+  supersededDecisionId String?
+  revisedDecisionId    String?
+  rehydratedAt         DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   @@unique([projectId, fingerprint])
   @@index([projectId, state])
+  @@index([projectId, state, waiverExpiresAt])
   @@index([subjectId, state])
   @@index([decisionId])
+  @@index([amendedSubjectId])
   @@map("drift_findings")
 }
 

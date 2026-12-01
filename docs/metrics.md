@@ -9,13 +9,13 @@
 
 | Indicateur | Valeur mesurée | Source |
 | :--- | ---: | :--- |
-| Fichiers de tests Vitest (unitaires, contrat, intégration, API) | **247** | `tests/` (hors `tests/e2e/browser/`) |
-| Cas de tests Vitest (`it` / `test`) | **1661** | `tests/` (hors `tests/e2e/browser/`) |
+| Fichiers de tests Vitest (unitaires, contrat, intégration, API) | **257** | `tests/` (hors `tests/e2e/browser/`) |
+| Cas de tests Vitest (`it` / `test`) | **1732** | `tests/` (hors `tests/e2e/browser/`) |
 | Fichiers de parcours E2E Playwright | **8** | `tests/e2e/browser/` |
 | Cas de tests E2E Playwright | **29** | `tests/e2e/browser/` |
 | Politiques OPA / Rego v1 | **3** | `edp/policies/` |
-| Règles d'évaluation OPA (`deny` / `violation` / `warn`) | **85** | `edp/policies/` |
-| Décisions d'Architecture (ADR) | **5** | `docs/adr/` |
+| Règles d'évaluation OPA (`deny` / `violation` / `warn`) | **86** | `edp/policies/` |
+| Décisions d'Architecture (ADR) | **6** | `docs/adr/` |
 
 ---
 
@@ -23,7 +23,7 @@
 
 | Fichier de politique | Règles détectées |
 | :--- | ---: |
-| `edp/policies/multi_axis_refinement.rego` | 60 |
+| `edp/policies/multi_axis_refinement.rego` | 61 |
 | `edp/policies/sylva_golden_rules.rego` | 18 |
 | `edp/policies/twin_resilience.rego` | 7 |
 
@@ -35,4 +35,4 @@ Mesuré sur `tests/fixtures/edp/ontology_export.json` :
 - **Concepts HLD** : 6
 - **Axes de raffinement (`kind: "axis"`)** : 45
 - **Feuilles d'implémentation (`kind: "leaf"`)** : 63
-- **Relations / Triplets** : 207
+- **Relations / Triplets** : 225

@@ -8,6 +8,66 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Refonte & Connecteurs derrière Nautobot (`#381`)
+
+- **Connecteur de référence Sylva GitOps (`connectors/sylvaGitopsConnector.ts`, `connectors/sylvaBundleBuilder.ts`)** :
+  - Lecture des objets Nautobot marqués `archinex_*` (REST paginé et GraphQL `_custom_field_data`), dés-scoping dynamique `<scope>--` et filtrage strict ignorant les objets non marqués, sans aucun import depuis `src/` ou `$lib/`.
+  - Génération déterministe et assainie anti-secrets de `workload-clusters/<cluster>/values.yaml`, `workload-clusters/<cluster>/workload-cluster.yaml` (conforme au schéma `SylvaWorkloadCluster` et aux 15 Golden Rules OPA Rego) et `workloads/tenants/<tenant>/namespace.yaml`.
+  - Remontée de preuve via le contrat de write-back `#399` (`realized_status`, `realized_revision`, `realized_by`, `evidence_ref` = URL de PR/MR) avec jeton dédié au moindre privilège (`NAUTOBOT_TOKEN_SYLVA_GITOPS_CONNECTOR`), en omettant `status` sur `tenancy.tenant`.
+- **Parité multi-forges (`connectors/gitopsForgeAdapter.ts`)** : ajout des fournisseurs `github` et `gitlab` en plus de `forgejo` (`forgejo_pr` / `github_pr` / `gitlab_mr`) dans `GitopsForgeAdapter` et `buildWriteBackPayload`.
+- **Kit de conformité `#399` (`connectors/complianceKit.ts`, `scripts/verify-connector-compliance.ts`)** : ajout de `wrapSylvaGitopsConnectorForCompliance` et support de `--connector all | gitops-forge | sylva-gitops` (`all` par défaut, 7/7 checks PASS pour les deux connecteurs).
+- **Dépréciation de l'ouverture directe dans le cœur (`src/lib/server/edp/sylvaGitopsExport.ts`)** : conservation de `local_bundle` par défaut ; l'ouverture directe GitHub/GitLab est désormais bloquée par défaut avec `deprecationWarning` et `deprecatedDirectPushBlocked: true` sauf opt-in explicite (`allowDeprecatedDirectGitops: true` ou `SYLVA_ALLOW_DEPRECATED_DIRECT_GITOPS=1`).
+
+### Contrat de write-back des connecteurs & kit de conformité (#399)
+- **Schéma JSON versionné v1.0 & validation Ajv (`connectors/write-back-contract.v1.schema.json`, `src/lib/schemas/write-back-contract.v1.schema.json`, `connectors/writeBackContract.ts`, `src/lib/domain/edp/realizationStatus.ts`)** :
+  - Publication du contrat Draft-07 (`additionalProperties: false`, champs obligatoires `schema_version`, `realized_status`, `realized_at`, `realized_revision`, `realized_by`, `evidence_ref`) et validation stricte côté connecteur (`validateWriteBackPayload`) et côté lecture Archinex (`validateWriteBackRecord`).
+- **Garde stricte couverture & UI (`src/routes/api/projects/[projectId]/coverage/+server.ts`, `src/lib/server/edp/driftOverviewService.ts`, `src/lib/domain/coverageModel.ts`, `src/lib/components/deliberation/Phase5RealizationPanel.svelte`)** :
+  - Réconciliation de la couverture via `getProjectRealizationCoverage` et `resolveCoveragePlannedObjectsForEdp` (suppression de la confiance au booléen brut `realizedProven` du JSON EDP).
+  - Affichage explicite de l'état `Déclaré, non prouvé` (`declared_unproven`) dans `Phase5RealizationPanel.svelte`, alimenté en direct par `Phase5ConsolidationHub.svelte`.
+- **Moindre privilège Nautobot & champs `realized_*` (`connectors/connectorAuth.ts`, `src/lib/domain/edp/fieldOwnership.ts`, `src/lib/server/edp/traceMarkers.ts`, `src/lib/server/edp/nautobotSync.ts`, `deploy/integrator-tools/seed-nautobot.py`)** :
+  - Enregistrement idempotent des 5 champs personnalisés `realized_*` / `evidence_ref` (classification `realized` pour `evidence_ref`).
+  - Résolution dédiée des jetons connecteurs (`NAUTOBOT_TOKEN_<CONNECTEUR>` / `NAUTOBOT_CONNECTOR_TOKENS`) refusant le jeton admin partagé, garde PATCH moindre privilège et sonde RBAC non destructive + seeding RBAC Nautobot.
+- **Détection des connecteurs muets & configuration (`src/lib/domain/edp/realizationStatus.ts`, `src/lib/server/edp/reconciliationJob.ts`, `src/lib/components/deliberation/Phase5DriftView.svelte`)** :
+  - Bascule vers `unverified` des objets bloqués en `staged`/`provisioning` ou absents de Nautobot au-delà de `connectorSilentDays`, rejet des `realized_at` malformés vers `declared_unproven`, réévaluation immédiate à la lecture et ajout du champ accessible `Silence connecteur (jours)`.
+- **Kit de conformité exécutable (`connectors/complianceKit.ts`, `scripts/verify-connector-compliance.ts`, `npm run check:connector-compliance`)** :
+  - Suite automatisée à 7 vérifications validée sur `GitopsForgeAdapter` et tests négatifs dans `tests/contract/connector-compliance-kit.test.ts`.
+
+### Modifié
+- **Schéma Prisma `Decision` & migration réversible (#387)** : ajout des colonnes dédiées `complianceStatus`, `complianceRationale`, `portability`, `decisionMode` et `fastTrackRationale` sur `Decision` ; `acceptedViolations` ne contient désormais strictement que les violations acceptées. Ajout du module et script de migration réversible `scripts/migrate-decision-metadata.ts` (`--up` / `--down` / `--dry-run`) testé sur copie de la base de démo.
+- **Injection de dépendance & configuration explicite hors production (#387)** : suppression des branchements `process.env.VITEST` et `process.env.NODE_ENV === 'test'` dans `src/` (`ontologyClient.ts`, `hooks.server.ts`, `localLlmClient.ts`, `transport.ts`, `agentConfig.ts`) au profit d'options injectables et de variables de configuration explicites dans `vitest.config.ts`.
+- **Documentation d'architecture (#387)** : ajout de [ADR-021](docs/adr/ADR-021-normalisation-colonnes-json-prisma.md) formalisant le plan incrémental de normalisation des colonnes JSON prioritaires (`dependsOn`, `requirementRefs`, `rejected`).
+
+### Refactoring
+
+- **Source de vérité unique relationnelle pour sujets, décisions et maturité (`#386`)** :
+  - Suppression complète de la double vérité JSON (`overlayServerSubjects` et toute lecture/écriture `prisma.engagement` dans `src/`) au profit des tables relationnelles Prisma (`Project`, `ProjectMember`, `Subject`, `SubjectDraft`, `DialogueMessage`, `Statement`, `Decision`).
+  - Centralisation du calcul de maturité dans `src/lib/server/projects/maturitySelector.ts` (adossé à `computeMaturity` et `buildUnifiedMaturitySnapshot`), câblé sur l'ensemble des services et routes `/api/projects/...` afin qu'aucune vue (`SubjectThreadHeader`, `MaturityStepper`, `ArbitrationPanel`, `DecisionSurveyCard`, `TelegraphicDraftView`, `MaturityBoardTable`, `SubjectConversationList`, `Phase3SubjectSelector`) ne puisse afficher de niveau divergent.
+  - Alignement K16 : une décision enregistrée par un non-Lead sans affirmation reste au palier `L2_decomposed` (`awaitingReview: true`) jusqu'à validation par un pair habilité, y compris lors d'une révision postérieure à un `DECISION_ASSERTED`, avec garde non-rétrogradation sur `saveEngagementToDb`/`updateEngagementInDb`, calcul relationnel des sous-sujets dérivés (`derived_subjects_l1`), et cohérence Hub-cutover sur toutes les surfaces.
+  - Mise à jour de `scripts/migrate-json-engagements.ts` (`scripts/migrate-engagement-ssot.ts`, incluant `variante_b` / `is_provisional`), `scripts/seed.ts` et `scripts/seed-demo.ts` (suppression de l'incohérence `L1_framed`/`L3_decided` dans la démo), avec suite d'intégration complète (`tests/integration/migrate-engagement-ssot.test.ts` et `tests/integration/maturity-ssot-transitions.test.ts`).
+
+### Correctifs (#417)
+
+- **Synchronisation ontologie Hub (`LLMOps`) & garde anti-vacuité** : resynchronisation de `tests/fixtures/edp/ontology_export.json` (114 entités, 225 triplets, 55 `rule_cards`) et ajout de `findLeavesWithOracleRulesWithoutProjections()` dans `src/lib/server/edp/refinementCoverage.ts` pour forcer `verdict: 'insufficient_input'` lorsqu'une feuille liée déclare des `oracle_rules` sans `projections` exploitable.
+- **VRF OOB planifiée et preuve en dérive (`src/lib/server/edp/oobVrfReconciliation.ts`)** : création idempotente de la VRF OOB depuis `oob_segments`, rattachement `Interface.vrf` et `/api/ipam/vrf-prefix-assignments/` dans `nautobotSync.ts`, et détection de dérive VRF/interface/préfixe OOB dans `pullLiveInventoryFromNautobot()` et `reconcileProject()`.
+- **Règle OAM sans accès direct hors bastion** : ajout de `deny_direct_oam_access_outside_bastion` (et garde `insufficient_inputs`) dans `edp/policies/multi_axis_refinement.rego` sur les chemins `access_paths` hydratés par `composeMultiAxisHydration()`.
+
+### Cycle de vie de la dérive : EDP `stale`, notifications & résolutions humaines tracées (#378)
+- **Caducité automatique (`stale`) & traçabilité (`DomainEvent`)** : tout `DriftFinding` ouvert de sévérité $\ge$ `high` marque désormais l'EDP associé `stale` avec un `staleReason` référençant le finding (sans altérer `content`, `policyHash` ni `revision`), émet les événements `EDP_MARKED_STALE` et `DRIFT_DETECTED`, et notifie le fil du sujet ainsi que les rôles responsables (`KbNotification`).
+- **3 résolutions humaines tracées** : implémentation de **Remédier** (`remediated`), **Amender** (`amended` via `promoteSlotToDeliberationSubject` ou création contextualisée de sujet d'amendement, puis réhydratation de la nouvelle révision EDP et rétractation de l'EDP caduc) et **Déroger** (`waived` avec date d'expiration obligatoire `waiverExpiresAt`, préservation des dérogations actives et réouverture automatique à expiration via `reopenExpiredWaivedFindings`).
+- **Invariants & Porte G4** : interdiction stricte de toute résolution ou réhydratation `llm-derived` ; la Porte G4 (`capitalizationDb.ts`) exige une décision validée par un humain et un EDP non `stale`/`retracted`.
+- **API & UI** : endpoints `POST /api/projects/[projectId]/drift/[findingId]/resolve` et `/rehydrate`, enrichissement de `/workbench` (`driftAlerts`, `driftEvents`), actions *Remédier / Amender / Déroger / Réhydrater* dans `Phase5DriftView.svelte` et bandeau d'alerte dans `SubjectThreadView.svelte`.
+
+### Montée de version Nautobot 2.2 → 3.2 & parité `IP-flow-mngt` (#454)
+- **Stack Docker & Seed (`deploy/integrator-tools/compose.yml`, `seed-nautobot.py`, `tools.sh`)** :
+  - Mise à niveau de `nautobot` et `nautobot-worker` vers `ghcr.io/nautobot/nautobot:3.2-py3.12` (migration PostgreSQL directe depuis `2.2.9` validée, `LocationType.content_types` et `Status["Planned"].content_types` configurés idempotemment, garde sur `Namespace`).
+- **Adaptateur EDP Nautobot 3.x (`src/lib/server/edp/nautobotSync.ts`, `reconciliationJob.ts`, `nautobotPlannedExtract.ts`, `nautobot_planned_extract.graphql`)** :
+  - Migration du module VPN vers l'application native `nautobot.vpn` 3.x (`vpn-phase-1-policies`, `vpn-phase-2-policies`, `vpn-profiles` + assignments Phase 1/2, `vpn-tunnels`) avec normalisation des chaînes VPN compactes et composées (`normalizeVpnEncryptionChoices`, `normalizeVpnDhGroupChoices`).
+  - Ajout de `&depth=1` sur `getOrCreateByQuery`, `pullLiveInventoryFromNautobot` et `reconciliationJob.ts` pour résoudre les relations imbriquées (`{id, object_type, url}` à `depth=0`) sans faux positifs `ORPHAN_NO_TENANT` ni perte de statut/modèle, et comparaison `r750`/`dl380` à frontières de jeton.
+  - Repli idempotent de création de `vlan-groups` projet (`vg-<scope>`) sans `location` lorsque `LocationType` rejette `ipam.vlangroup` en HTTP 400.
+  - Correction de `ensureTraceCustomFields` (`/api/extras/custom-fields/?limit=200` compatible `STRICT_FILTERING = True`) et de la requête GraphQL (`status: ["Planned"]`, `vrfs { name }`, version `'3.2.0'`).
+- **Tests & Documentation** :
+  - Mise à jour des tests de contrat/intégration Nautobot 3.x (isolation VLAN group sans `location`, normalisation VPN, frontières `r750`/`dl380`), ajout des assertions de parité `IP-flow-mngt` (`POST /netbox/sync`) et mise à jour de `deploy/integrator-tools/README.md` et `docs/`.
+
 ### Added
 - **Mode Turbo (peuplement rapide CMDB & HLD)** : Ajout du service `runTurboModeForProject` (`src/lib/server/turbo/turboAgent.ts`), de l'endpoint `POST /api/projects/:projectId/turbo` et du script CLI `npm run turbo:run -- --project-id <id>` (`scripts/turbo-agent.ts`) permettant d'automatiser les transitions L3 (`[TURBO-AUTO]`), l'homologation L4 (`L4_specified`), la synthèse EDP, l'hydratation Nautobot et l'export HLD.
 

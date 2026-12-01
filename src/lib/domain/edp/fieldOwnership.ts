@@ -102,10 +102,10 @@ export const FIELD_OWNERSHIP_REGISTRY: Readonly<Record<OwnedObjectType, FieldOwn
 
 const ARCHINEX_MARKER_PREFIX = 'archinex_';
 
-/** Classe d'un champ ; `archinex_*` = intention ; inconnu = opérationnel. */
+/** Classe d'un champ ; `archinex_*` = intention ; `realized_*` / `evidence_ref` = réalisé ; inconnu = opérationnel. */
 export function classifyField(type: string, field: string): FieldOwnership {
   if (field.startsWith(ARCHINEX_MARKER_PREFIX)) return 'intent';
-  if (field.startsWith('realized_')) return 'realized';
+  if (field.startsWith('realized_') || field === 'evidence_ref') return 'realized';
   const map = (FIELD_OWNERSHIP_REGISTRY as Record<string, FieldOwnershipMap>)[type];
   return map?.[field] ?? 'operational';
 }

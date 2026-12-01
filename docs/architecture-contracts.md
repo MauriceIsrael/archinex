@@ -154,7 +154,7 @@ L'espace Référentiels Réglementaires (`/kb/frameworks`) assure l'ingestion mu
 | [`src/lib/server/edp/refinementCoverage.ts`](../src/lib/server/edp/refinementCoverage.ts) | Moteur KAOS : `resolveSubjectConcepts`, `computeRefinementCoverage` (`covered_executable`, `covered_no_oracle`, `missing_refinement`), `composeMultiAxisHydration` (composition algébrique + graphe 7 classes), `evaluateMultiAxisOracle`. |
 | [`src/lib/server/edp/projectionCompiler.ts`](../src/lib/server/edp/projectionCompiler.ts) | Compile les `projections` des feuilles liées en `data.ontology` (SHA-256) et vérifie l'absence de littéraux dupliqués dans Rego. |
 | [`edp/policies/multi_axis_refinement.rego`](../edp/policies/multi_axis_refinement.rego) | Oracle Rego v1 multi-axes sans littéral codé en dur (substrat compute, OOB Redfish, zonage NIS2, parité environnements, énergie 2N, IPsec, médiation, réconciliation `tenant_ref`, chaînes de confiance). |
-| [`src/lib/server/edp/nautobotSync.ts`](../src/lib/server/edp/nautobotSync.ts) | Synchroniseur SSoT idempotent vers Nautobot 2.x avec isolation logique multi-projets (`projectScope`) et marqueurs de traçabilité (`docs/edp/nautobot-trace-markers.md`). |
+| [`src/lib/server/edp/nautobotSync.ts`](../src/lib/server/edp/nautobotSync.ts) | Synchroniseur SSoT idempotent vers Nautobot 3.x (`3.2+`, `nautobot.vpn`, `depth=1`) avec isolation logique multi-projets (`projectScope`) et marqueurs de traçabilité (`docs/edp/nautobot-trace-markers.md`). |
 | [`src/lib/components/deliberation/Phase4RefinementHub.svelte`](../src/lib/components/deliberation/Phase4RefinementHub.svelte) | Atelier IHM Phase 4 : matrice de couverture KAOS, cumul/remplacement de variantes, graphe de réconciliation, liens Nautobot et simulation de dérive. |
 | [`src/lib/components/knowledge/OntologyTripletsEditor.svelte`](../src/lib/components/knowledge/OntologyTripletsEditor.svelte) | Visualiseur et éditeur graphique de triplets ontologiques dans `/knowledge?view=ontology`. |
 
@@ -173,7 +173,7 @@ L'espace Référentiels Réglementaires (`/kb/frameworks`) assure l'ingestion mu
 - **FluxCD & Kustomize GitOps** (`workload-clusters/` et overlays multi-DC).
 - **3GPP TS 28.620 / TS 28.541** (`ExternalFunction`, points de référence inter-opérateurs).
 - **TM Forum ODA / SID (GB922)** (chaînage Party / Resource / Service / SLA).
-- **Nautobot 2.x SSoT** (unique point de réconciliation bidirectionnel selon [ADR-017](adr/ADR-017-nautobot-point-unique-reconciliation.md)).
+- **Nautobot 3.x SSoT** (unique point de réconciliation bidirectionnel selon [ADR-017](adr/ADR-017-nautobot-point-unique-reconciliation.md), aligné `IP-flow-mngt`).
 
 ---
 

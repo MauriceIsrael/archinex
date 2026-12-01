@@ -8,11 +8,53 @@ import * as path from 'path';
 describe('Project Migration Integration (JSON Engagements -> Relational)', () => {
 	const tempBackup = path.resolve(process.cwd(), 'prisma', 'temp-test-backup.json');
 
+	const legacyEngagementId = 'legacy-migration-contract-proj';
+
 	beforeAll(async () => {
 		await seedProject('examples/suse-telco-cloud');
+		await prisma.engagement.upsert({
+			where: { id: legacyEngagementId },
+			create: {
+				id: legacyEngagementId,
+				title: 'Projet Legacy Migration Test',
+				shortName: 'LegacyMig',
+				type: 'project_rfp',
+				badge: 'LEGACY',
+				description: 'Fixture legacy pour valider migrate-json-engagements.ts',
+				defaultSubjectId: 'sub-legacy-1',
+				strategy: JSON.stringify({ objectives: ['Stabilité'], principles: [], constraints: [] }),
+				participants: JSON.stringify([
+					{ id: 'usr-mig-1', name: 'Lead Mig', email: 'lead.mig@example.com', role: 'lead_architect', domains: ['core'] }
+				]),
+				subjects: JSON.stringify([
+					{
+						id: 'sub-legacy-1',
+						section_ref: '§1.1',
+						name: 'Architecture Legacy',
+						level: 'L1_framed',
+						problemStatement: 'Question de migration'
+					}
+				]),
+				drafts: JSON.stringify({
+					'sub-legacy-1': {
+						isProvisional: false,
+						retenu: ['Option A'],
+						suppose: [],
+						conflit: [],
+						manque: [],
+						detailedSpec: '# Spec legacy'
+					}
+				}),
+				statements: JSON.stringify([]),
+				dialogueMessages: JSON.stringify([])
+			},
+			update: {}
+		});
 	});
 
-	afterAll(() => {
+	afterAll(async () => {
+		await prisma.engagement.deleteMany({ where: { id: legacyEngagementId } });
+		await prisma.project.deleteMany({ where: { id: legacyEngagementId } });
 		if (fs.existsSync(tempBackup)) {
 			fs.unlinkSync(tempBackup);
 		}

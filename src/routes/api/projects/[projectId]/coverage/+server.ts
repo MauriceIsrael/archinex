@@ -3,6 +3,10 @@ import type { RequestHandler } from './$types';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
 import { prisma } from '$lib/server/prisma';
 import {
+	getProjectRealizationCoverage,
+	resolveCoveragePlannedObjectsForEdp
+} from '$lib/server/edp/driftOverviewService';
+import {
 	computeCoverageReport,
 	type CoverageDecisionFact,
 	type CoveragePlannedObject,
@@ -46,57 +50,11 @@ function parseComplianceCheck(raw: string | null | undefined): {
 	}
 }
 
-function extractPlannedObjectsFromEdp(edpContent: string): CoveragePlannedObject[] {
-	try {
-		const parsed = JSON.parse(edpContent) as {
-			hydratedInventory?: {
-				resolved_components?: Array<{
-					id?: string;
-					name?: string;
-					kind?: string;
-					nautobotUrl?: string;
-					realizedProven?: boolean;
-					realizedAt?: string | null;
-				}>;
-			};
-			nautobotPlan?: Array<{
-				id?: string;
-				kind?: string;
-				label?: string;
-				url?: string;
-				realizedProven?: boolean;
-				realizedAt?: string | null;
-			}>;
-		};
-		const fromPlan = Array.isArray(parsed.nautobotPlan)
-			? parsed.nautobotPlan.map((item, idx) => ({
-					id: item.id || `nb-plan-${idx}`,
-					kind: item.kind || 'nautobot_object',
-					label: item.label || item.id || `Objet ${idx + 1}`,
-					url: item.url,
-					realizedProven: Boolean(item.realizedProven),
-					realizedAt: item.realizedAt ?? null
-				}))
-			: [];
-		if (fromPlan.length > 0) return fromPlan;
-
-		const resolved = parsed.hydratedInventory?.resolved_components ?? [];
-		return resolved.map((c, idx) => ({
-			id: c.id || c.name || `comp-${idx}`,
-			kind: c.kind || 'component',
-			label: c.name || c.id || `Composant ${idx + 1}`,
-			url: c.nautobotUrl,
-			realizedProven: Boolean(c.realizedProven),
-			realizedAt: c.realizedAt ?? null
-		}));
-	} catch {
-		return [];
-	}
-}
-
 /**
  * GET /api/projects/[projectId]/coverage
  * Retourne le rapport unique de complétude de la couverture des exigences (Issue #401).
+ * Les objets planifiés sont réconciliés strictement via `getProjectRealizationCoverage` (#399) :
+ * sans `evidence_ref` + `realized_revision` concordante, aucun objet n'est marqué `realized_proven`.
  */
 export const GET: RequestHandler = async (event) => {
 	const { projectId } = event.params;
@@ -109,7 +67,7 @@ export const GET: RequestHandler = async (event) => {
 			? (rawThreshold as CoverageStage)
 			: 'decided';
 
-	const [sources, subjects, edps, lastReconcileEvent] = await Promise.all([
+	const [sources, subjects, lastReconcileEvent, realizationCoverage] = await Promise.all([
 		prisma.requirementSource.findMany({
 			where: { projectId },
 			include: { requirements: { orderBy: { position: 'asc' } } },
@@ -120,28 +78,27 @@ export const GET: RequestHandler = async (event) => {
 			include: { decision: true },
 			orderBy: { sectionRef: 'asc' }
 		}),
-		prisma.executableDecisionPackage.findMany({
-			where: {
-				subjectId: {
-					in: (
-						await prisma.subject.findMany({
-							where: { projectId },
-							select: { id: true }
-						})
-					).map((s) => s.id)
-				},
-				status: { not: 'retracted' }
-			},
-			orderBy: { revision: 'desc' }
-		}),
 		prisma.domainEvent.findFirst({
 			where: {
 				projectId,
 				type: { in: ['NAUTOBOT_RECONCILED', 'DRIFT_RECONCILED', 'EDP_HYDRATED'] }
 			},
 			orderBy: { createdAt: 'desc' }
-		})
+		}),
+		getProjectRealizationCoverage(projectId)
 	]);
+
+	const subjectIds = subjects.map((s) => s.id);
+	const edps =
+		subjectIds.length > 0
+			? await prisma.executableDecisionPackage.findMany({
+					where: {
+						subjectId: { in: subjectIds },
+						status: { not: 'retracted' }
+					},
+					orderBy: { revision: 'desc' }
+				})
+			: [];
 
 	// Indexation des sujets par référence d'exigence (id, clauseRef ou bundleId)
 	const subjectsByRef = new Map<string, CoverageSubjectFact[]>();
@@ -150,7 +107,14 @@ export const GET: RequestHandler = async (event) => {
 
 	for (const edp of edps) {
 		if (!plannedBySubject.has(edp.subjectId)) {
-			plannedBySubject.set(edp.subjectId, extractPlannedObjectsFromEdp(edp.content));
+			plannedBySubject.set(
+				edp.subjectId,
+				resolveCoveragePlannedObjectsForEdp(
+					edp.content,
+					{ subjectId: edp.subjectId, revision: edp.revision },
+					realizationCoverage
+				)
+			);
 		}
 	}
 
@@ -230,7 +194,8 @@ export const GET: RequestHandler = async (event) => {
 
 	const report = computeCoverageReport(inputs, {
 		threshold,
-		lastReconciliationAt: lastReconcileEvent?.createdAt.toISOString() ?? null
+		lastReconciliationAt:
+			realizationCoverage.lastSuccessAt ?? lastReconcileEvent?.createdAt.toISOString() ?? null
 	});
 
 	return json({

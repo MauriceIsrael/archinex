@@ -19,6 +19,13 @@ export default defineConfig({
 		env: {
 			LLMOPS_BASE_URL: 'http://127.0.0.1:1',
 			DATABASE_URL: process.env.DATABASE_URL || 'file:./dev.db',
+			// Configuration explicite de l'environnement de test (zéro branchement VITEST / NODE_ENV==='test' dans src/, #387)
+			ARCHINEX_ONTOLOGY_SOURCE: 'fixture',
+			ARCHINEX_DISABLE_DOTENV: 'true',
+			LLMOPS_CACHE_TTL_MS: '0',
+			AGENT_TIMEOUT_MS: '300',
+			INTERACTIVE_AGENT_TIMEOUT_MS: '300',
+			RECONCILIATION_ENABLED: 'false',
 			// L'ontologie de test = copie de l'export du Hub (fixture générée) + l'extension du scénario « Lulu » (données de
 			// projet : identifiants d'exigences, graphe de réconciliation). Plus aucun écart de doctrine local (Archinex#417).
 			ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: 'tests/fixtures/edp/ontology_project_overlay.lulu.json'

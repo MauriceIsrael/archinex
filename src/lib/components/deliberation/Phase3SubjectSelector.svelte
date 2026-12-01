@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 	import { formatMaturityLevel, getMaturityBadgeClass } from '$lib/domain/debate';
+	import { isDecidedMaturityLevel } from '$lib/domain/phaseNavigation';
 	import { partitionSubjectsByParts } from '$lib/domain/subjectPartitioning';
 	import {
 		FolderKanban,
@@ -33,11 +34,7 @@
 	const l4Count = $derived(
 		allSubjects.filter((s) => s.level === 'L4_specified' || s.level === 'L5_archived').length
 	);
-	const l3PlusCount = $derived(
-		allSubjects.filter(
-			(s) => s.level === 'L3_decided' || s.level === 'L4_specified' || s.level === 'L5_archived'
-		).length
-	);
+	const l3PlusCount = $derived(allSubjects.filter((s) => isDecidedMaturityLevel(s.level)).length);
 
 	// Initialisation intelligente : si aucun sujet L4 n'existe encore dans le projet, basculer sur L3+ ou Tous
 	onMount(() => {
@@ -69,9 +66,7 @@
 		if (maturityFilter === 'l4_only') {
 			list = list.filter((s) => s.level === 'L4_specified' || s.level === 'L5_archived');
 		} else if (maturityFilter === 'l3_plus') {
-			list = list.filter(
-				(s) => s.level === 'L3_decided' || s.level === 'L4_specified' || s.level === 'L5_archived'
-			);
+			list = list.filter((s) => isDecidedMaturityLevel(s.level));
 		}
 
 		if (searchQuery.trim()) {

@@ -68,7 +68,8 @@ export const SimulateDriftInputSchema = BaseEdpInputSchema.extend({
 export const ExportSylvaGitopsInputSchema = BaseEdpInputSchema.extend({
 	repoUrl: OptionalString,
 	baseBranch: OptionalString,
-	gitToken: OptionalString
+	gitToken: OptionalString,
+	allowDeprecatedDirectGitops: z.boolean().optional()
 });
 
 export const EdpActionPayloadSchema = z.discriminatedUnion('action', [

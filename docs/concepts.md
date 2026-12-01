@@ -34,8 +34,8 @@ flowchart LR
 1. **Cadrage du sujet** : énonciation du `problemStatement` et ancrage des clauses RFP/normatives (`L0_named` → `L1_framed`).
 2. **Critères & options contrastées** : au moins 2 critères pondérés et 2 options viables évaluées de `-2` à `+2` avec justification obligatoire (ou option unique explicitement justifiée).
 3. **Débat multi-agents borné** : orchestration bornée (3 tours max) enchaînant **Proposer**, **Challenger**, **Verifier** (contrôle doctrinal Knowledge Hub) et **Synthesizer**. Toute objection ouverte doit être résolue (`answered` ou `accepted_risk`) par un expert humain habilité.
-4. **Maturité calculée (`computeMaturity`)** : évaluation déterministe distinguant les **codes bloquants à l'arbitrage** (`MISSING_PROBLEM_STATEMENT`, `MISSING_CRITERIA`, `INSUFFICIENT_OPTIONS`, `UNEVALUATED_OPTION`, `OPEN_OBJECTION`, `UNRESOLVED_VIOLATION`, `OPEN_BLOCKING_QUESTION`) et les **alertes / réserves tracées** opposables au scellement (`COVERAGE_INCOMPLETE`, `VERIFICATION_VERDICT_UNKNOWN`).
-5. **Arbitrage humain opposable (Porte G3)** : sélection de l'option retenue, motifs d'écartement, réversibilité, dérogations et vérification réglementaire KB en échec fermé (*fail-closed*) → passage à `L3_decided`.
+4. **Maturité calculée (`computeMaturity` — SSOT serveur #386)** : évaluation déterministe côté serveur (`src/lib/server/projects/maturitySelector.ts`) distinguant les **codes bloquants à l'arbitrage** (`MISSING_PROBLEM_STATEMENT`, `MISSING_CRITERIA`, `INSUFFICIENT_OPTIONS`, `UNEVALUATED_OPTION`, `OPEN_OBJECTION`, `UNRESOLVED_VIOLATION`, `OPEN_BLOCKING_QUESTION`) et les **alertes / réserves tracées** opposables au scellement (`COVERAGE_INCOMPLETE`, `VERIFICATION_VERDICT_UNKNOWN`). Une décision prise par un non-Lead sans affirmation 4-yeux (`K16`) reste affichée au palier `L2_decomposed` avec l'état `awaitingReview: true` jusqu'à co-signature.
+5. **Arbitrage humain opposable (Porte G3)** : sélection de l'option retenue, motifs d'écartement, réversibilité, dérogations et vérification réglementaire KB en échec fermé (*fail-closed*) → passage à `L3_decided` (immédiat pour un Lead ou après affirmation K16).
 6. **Capitalisation souveraine (Porte G4)** : préparation de candidats anonymisés (`new_asset`, `amendment`, `rex`) relus et transmis explicitement par un humain vers le Knowledge Hub LLMOps.
 
 ### 1.2 Non-Linéarité et Asynchronisme
@@ -43,7 +43,7 @@ flowchart LR
 Les 5 phases ne constituent **pas un tunnel séquentiel bloquant** :
 - **Granularité par sujet** : un sujet peut être en Phase 4 (Raffinement) pendant qu'un autre est encore en Phase 2 (Délibération).
 - **Retour en Phase 1 à tout instant** : un nouvel arrivant ou un expert domaine peut consulter le corpus et les référentiels (Phase 1) sans bloquer le reste de l'équipe.
-- **Boucle de retour** : une rétractation causale (DAG) ou une dérive détectée dans Nautobot (Phase 5) rouvre automatiquement le sujet en Phase 2.
+- **Boucle de retour** : une rétractation causale (DAG) ou une dérive détectée dans Nautobot de sévérité $\ge$ `high` (Phase 5) marque l'EDP associé `stale`, notifie le fil du sujet et exige une résolution humaine tracée (**Remédier**, **Amender** via nouveau sujet de délibération ou **Déroger** avec date d'expiration, `#378`).
 
 ---
 

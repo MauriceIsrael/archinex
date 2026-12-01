@@ -22,6 +22,14 @@ export const TRACE_FIELD_KEYS = {
   intentHash: 'archinex_intent_hash'
 } as const;
 
+export const REALIZATION_FIELD_KEYS = {
+  realizedStatus: 'realized_status',
+  realizedAt: 'realized_at',
+  realizedRevision: 'realized_revision',
+  realizedBy: 'realized_by',
+  evidenceRef: 'evidence_ref'
+} as const;
+
 /** Version de la définition de l'empreinte : préfixe de `archinex_intent_hash` (`v1:<sha256>`). */
 export const INTENT_HASH_VERSION = 'v1';
 
@@ -33,6 +41,18 @@ export const TRACE_CUSTOM_FIELD_DEFINITIONS: ReadonlyArray<{ key: string; label:
   { key: TRACE_FIELD_KEYS.decisionRevision, label: 'Archinex : révision de la décision', type: 'integer' },
   { key: TRACE_FIELD_KEYS.clauseRefs, label: 'Archinex : clauses', type: 'text' },
   { key: TRACE_FIELD_KEYS.intentHash, label: "Archinex : empreinte d'intention", type: 'text' }
+];
+
+/**
+ * Définition des champs personnalisés de write-back (#399) écrits par les connecteurs.
+ * Tous en `type: 'text'` pour compatibilité Nautobot 2.2/3.x (révisions numériques ou chaînes, URL ou commit).
+ */
+export const REALIZATION_CUSTOM_FIELD_DEFINITIONS: ReadonlyArray<{ key: string; label: string; type: 'text' }> = [
+  { key: REALIZATION_FIELD_KEYS.realizedStatus, label: 'Archinex : statut réalisé', type: 'text' },
+  { key: REALIZATION_FIELD_KEYS.realizedAt, label: 'Archinex : horodatage réalisé', type: 'text' },
+  { key: REALIZATION_FIELD_KEYS.realizedRevision, label: 'Archinex : révision réalisée', type: 'text' },
+  { key: REALIZATION_FIELD_KEYS.realizedBy, label: 'Archinex : connecteur réalisateur', type: 'text' },
+  { key: REALIZATION_FIELD_KEYS.evidenceRef, label: 'Archinex : preuve d’exécution', type: 'text' }
 ];
 
 export const TRACE_CONTENT_TYPES: ReadonlyArray<string> = [

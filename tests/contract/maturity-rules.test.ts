@@ -439,4 +439,102 @@ describe('Lot A4 Contract: Maturity Rules & Arbitration Gate (computeMaturity)',
 		expect(resSealedL5.readyForArbitration).toBe(false);
 		expect(resSealedL5.blockers[0]?.code).toBe('SEALED_SUBJECT');
 	});
+
+	it('13. Décision non-Lead non affirmée (K16) reste L2_decomposed avec awaitingReview: true, puis passe L3_decided après affirmation', () => {
+		const nonLeadPending = computeMaturity({
+			subject: baseSubject,
+			criteria: [crit1, crit2],
+			options: [opt1, opt2],
+			evaluations: [evalOpt1Crit1, evalOpt1Crit2, evalOpt2Crit1, evalOpt2Crit2],
+			arguments: [],
+			decision: {
+				id: 'dec-1',
+				subjectId: baseSubject.id,
+				retainedOptionId: opt1.id,
+				rejected: [],
+				rationale: 'Proposition domain expert',
+				reversibility: 'reversible',
+				arbiterId: 'expert-1',
+				arbiterRole: 'domain_expert',
+				decidedAt: new Date().toISOString(),
+				kbCandidateIds: [],
+				complianceCheck: {
+					checkedAt: new Date().toISOString(),
+					status: 'checked',
+					hubRevision: null,
+					unassessedRuleIds: [],
+					frameworks: []
+				},
+				acceptedViolations: []
+			}
+		});
+
+		expect(nonLeadPending.level).toBe('L2_decomposed');
+		expect(nonLeadPending.awaitingReview).toBe(true);
+		expect(nonLeadPending.readyForArbitration).toBe(false);
+
+		const nonLeadAffirmed = computeMaturity({
+			subject: baseSubject,
+			criteria: [crit1, crit2],
+			options: [opt1, opt2],
+			evaluations: [evalOpt1Crit1, evalOpt1Crit2, evalOpt2Crit1, evalOpt2Crit2],
+			arguments: [],
+			decision: {
+				id: 'dec-1',
+				subjectId: baseSubject.id,
+				retainedOptionId: opt1.id,
+				rejected: [],
+				rationale: 'Proposition domain expert',
+				reversibility: 'reversible',
+				arbiterId: 'expert-1',
+				arbiterRole: 'domain_expert',
+				decidedAt: new Date().toISOString(),
+				kbCandidateIds: [],
+				validatedBy: 'lead-1',
+				complianceCheck: {
+					checkedAt: new Date().toISOString(),
+					status: 'checked',
+					hubRevision: null,
+					unassessedRuleIds: [],
+					frameworks: []
+				},
+				acceptedViolations: []
+			}
+		});
+
+		expect(nonLeadAffirmed.level).toBe('L3_decided');
+		expect(nonLeadAffirmed.awaitingReview).toBe(false);
+		expect(nonLeadAffirmed.readyForArbitration).toBe(false);
+
+		const leadDirect = computeMaturity({
+			subject: baseSubject,
+			criteria: [crit1, crit2],
+			options: [opt1, opt2],
+			evaluations: [evalOpt1Crit1, evalOpt1Crit2, evalOpt2Crit1, evalOpt2Crit2],
+			arguments: [],
+			decision: {
+				id: 'dec-2',
+				subjectId: baseSubject.id,
+				retainedOptionId: opt1.id,
+				rejected: [],
+				rationale: 'Arbitrage Lead',
+				reversibility: 'reversible',
+				arbiterId: 'lead-1',
+				arbiterRole: 'lead_architect',
+				decidedAt: new Date().toISOString(),
+				kbCandidateIds: [],
+				complianceCheck: {
+					checkedAt: new Date().toISOString(),
+					status: 'checked',
+					hubRevision: null,
+					unassessedRuleIds: [],
+					frameworks: []
+				},
+				acceptedViolations: []
+			}
+		});
+
+		expect(leadDirect.level).toBe('L3_decided');
+		expect(leadDirect.awaitingReview).toBe(false);
+	});
 });

@@ -4,6 +4,7 @@ import { listEvaluations, upsertEvaluation } from '$lib/server/projects/optionsD
 import { UpsertEvaluationSchema } from '$lib/schemas/optionsApiSchemas';
 import { getActorFromEvent } from '$lib/server/projects/actorHelper';
 import { authorizeProjectAccess } from '$lib/server/projects/projectAccess';
+import { recomputeAndSyncSubjectMaturity } from '$lib/server/projects/maturitySelector';
 
 export const GET: RequestHandler = async (event) => {
 	const auth = await authorizeProjectAccess(event, event.params.projectId);
@@ -31,7 +32,16 @@ export const POST: RequestHandler = async (event) => {
 
 		const actor = getActorFromEvent(event);
 		const evaluation = await upsertEvaluation(params.subjectId, parsed.data, actor);
-		return json({ evaluation }, { status: 200 });
+		const maturity = await recomputeAndSyncSubjectMaturity(params.projectId, params.subjectId, actor);
+		return json(
+			{
+				evaluation,
+				subjectLevel: maturity.level,
+				awaitingReview: maturity.awaitingReview,
+				maturityResult: maturity.maturityResult
+			},
+			{ status: 200 }
+		);
 	} catch (err: any) {
 		return json({ error: err.message || 'Internal server error' }, { status: 400 });
 	}

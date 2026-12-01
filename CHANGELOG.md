@@ -8,6 +8,12 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Cycle de vie de la dérive : EDP `stale`, notifications & résolutions humaines tracées (#378)
+- **Caducité automatique (`stale`) & traçabilité (`DomainEvent`)** : tout `DriftFinding` ouvert de sévérité $\ge$ `high` marque désormais l'EDP associé `stale` avec un `staleReason` référençant le finding (sans altérer `content`, `policyHash` ni `revision`), émet les événements `EDP_MARKED_STALE` et `DRIFT_DETECTED`, et notifie le fil du sujet ainsi que les rôles responsables (`KbNotification`).
+- **3 résolutions humaines tracées** : implémentation de **Remédier** (`remediated`), **Amender** (`amended` via `promoteSlotToDeliberationSubject` ou création contextualisée de sujet d'amendement, puis réhydratation de la nouvelle révision EDP et rétractation de l'EDP caduc) et **Déroger** (`waived` avec date d'expiration obligatoire `waiverExpiresAt`, préservation des dérogations actives et réouverture automatique à expiration via `reopenExpiredWaivedFindings`).
+- **Invariants & Porte G4** : interdiction stricte de toute résolution ou réhydratation `llm-derived` ; la Porte G4 (`capitalizationDb.ts`) exige une décision validée par un humain et un EDP non `stale`/`retracted`.
+- **API & UI** : endpoints `POST /api/projects/[projectId]/drift/[findingId]/resolve` et `/rehydrate`, enrichissement de `/workbench` (`driftAlerts`, `driftEvents`), actions *Remédier / Amender / Déroger / Réhydrater* dans `Phase5DriftView.svelte` et bandeau d'alerte dans `SubjectThreadView.svelte`.
+
 ### Montée de version Nautobot 2.2 → 3.2 & parité `IP-flow-mngt` (#454)
 - **Stack Docker & Seed (`deploy/integrator-tools/compose.yml`, `seed-nautobot.py`, `tools.sh`)** :
   - Mise à niveau de `nautobot` et `nautobot-worker` vers `ghcr.io/nautobot/nautobot:3.2-py3.12` (migration PostgreSQL directe depuis `2.2.9` validée, `LocationType.content_types` et `Status["Planned"].content_types` configurés idempotemment, garde sur `Namespace`).

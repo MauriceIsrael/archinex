@@ -1,9 +1,0 @@
-### Refonte & Connecteurs derrière Nautobot (`#381`)
-
-- **Connecteur de référence Sylva GitOps (`connectors/sylvaGitopsConnector.ts`, `connectors/sylvaBundleBuilder.ts`)** :
-  - Lecture des objets Nautobot marqués `archinex_*` (REST paginé et GraphQL `_custom_field_data`), dés-scoping dynamique `<scope>--` et filtrage strict ignorant les objets non marqués, sans aucun import depuis `src/` ou `$lib/`.
-  - Génération déterministe et assainie anti-secrets de `workload-clusters/<cluster>/values.yaml`, `workload-clusters/<cluster>/workload-cluster.yaml` (conforme au schéma `SylvaWorkloadCluster` et aux 15 Golden Rules OPA Rego) et `workloads/tenants/<tenant>/namespace.yaml`.
-  - Remontée de preuve via le contrat de write-back `#399` (`realized_status`, `realized_revision`, `realized_by`, `evidence_ref` = URL de PR/MR) avec jeton dédié au moindre privilège (`NAUTOBOT_TOKEN_SYLVA_GITOPS_CONNECTOR`), en omettant `status` sur `tenancy.tenant`.
-- **Parité multi-forges (`connectors/gitopsForgeAdapter.ts`)** : ajout des fournisseurs `github` et `gitlab` en plus de `forgejo` (`forgejo_pr` / `github_pr` / `gitlab_mr`) dans `GitopsForgeAdapter` et `buildWriteBackPayload`.
-- **Kit de conformité `#399` (`connectors/complianceKit.ts`, `scripts/verify-connector-compliance.ts`)** : ajout de `wrapSylvaGitopsConnectorForCompliance` et support de `--connector all | gitops-forge | sylva-gitops` (`all` par défaut, 7/7 checks PASS pour les deux connecteurs).
-- **Dépréciation de l'ouverture directe dans le cœur (`src/lib/server/edp/sylvaGitopsExport.ts`)** : conservation de `local_bundle` par défaut ; l'ouverture directe GitHub/GitLab est désormais bloquée par défaut avec `deprecationWarning` et `deprecatedDirectPushBlocked: true` sauf opt-in explicite (`allowDeprecatedDirectGitops: true` ou `SYLVA_ALLOW_DEPRECATED_DIRECT_GITOPS=1`).

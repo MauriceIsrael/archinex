@@ -43,7 +43,7 @@ flowchart LR
 Les 5 phases ne constituent **pas un tunnel séquentiel bloquant** :
 - **Granularité par sujet** : un sujet peut être en Phase 4 (Raffinement) pendant qu'un autre est encore en Phase 2 (Délibération).
 - **Retour en Phase 1 à tout instant** : un nouvel arrivant ou un expert domaine peut consulter le corpus et les référentiels (Phase 1) sans bloquer le reste de l'équipe.
-- **Boucle de retour** : une rétractation causale (DAG) ou une dérive détectée dans Nautobot (Phase 5) rouvre automatiquement le sujet en Phase 2.
+- **Boucle de retour** : une rétractation causale (DAG) ou une dérive détectée dans Nautobot de sévérité $\ge$ `high` (Phase 5) marque l'EDP associé `stale`, notifie le fil du sujet et exige une résolution humaine tracée (**Remédier**, **Amender** via nouveau sujet de délibération ou **Déroger** avec date d'expiration, `#378`).
 
 ---
 

@@ -47,9 +47,26 @@ La fonction serveur `getProjectRealizationCoverage(projectId)` (`src/lib/server/
 
 ## 4. API & Interface
 
-- `GET /api/projects/[projectId]/drift` (`?includeResolved=true` optionnel) : retourne posture, ancienneté de dernière réconciliation, indicateurs (findings ouverts par sévérité, âge, délai moyen de détection, délai moyen de résolution, ratio « hors décision »), liste des écarts avec lien direct vers l'objet Nautobot, décisions `stale` et état de réalisation.
-- `POST /api/projects/[projectId]/drift/reconcile` : lance une réconciliation immédiate (`trigger: 'manual'`) ou met à jour la configuration (`action: 'configure'`).
+- **API** :
+  - `GET /api/projects/[projectId]/drift` (`?includeResolved=true` optionnel) : retourne posture, ancienneté de dernière réconciliation, indicateurs (findings ouverts par sévérité, âge, délai moyen de détection, délai moyen de résolution, ratio « hors décision »), liste des écarts avec lien direct vers l'objet Nautobot, décisions `stale` et état de réalisation.
+  - `POST /api/projects/[projectId]/drift/reconcile` : lance une réconciliation immédiate (`trigger: 'manual'`) ou met à jour la configuration (`action: 'configure'`).
+  - `POST /api/projects/[projectId]/drift/[findingId]/resolve` : applique une des 3 résolutions humaines tracées (`remediated`, `amended`, `waived`).
+  - `POST /api/projects/[projectId]/drift/[findingId]/rehydrate` : réhydrate la nouvelle révision EDP après décision humaine sur le sujet d'amendement, rétracte l'EDP caduc et clôture l'écart.
 - **UI** :
   - Pastille dans `ProjectEngagementHeader.svelte` (`data-testid="header-drift-pill"`).
-  - Vue complète `Phase5DriftView.svelte` (`data-testid="phase5-drift-view"`) intégrée dans `Phase5ConsolidationHub.svelte`.
+  - Vue complète `Phase5DriftView.svelte` (`data-testid="phase5-drift-view"`) et boîte de dialogue `Phase5DriftResolutionDialog.svelte` intégrées dans `Phase5ConsolidationHub.svelte`.
+  - Bandeau de dérive / EDP caduc `SubjectDriftBanner.svelte` dans le fil de délibération (`SubjectThreadView.svelte`).
   - Audit d'accessibilité automatisé (`@axe-core/playwright`) dans `tests/e2e/browser/drift-view-a11y.spec.ts`.
+
+---
+
+## 5. Cycle de vie de la dérive, statut `stale` et résolutions tracées (#378)
+
+Les règles pures de cycle de vie sont définies dans `src/lib/domain/edp/driftLifecycle.ts` et orchestrées côté serveur par `src/lib/server/edp/driftLifecycleService.ts` :
+
+1. **Caducité automatique (`stale`)** : lorsqu'un `DriftFinding` ouvert atteint le seuil de sévérité (`high` ou `critical`), l'EDP associé bascule automatiquement au statut `stale` avec un `staleReason` référençant l'identifiant du finding (sans jamais muter `content`, `policyHash` ni `revision`), émet les événements `EDP_MARKED_STALE` et `DRIFT_DETECTED` dans `DomainEvent`, alimente le fil du sujet (`/api/projects/[projectId]/subjects/[subjectId]/workbench`) et crée des notifications `KbNotification` pour les rôles responsables.
+2. **Trois résolutions humaines tracées** (aucune résolution automatique `llm-derived` autorisée, insensible à la casse/espaces) :
+   - **Remédier (`remediated`)** : atteste une correction humaine dans Nautobot/LLD avec acteur, rôle et justification (`>= 5` caractères). Refusé tant qu'un amendement est en cours de délibération (`amendedSubjectId` non réhydraté).
+   - **Amender (`amended`)** : promeut l'écart en un nouveau sujet de délibération (via `promoteSlotToDeliberationSubject` avec identifiant scopé par projet lorsqu'un emplacement correspond, ou création contextualisée). Une fois la nouvelle décision arbitrée et validée par un humain, `/rehydrate` vérifie l'état `open` + propriété de `amendedSubjectId`, reporte et ajuste l'inventaire planifié selon l'écart amendé (`applyDriftAmendmentToInventory`), valide la révision suivante de l'EDP, rétracte l'EDP caduc (`retracted`) et clôture le finding.
+   - **Déroger (`waived`)** : enregistre une dérogation humaine motivée avec date d'expiration obligatoire (`waiverExpiresAt`). Refusé tant qu'un amendement est en cours de délibération. Tant que l'échéance n'est pas atteinte, `persistDriftFindings` préserve l'état `waived` ; à expiration, `reopenExpiredWaivedFindings` réouvre automatiquement l'écart (`state = 'open'`, `reopenedAt` renseigné) et re-déclenche l'état `stale`.
+3. **Invariant Porte G4 (`src/lib/server/projects/capitalizationDb.ts`)** : une décision (notamment révisée après amendement) ne peut alimenter la Porte G4 que si l'acteur appelant est un humain habilité (`assertHumanDriftActor`), la décision a été validée par un acteur humain habilité et son dernier EDP associé (y compris `retracted`) n'est ni `stale` ni `retracted`.

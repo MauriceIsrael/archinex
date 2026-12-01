@@ -138,6 +138,7 @@ describe('Issue #377 — DriftFinding typé/persisté et webhook Nautobot authen
 
   afterAll(async () => {
     await flushPendingWebhookTasks();
+    await prisma.domainEvent.deleteMany({ where: { projectId: PROJECT_ID } });
     await prisma.driftFinding.deleteMany({ where: { projectId: PROJECT_ID } });
     await prisma.webhookEventReceipt.deleteMany({ where: { projectId: PROJECT_ID } });
     await prisma.edpOracleVerdict.deleteMany({ where: { projectId: PROJECT_ID } });
@@ -283,9 +284,14 @@ describe('Issue #377 — DriftFinding typé/persisté et webhook Nautobot authen
     expect(edpAfter).not.toBeNull();
     expect(edpAfter!.content).toBe(edpBefore!.content);
     expect(edpAfter!.policyHash).toBe(edpBefore!.policyHash);
-    expect(edpAfter!.status).toBe(edpBefore!.status);
+    expect(edpAfter!.status).toBe('stale');
+    expect(edpAfter!.staleReason).toContain(findings[0].id);
     expect(edpAfter!.revision).toBe(edpBefore!.revision);
-    expect(edpAfter!.updatedAt.getTime()).toBe(edpBefore!.updatedAt.getTime());
+
+    const staleEvent = await prisma.domainEvent.findFirst({
+      where: { projectId: PROJECT_ID, entityId: EDP_ID, type: 'EDP_MARKED_STALE' }
+    });
+    expect(staleEvent).not.toBeNull();
 
     // Le verdict de l'oracle a été stocké à côté dans `edp_oracle_verdicts` avec sa provenance
     const latestVerdict = await getLatestOracleVerdict({ edpId: EDP_ID });

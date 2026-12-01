@@ -5,6 +5,7 @@ import {
   reconcileProject,
   ReconciliationScheduler
 } from '../../src/lib/server/edp/reconciliationJob';
+import { transitionEdpStatus } from '../../src/lib/server/edp/edpRepository';
 import {
   getProjectDriftOverview,
   getProjectRealizationCoverage
@@ -358,6 +359,14 @@ describe('Issue #379 — Job de réconciliation périodique et vue Dérive', () 
         ]
       }),
       now: () => tSuccess
+    });
+
+    // Revalidation humaine explicite de l'EDP marqué stale lors de la dérive T1 (#378)
+    await transitionEdpStatus({
+      id: EDP_ID,
+      newStatus: 'validated',
+      userId: 'lead-arch-379',
+      userRole: 'lead_architect'
     });
 
     const cleanOverview = await getProjectDriftOverview(PROJECT_ID, {

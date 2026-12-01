@@ -34,6 +34,41 @@ export interface SubjectDoctrineItem {
 	relevance_method?: string;
 }
 
+export interface SubjectDriftFindingItem {
+	id: string;
+	severity: string;
+	kind: string;
+	state: string;
+	objectRef: { type: string; id: string; name?: string };
+	reopenedAt?: string | null;
+	amendedSubjectId?: string | null;
+}
+
+export interface SubjectStaleEdpItem {
+	id: string;
+	decisionId: string;
+	revision: number;
+	status: string;
+	staleReason: string | null;
+	updatedAt: string;
+}
+
+export interface SubjectDriftAlerts {
+	findings: SubjectDriftFindingItem[];
+	staleEdps: SubjectStaleEdpItem[];
+}
+
+export interface SubjectDriftEventItem {
+	id: string;
+	type: string;
+	entityType: string;
+	entityId: string;
+	actorId: string;
+	actorRole: string;
+	createdAt: string;
+	payload: Record<string, unknown>;
+}
+
 export interface CachedWorkbench {
 	singleOptionRationale: string | null;
 	arguments: Argument[];
@@ -46,6 +81,8 @@ export interface CachedWorkbench {
 	requirements: SubjectRequirementItem[];
 	requirementsUnresolvedRefs: string[];
 	requirementsDossierPresent: boolean;
+	driftAlerts?: SubjectDriftAlerts | null;
+	driftEvents?: SubjectDriftEventItem[];
 }
 
 export interface CachedCascade {

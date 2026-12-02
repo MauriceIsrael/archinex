@@ -8,6 +8,13 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Délai de compilation Document Engine étendu et diagnostic de conflit de port
+- **Passerelle Document Engine (`src/lib/server/projects/documentEngineBridge.ts`)** :
+  - Utilisation directe de `node:http` / `node:https` avec un plafond d'en-têtes de 256 Ko et un timeout configurable via `DOCUMENT_ENGINE_TIMEOUT_MS` (15 min par défaut) pour éviter le `headersTimeout` fixe de 300 s d'`undici` sur les dossiers volumineux.
+  - Message de diagnostic explicite en cas de réponse `404` signalant un éventuel conflit de port (ex. Forgejo sur `127.0.0.1:3001`) et invitant à vérifier `DOCUMENT_ENGINE_URL`.
+- **Tests (`tests/contract/document-engine-bridge.test.ts`)** :
+  - Vérification de `DOCUMENT_ENGINE_TIMEOUT_MS` et du diagnostic `404`.
+
 ### Refactoring & Performance
 
 - **Modularisation des fichiers EDP & Store** : découpage de `src/lib/server/edp/refinementCoverage.ts` (en `refinementCoverageTypes.ts`, `refinementConceptMatcher.ts`, `refinementMultiAxisHydration.ts`, `refinementOracleEvaluator.ts` et cœur `refinementCoverage.ts`), de `src/lib/server/edp/nautobotSync.ts` (en `nautobotClient.ts`, `nautobotLivePull.ts` et `nautobotSync.ts`) et extraction des helpers purs de `src/lib/stores/deliberationStore.svelte.ts` (`src/lib/stores/deliberation/projectionHelpers.ts`, `llmopsSyncHelpers.ts`), avec préservation intégrale des exports publics.

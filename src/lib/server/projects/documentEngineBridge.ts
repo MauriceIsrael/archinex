@@ -1110,7 +1110,7 @@ function postJsonWithNodeHttp(
  */
 export async function compileDossierWithDocumentEngine(
 	dossier: ProjectHldDossier,
-	format: 'docx' | 'markdown' | 'pdf' = 'docx',
+	format: 'docx' | 'markdown' | 'pdf' = 'pdf',
 	options?: {
 		includeMermaidCode?: boolean;
 		transverseEnrichment?: DocumentEngineTransverseEnrichment;

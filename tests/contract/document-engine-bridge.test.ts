@@ -444,4 +444,25 @@ describe('Passerelle Document Engine (Bridge)', () => {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}
 	});
+
+	it('sélectionne le format PDF par défaut tout en exposant le choix PDF / DOCX / Markdown', async () => {
+		const { readFileSync } = await import('node:fs');
+		const { resolve } = await import('node:path');
+
+		const viewSource = readFileSync(
+			resolve(process.cwd(), 'src/lib/components/deliberation/HldFragmentView.svelte'),
+			'utf-8'
+		);
+		expect(viewSource).toContain("selectedDocEngineFormat = $state<'pdf' | 'docx' | 'markdown'>('pdf')");
+		expect(viewSource).toContain('data-testid="hld-export-format-select"');
+		expect(viewSource).toContain('<option value="pdf">');
+		expect(viewSource).toContain('<option value="docx">');
+		expect(viewSource).toContain('<option value="markdown">');
+
+		const routeSource = readFileSync(
+			resolve(process.cwd(), 'src/routes/api/projects/[projectId]/hld-document-engine/+server.ts'),
+			'utf-8'
+		);
+		expect(routeSource).toContain("event.url.searchParams.get('format') || 'pdf'");
+	});
 });

@@ -16,6 +16,7 @@
 	let copied = $state(false);
 	let isRepairing = $state(false);
 	let isCompilingDocEngine = $state(false);
+	let selectedDocEngineFormat = $state<'pdf' | 'docx' | 'markdown'>('pdf');
 	let studioUrl = $state('http://localhost:5174');
 
 	const isDocEngineConnected = $derived(deliberationStore.docEngineStatus === 'connected');
@@ -99,11 +100,11 @@
 		}
 	}
 
-	async function compileWithDocumentEngine(format: 'docx' | 'markdown' | 'pdf' = 'docx') {
+	async function compileWithDocumentEngine(format: 'docx' | 'markdown' | 'pdf' = selectedDocEngineFormat) {
 		if (!projectId) return;
 		if (!isDocEngineConnected) {
 			toast(
-				`Document Engine indisponible (${docEngineUrl}) : lancez 'npm run server' dans document-engine pour activer la génération Word.`,
+				`Document Engine indisponible (${docEngineUrl}) : lancez 'npm run server' dans document-engine pour activer la génération HLD.`,
 				{ variant: 'warning' }
 			);
 			deliberationStore.logNotification(
@@ -205,26 +206,39 @@
 				<span>Dossier .md</span>
 			</button>
 			<DocumentEngineStatusBadge {projectId} />
-			<button
-				type="button"
-				onclick={() => compileWithDocumentEngine('docx')}
-				disabled={isCompilingDocEngine || !isDocEngineConnected}
-				class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold shadow-sm transition cursor-pointer {isDocEngineConnected
-					? 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow'
-					: 'bg-muted text-muted-foreground border border-border/60 cursor-not-allowed opacity-50'}"
-				title={isDocEngineConnected
-					? 'Compiler le dossier HLD complet en Word (.docx) avec Document Engine'
-					: `Document Engine indisponible (${docEngineUrl}) : lancez 'npm run server' dans document-engine pour activer la génération Word.`}
-				data-testid="hld-export-docx-btn"
-			>
-				{#if isCompilingDocEngine}
-					<RefreshCw class="h-3.5 w-3.5 animate-spin" />
-					<span>Génération en cours...</span>
-				{:else}
-					<Sparkles class="h-3.5 w-3.5 {isDocEngineConnected ? 'text-emerald-200' : 'text-muted-foreground'}" />
-					<span>Générer HLD Word (.docx)</span>
-				{/if}
-			</button>
+			<div class="inline-flex items-center">
+				<select
+					bind:value={selectedDocEngineFormat}
+					disabled={isCompilingDocEngine || !isDocEngineConnected}
+					aria-label="Format d'export Document Engine"
+					data-testid="hld-export-format-select"
+					class="rounded-l-lg border border-r-0 border-border/70 bg-background px-2 py-1.5 text-xs font-semibold text-foreground focus:outline-none disabled:opacity-50"
+				>
+					<option value="pdf">PDF (.pdf)</option>
+					<option value="docx">Word (.docx)</option>
+					<option value="markdown">Markdown (.md)</option>
+				</select>
+				<button
+					type="button"
+					onclick={() => compileWithDocumentEngine(selectedDocEngineFormat)}
+					disabled={isCompilingDocEngine || !isDocEngineConnected}
+					class="inline-flex items-center gap-1.5 rounded-r-lg px-3 py-1.5 font-semibold shadow-sm transition cursor-pointer {isDocEngineConnected
+						? 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow'
+						: 'bg-muted text-muted-foreground border border-border/60 cursor-not-allowed opacity-50'}"
+					title={isDocEngineConnected
+						? `Compiler le dossier HLD complet en ${selectedDocEngineFormat.toUpperCase()} avec Document Engine`
+						: `Document Engine indisponible (${docEngineUrl}) : lancez 'npm run server' dans document-engine pour activer la génération HLD.`}
+					data-testid="hld-export-docengine-btn"
+				>
+					{#if isCompilingDocEngine}
+						<RefreshCw class="h-3.5 w-3.5 animate-spin" />
+						<span>Génération en cours...</span>
+					{:else}
+						<Sparkles class="h-3.5 w-3.5 {isDocEngineConnected ? 'text-emerald-200' : 'text-muted-foreground'}" />
+						<span>Générer HLD (.{selectedDocEngineFormat === 'markdown' ? 'md' : selectedDocEngineFormat})</span>
+					{/if}
+				</button>
+			</div>
 			<button
 				type="button"
 				onclick={openDocumentStudio}

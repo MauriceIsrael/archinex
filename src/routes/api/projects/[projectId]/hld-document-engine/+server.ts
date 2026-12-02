@@ -18,7 +18,7 @@ import { loadProjectHydrationContextFromDb } from '$lib/server/edp/projectHydrat
 /**
  * Endpoint de compilation et d'export du dossier HLD via Document Engine.
  *
- * GET /api/projects/:projectId/hld-document-engine?format=docx
+ * GET /api/projects/:projectId/hld-document-engine?format=pdf
  * GET /api/projects/:projectId/hld-document-engine?action=check
  */
 export const GET: RequestHandler = async (event) => {
@@ -37,8 +37,8 @@ export const GET: RequestHandler = async (event) => {
 		});
 	}
 
-	const rawFormat = event.url.searchParams.get('format') || 'docx';
-	const format = rawFormat === 'markdown' || rawFormat === 'pdf' ? rawFormat : 'docx';
+	const rawFormat = event.url.searchParams.get('format') || 'pdf';
+	const format = rawFormat === 'markdown' || rawFormat === 'docx' ? rawFormat : 'pdf';
 	const includeMermaidCode = event.url.searchParams.get('includeMermaidCode') === 'true';
 
 	try {

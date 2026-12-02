@@ -139,6 +139,7 @@ services:
         condition: service_healthy
     environment:
       IPFLOW_DEMO_MODE: "1"
+      IPFLOW_SKIP_DEMO_SEED: "1"
       IPFLOW_DATABASE_URL: sqlite:////data/ipflow.db
       IPFLOW_EXTRA_ORIGINS: "http://localhost:15174,http://127.0.0.1:15174"
       NAUTOBOT_URL: http://nautobot:8080
@@ -186,26 +187,6 @@ services:
       - "127.0.0.1:15174:5174"
     restart: unless-stopped
 
-  # Nettoyage des 7 flux de démo génériques seedés par IP-flow-mngt (en attendant IPFLOW_SKIP_DEMO_SEED, cf. IP-flow-mngt#87)
-  ipfm-clean-seed:
-    image: python:3.12-slim
-    container_name: demo-lot3-ipfm-clean-seed
-    depends_on:
-      ipfm-backend:
-        condition: service_healthy
-    volumes:
-      - ipfm-data:/data
-    command:
-      - python
-      - -c
-      - |
-        import sqlite3
-        con = sqlite3.connect('/data/ipflow.db')
-        con.execute("DELETE FROM flow_requests WHERE analyst IN ('a.dupont', 'm.martin', 'b.lefebvre')")
-        con.commit()
-        con.close()
-    restart: "no"
-
   # ── 4. Initialisation Turbo d'Archinex (Seed + L3->L4->EDP->Nautobot->IPFM) ──
   archinex-turbo-init:
     build:
@@ -218,8 +199,8 @@ services:
         condition: service_completed_successfully
       document-engine:
         condition: service_healthy
-      ipfm-clean-seed:
-        condition: service_completed_successfully
+      ipfm-backend:
+        condition: service_healthy
     environment:
       DATABASE_URL: file:/data/archinex.db
       NAUTOBOT_URL: http://nautobot:8080

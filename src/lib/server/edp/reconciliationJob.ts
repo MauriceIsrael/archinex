@@ -152,7 +152,7 @@ function estimateDetectionDelayMs(
   return Math.max(0, nowMs - ts);
 }
 
-function collectPlannedObjectsFromEdp(
+export function collectPlannedObjectsFromEdp(
   edpRow: any,
   parsedEdp: Record<string, any>
 ): PlannedObjectEntry[] {
@@ -164,31 +164,39 @@ function collectPlannedObjectsFromEdp(
     : [];
 
   const entries: PlannedObjectEntry[] = [];
+  const seenDeviceKeys = new Set<string>();
+  const addDeviceEntry = (name: string, plannedObj: any) => {
+    const clean = name.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seenDeviceKeys.has(key)) return;
+    seenDeviceKeys.add(key);
+    entries.push({
+      modelName: 'dcim.device',
+      key,
+      name: clean,
+      plannedObj,
+      edpRow,
+      parsedEdp,
+      clauseRefs
+    });
+  };
 
   if (Array.isArray(inv.nautobot_planned_devices)) {
     for (const dev of inv.nautobot_planned_devices) {
-      const name = String(dev?.name || dev?.id || '').trim();
-      if (!name) continue;
-      entries.push({
-        modelName: 'dcim.device',
-        key: name.toLowerCase(),
-        name,
-        plannedObj: dev,
-        edpRow,
-        parsedEdp,
-        clauseRefs
-      });
+      addDeviceEntry(String(dev?.name || dev?.id || ''), dev);
     }
   }
 
-  const tenants = [
-    ...(Array.isArray(inv.tenants) ? inv.tenants : []),
-    ...(Array.isArray(inv.reconciliation_graph?.partner_organizations)
-      ? inv.reconciliation_graph.partner_organizations
-      : [])
-  ];
+  const rg = inv.reconciliation_graph;
+  for (const ext of rg?.external_shadow_nodes || []) {
+    addDeviceEntry(String(ext?.id || ext?.name || ''), { ...ext, status: ext?.status || 'planned' });
+  }
+  for (const node of rg?.internal_mediation_nodes || []) {
+    addDeviceEntry(String(node?.id || node?.name || ''), { ...node, status: node?.status || 'planned' });
+  }
+
   const seenTenants = new Set<string>();
-  for (const tenant of tenants) {
+  for (const tenant of Array.isArray(inv.tenants) ? inv.tenants : []) {
     const name = String(tenant?.name || tenant?.id || '').trim();
     if (!name || seenTenants.has(name.toLowerCase())) continue;
     seenTenants.add(name.toLowerCase());
@@ -202,6 +210,37 @@ function collectPlannedObjectsFromEdp(
       clauseRefs
     });
   }
+  for (const org of Array.isArray(rg?.partner_organizations) ? rg.partner_organizations : []) {
+    const name = String(org?.id || org?.name || '').trim();
+    if (!name || seenTenants.has(name.toLowerCase())) continue;
+    seenTenants.add(name.toLowerCase());
+    entries.push({
+      modelName: 'tenancy.tenant',
+      key: name.toLowerCase(),
+      name,
+      plannedObj: org,
+      edpRow,
+      parsedEdp,
+      clauseRefs
+    });
+  }
+
+  const seenPrefixes = new Set<string>();
+  const addPrefixEntry = (cidrRaw: unknown, plannedObj: any) => {
+    const cidr = String(cidrRaw || '').trim();
+    const key = cidr.toLowerCase();
+    if (!cidr || seenPrefixes.has(key)) return;
+    seenPrefixes.add(key);
+    entries.push({
+      modelName: 'ipam.prefix',
+      key,
+      name: cidr,
+      plannedObj,
+      edpRow,
+      parsedEdp,
+      clauseRefs
+    });
+  };
 
   const prefixes = Array.isArray(inv.ipam_prefixes)
     ? inv.ipam_prefixes
@@ -209,18 +248,31 @@ function collectPlannedObjectsFromEdp(
       ? inv.prefixes
       : [];
   for (const p of prefixes) {
-    const cidr = String(p?.prefix || p?.cidr || p?.id || '').trim();
-    if (!cidr) continue;
+    addPrefixEntry(p?.prefix || p?.cidr || p?.id, p);
+  }
+  for (const link of rg?.ip_underlay_links || []) {
+    addPrefixEntry(link?.subnet, { prefix: link?.subnet, status: 'planned' });
+  }
+  for (const seg of Array.isArray(inv.oob_segments) ? inv.oob_segments : []) {
+    addPrefixEntry(seg?.subnet, { prefix: seg?.subnet, status: 'planned' });
+  }
+
+  const seenVlans = new Set<string>();
+  const addVlanEntry = (nameRaw: unknown, plannedObj: any) => {
+    const name = String(nameRaw || '').trim();
+    const key = name.toLowerCase();
+    if (!name || seenVlans.has(key)) return;
+    seenVlans.add(key);
     entries.push({
-      modelName: 'ipam.prefix',
-      key: cidr.toLowerCase(),
-      name: cidr,
-      plannedObj: p,
+      modelName: 'ipam.vlan',
+      key,
+      name,
+      plannedObj,
       edpRow,
       parsedEdp,
       clauseRefs
     });
-  }
+  };
 
   const vlans = Array.isArray(inv.vlans)
     ? inv.vlans
@@ -228,32 +280,39 @@ function collectPlannedObjectsFromEdp(
       ? inv.ipam_vlans
       : [];
   for (const v of vlans) {
-    const name = String(v?.name || v?.vid || '').trim();
-    if (!name) continue;
+    addVlanEntry(v?.name || v?.vid, v);
+  }
+  for (const link of rg?.ip_underlay_links || []) {
+    if (link?.vlan_id !== undefined && link?.vlan_id !== null) {
+      addVlanEntry(`vlan-${link.vlan_id}-${link.id}`, { vid: link.vlan_id, status: 'planned' });
+    }
+  }
+
+  const seenIps = new Set<string>();
+  const addIpEntry = (addrRaw: unknown, plannedObj: any) => {
+    const addr = String(addrRaw || '').trim();
+    const key = addr.toLowerCase();
+    if (!addr || seenIps.has(key)) return;
+    seenIps.add(key);
     entries.push({
-      modelName: 'ipam.vlan',
-      key: name.toLowerCase(),
-      name,
-      plannedObj: v,
+      modelName: 'ipam.ipaddress',
+      key,
+      name: addr,
+      plannedObj,
       edpRow,
       parsedEdp,
       clauseRefs
     });
-  }
+  };
 
   const ips = Array.isArray(inv.ip_addresses) ? inv.ip_addresses : [];
   for (const ip of ips) {
-    const addr = String(ip?.address || ip?.ip || '').trim();
-    if (!addr) continue;
-    entries.push({
-      modelName: 'ipam.ipaddress',
-      key: addr.toLowerCase(),
-      name: addr,
-      plannedObj: ip,
-      edpRow,
-      parsedEdp,
-      clauseRefs
-    });
+    addIpEntry(ip?.address || ip?.ip, ip);
+  }
+  for (const dev of Array.isArray(inv.nautobot_planned_devices) ? inv.nautobot_planned_devices : []) {
+    for (const iface of Array.isArray(dev?.interfaces) ? dev.interfaces : []) {
+      addIpEntry(iface?.ip, { address: iface?.ip, status: 'planned' });
+    }
   }
 
   return entries;

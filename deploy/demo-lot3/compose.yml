@@ -1,4 +1,4 @@
-# Stack de démonstration « Demolulu · Lot 3 » (Archinex + Turbo + Nautobot + IP Flow Manager + Document Engine + OPA)
+# Stack de démonstration « Demolulu · Lot 3 » (Archinex + Turbo + Nautobot + IP Flow Manager + Document Engine)
 #
 # Prérequis :
 #   1. Copier .env.example en .env et ajuster DOCUMENT_ENGINE_DIR / IPFM_DIR si besoin
@@ -9,7 +9,6 @@
 #   - IP Flow Manager : http://localhost:5174 (API : http://localhost:8001)
 #   - Nautobot 3.x    : http://localhost:8080 (admin / adminpassword)
 #   - Document Engine : http://localhost:3001
-#   - OPA             : http://localhost:8181
 
 name: archinex-demo-lot3
 
@@ -79,26 +78,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  nautobot-worker:
-    image: ghcr.io/nautobot/nautobot:3.2-py3.12
-    container_name: demo-lot3-nautobot-worker
-    user: "0:0"
-    depends_on:
-      nautobot:
-        condition: service_healthy
-    environment:
-      NAUTOBOT_DB_ENGINE: django.db.backends.postgresql
-      NAUTOBOT_DB_NAME: nautobot
-      NAUTOBOT_DB_USER: nautobot
-      NAUTOBOT_DB_PASSWORD: nautobotpassword
-      NAUTOBOT_DB_HOST: nautobot-db
-      NAUTOBOT_DB_PORT: "5432"
-      NAUTOBOT_REDIS_HOST: nautobot-redis
-      NAUTOBOT_REDIS_PORT: "6379"
-      NAUTOBOT_SECRET_KEY: "archinex-super-secret-key-for-local-integrator-verification-32chars-min"
-    command: ["nautobot-server", "celery", "worker", "-l", "INFO"]
-    restart: unless-stopped
-
   nautobot-seed:
     image: python:3.12-alpine
     container_name: demo-lot3-nautobot-seed
@@ -113,16 +92,7 @@ services:
     command: ["python", "/opt/seed-nautobot.py"]
     restart: "no"
 
-  # ── 2. Open Policy Agent (OPA) ───────────────────────────────────────────────
-  opa:
-    image: openpolicyagent/opa:latest
-    container_name: demo-lot3-opa
-    command: ["run", "--server", "--addr", ":8181", "--log-level", "info"]
-    ports:
-      - "127.0.0.1:8181:8181"
-    restart: unless-stopped
-
-  # ── 3. Document Engine (Compilation HLD DOCX / PDF / HTML) ───────────────────
+  # ── 2. Document Engine (Compilation HLD DOCX / PDF / HTML) ───────────────────
   document-engine:
     image: node:22-alpine
     container_name: demo-lot3-document-engine
@@ -205,7 +175,7 @@ services:
       - "127.0.0.1:5174:5174"
     restart: unless-stopped
 
-  # ── 5. Initialisation Turbo d'Archinex (Seed + L3->L4->EDP->Nautobot->IPFM) ──
+  # ── 4. Initialisation Turbo d'Archinex (Seed + L3->L4->EDP->Nautobot->IPFM) ──
   archinex-turbo-init:
     build:
       context: ../..
@@ -219,15 +189,12 @@ services:
         condition: service_healthy
       ipfm-backend:
         condition: service_healthy
-      opa:
-        condition: service_started
     environment:
       DATABASE_URL: file:/data/archinex.db
       NAUTOBOT_URL: http://nautobot:8080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
       IPFM_URL: http://ipfm-backend:8000
       DOCUMENT_ENGINE_URL: http://document-engine:3001
-      OPA_URL: http://opa:8181
       ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: /app/tests/fixtures/edp/ontology_project_overlay.lulu.json
     volumes:
       - archinex-data:/data
@@ -240,7 +207,7 @@ services:
         npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes
     restart: "no"
 
-  # ── 6. Archinex (Application principale prête pour la démo) ──────────────────
+  # ── 5. Archinex (Application principale prête pour la démo) ──────────────────
   archinex:
     build:
       context: ../..
@@ -260,7 +227,6 @@ services:
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
       IPFM_URL: http://ipfm-backend:8000
       DOCUMENT_ENGINE_URL: http://document-engine:3001
-      OPA_URL: http://opa:8181
       ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: /app/tests/fixtures/edp/ontology_project_overlay.lulu.json
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
     volumes:

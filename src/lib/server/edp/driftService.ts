@@ -457,6 +457,23 @@ export function compareFrozenIntentWithNautobotObject(params: {
       { key: 'address', plannedKey: 'address', observedKey: 'address', severity: 'high' }
     ];
 
+const R750_TOKEN_RE = /(?:^|[-_\s])r750(?:$|[-_\s])/i;
+const DL380_TOKEN_RE = /(?:^|[-_\s])dl380(?:$|[-_\s])/i;
+
+function areEquivalentNautobotAttributes(key: string, expected: string, observed: string): boolean {
+  const expLow = expected.toLowerCase();
+  const obsLow = observed.toLowerCase();
+  if (expLow === obsLow) return true;
+  if (key === 'device_type') {
+    if (R750_TOKEN_RE.test(expected) && R750_TOKEN_RE.test(observed)) return true;
+    if (DL380_TOKEN_RE.test(expected) && DL380_TOKEN_RE.test(observed)) return true;
+  }
+  if (key === 'role' && expLow === 'worker' && obsLow === 'telco-baremetal-worker') {
+    return true;
+  }
+  return false;
+}
+
     for (const pair of attributePairs) {
       const expVal = extractNautobotScalar(plannedObj[pair.plannedKey]);
       const obsRaw =
@@ -464,7 +481,7 @@ export function compareFrozenIntentWithNautobotObject(params: {
           ? dataSnapshot[pair.observedKey]
           : dataSnapshot[pair.key];
       const obsVal = extractNautobotScalar(obsRaw);
-      if (expVal && obsVal && expVal.toLowerCase() !== obsVal.toLowerCase()) {
+      if (expVal && obsVal && !areEquivalentNautobotAttributes(pair.key, expVal, obsVal)) {
         findings.push({
           projectId,
           subjectId,

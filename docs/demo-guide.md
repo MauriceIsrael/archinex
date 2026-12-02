@@ -32,11 +32,11 @@ docker compose down -v && docker compose up -d
 ### Services démarrés par la stack `archinex-demo-lot3` :
 | Service | URL locale | Rôle dans la démonstration |
 | :--- | :--- | :--- |
-| **Archinex** | `http://localhost:5173` | Cockpit de délibération, graphe d'impact, HLD et réconciliation |
-| **IP Flow Manager (UI)** | `http://localhost:5174` | Visualisation des zones de sécurité, politiques et matrice de flux |
+| **Archinex** | `http://localhost:15173` | Cockpit de délibération, graphe d'impact, HLD et réconciliation |
+| **IP Flow Manager (UI)** | `http://localhost:15174` | Visualisation des zones de sécurité, politiques et matrice de flux |
 | **IP Flow Manager (API)** | `http://localhost:8001` | Backend FastAPI (`IPFLOW_DEMO_MODE=1`), import ARM 1.6 & synchro Nautobot |
-| **Nautobot 3.x** | `http://localhost:8080` | SSoT réseau (`admin` / `adminpassword`), pré-peuplé par `seed-nautobot.py` |
-| **Document Engine** | `http://localhost:3001` | Compilation des dossiers HLD (DOCX / PDF / HTML) |
+| **Nautobot 3.x** | `http://localhost:18080` | SSoT réseau (`admin` / `adminpassword`), pré-peuplé par `seed-nautobot.py` |
+| **Document Engine** | `http://localhost:13001` | Compilation des dossiers HLD (DOCX / PDF / HTML) |
 
 ### Ce qui est pré-chargé automatiquement par `archinex-turbo-init` :
 Le conteneur d'initialisation exécute `prisma db push`, [`scripts/seed-demo.ts`](../scripts/seed-demo.ts) puis `npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes` :
@@ -64,9 +64,9 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
 1. **Archinex — Phase 3 (`rendu`, vue [`HldFragmentView`](../src/lib/components/deliberation/HldFragmentView.svelte))** :
    - Afficher le **fragment HLD complet** du sujet `§14` : chaîne de médiation `ext-mme-lot3-01` → `secgw-lot1-01` → `dea-lot1-01` → `hss-lot1-01`, paramètres cryptographiques du tunnel `tun-ipsec-esp-lot3-secgw1` (`IPsec-ESP-IKEv2` / `AES-256-GCM` / `DH-20-ECP384`), sonde NOC (`probe-noc-s6a-lot3`, `REQ-Lot1-1274`) et contrat SLA (`sla-lot3-hosting-s6a`, `REQ-Lot1-1343`).
    - Basculer brièvement sur la vue **Couverture** (`coverage` en Phase 2) pour montrer la traçabilité complète des exigences Lot 1/Lot 3 vers les objets cibles.
-2. **Nautobot (`http://localhost:8080`)** :
+2. **Nautobot (`http://localhost:18080`)** :
    - Montrer le tenant `org-lot3-mno`, le circuit `link-ip-lot3-secgw1` (`100.64.14.0/30`, VLAN `1403`), les équipements avec leurs tags `zone-*` et les propositions IKE/IPsec du tunnel `tun-ipsec-esp-lot3-secgw1`.
-3. **IP Flow Manager (`http://localhost:5174`) — Vues visuelles & matrice de flux** :
+3. **IP Flow Manager (`http://localhost:15174`) — Vues visuelles & matrice de flux** :
    - Ouvrir les écrans les plus visuels d'IPFM alimentés par l'enveloppe ARM 1.6 ([`ipfmSync.ts`](../src/lib/server/edp/ipfmSync.ts)) :
      - **Cartographie / Graphe de flux & Zones de sécurité** : visualiser les 4 zones (`ZONE-PARTNER-LOT3-UNTRUSTED` → `ZONE-DMZ-INTERCO-LOT1` → `ZONE-MEDIATION-SIGNALING-LOT1` → `ZONE-CORE-HSS-RESTRICTED`) et le chemin obligatoire sans contournement (`direct_bypass_allowed: false`).
      - **Matrice des flux & Politiques de zone (`flows` / `zonePolicies`)** : montrer le flux `flow-s6a-lot3-to-hss1` (`Diameter-S6a-SCTP-3868`) protégé par `tun-ipsec-esp-lot3-secgw1` et l'alignement avec l'instantané Nautobot (`/netbox/sync`).
@@ -100,8 +100,8 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
    - Revenir sur `HldFragmentView` : la section *Interfaces, Protocoles & Matrice de Flux* et les diagrammes générés reflètent immédiatement la nouvelle suite cryptographique, sans aucune édition manuelle du document.
 3. **Ré-hydratation SSoT & Vérification Terrain (Archinex Phase 4 → Nautobot → IPFM)** :
    - Lancer l'hydratation SSoT depuis la **Phase 4 (`refinement`)** ([`hydrationAndSynthesis.ts`](../src/lib/server/edp/actions/hydrationAndSynthesis.ts)).
-   - **Nautobot (`http://localhost:8080`)** : vérifier la mise à jour idempotente des objets VPN (`ike-prop-tun-ipsec-esp-lot3-secgw1`, `ipsec-prop-tun-ipsec-esp-lot3-secgw1`) et de la description du circuit `link-ip-lot3-secgw1`.
-   - **IP Flow Manager (`http://localhost:5174`)** : montrer la notification d'import ARM 1.6 (`created` / `updated` / `totalChanges`), la mise à jour de la cartographie et de la matrice de flux `flow-s6a-lot3-to-hss1` / `zonePolicies`, et le retour à la cohérence complète avec Nautobot (`/netbox/sync`).
+   - **Nautobot (`http://localhost:18080`)** : vérifier la mise à jour idempotente des objets VPN (`ike-prop-tun-ipsec-esp-lot3-secgw1`, `ipsec-prop-tun-ipsec-esp-lot3-secgw1`) et de la description du circuit `link-ip-lot3-secgw1`.
+   - **IP Flow Manager (`http://localhost:15174`)** : montrer la notification d'import ARM 1.6 (`created` / `updated` / `totalChanges`), la mise à jour de la cartographie et de la matrice de flux `flow-s6a-lot3-to-hss1` / `zonePolicies`, et le retour à la cohérence complète avec Nautobot (`/netbox/sync`).
 
 ---
 

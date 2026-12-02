@@ -37,7 +37,6 @@ docker compose down -v && docker compose up -d
 | **IP Flow Manager (API)** | `http://localhost:8001` | Backend FastAPI (`IPFLOW_DEMO_MODE=1`), import ARM 1.6 & synchro Nautobot |
 | **Nautobot 3.x** | `http://localhost:8080` | SSoT réseau (`admin` / `adminpassword`), pré-peuplé par `seed-nautobot.py` |
 | **Document Engine** | `http://localhost:3001` | Compilation des dossiers HLD (DOCX / PDF / HTML) |
-| **OPA** | `http://localhost:8181` | Serveur de politiques pour la vérification déterministe EDP |
 
 ### Ce qui est pré-chargé automatiquement par `archinex-turbo-init` :
 Le conteneur d'initialisation exécute `prisma db push`, [`scripts/seed-demo.ts`](../scripts/seed-demo.ts) puis `npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes` :

@@ -1013,6 +1013,12 @@ export async function checkDocumentEngineHealth(timeoutMs = 1500): Promise<{ ava
 }
 
 const FALLBACK_MAX_HEADER_SIZE_BYTES = 256 * 1024;
+const DEFAULT_COMPILE_TIMEOUT_MS = 15 * 60 * 1000;
+
+export function getDocumentEngineCompileTimeoutMs(): number {
+	const raw = Number(process.env.DOCUMENT_ENGINE_TIMEOUT_MS);
+	return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_COMPILE_TIMEOUT_MS;
+}
 
 function extractErrorCode(err: unknown): string | undefined {
 	let current: unknown = err;
@@ -1044,7 +1050,8 @@ function isHeadersOverflowError(err: unknown): boolean {
 function postJsonWithNodeHttp(
 	endpoint: string,
 	body: string,
-	maxHeaderSize: number = FALLBACK_MAX_HEADER_SIZE_BYTES
+	maxHeaderSize: number = FALLBACK_MAX_HEADER_SIZE_BYTES,
+	timeoutMs: number = getDocumentEngineCompileTimeoutMs()
 ): Promise<{ ok: boolean; status: number; statusText: string; contentType: string | null; buffer: ArrayBuffer; text: string }> {
 	return new Promise((resolve, reject) => {
 		const target = new URL(endpoint);
@@ -1085,6 +1092,13 @@ function postJsonWithNodeHttp(
 			}
 		);
 
+		req.setTimeout(timeoutMs, () => {
+			req.destroy(
+				Object.assign(new Error(`Délai de compilation Document Engine dépassé (${timeoutMs} ms)`), {
+					code: 'DOCUMENT_ENGINE_TIMEOUT'
+				})
+			);
+		});
 		req.on('error', reject);
 		req.write(bodyBuffer);
 		req.end();
@@ -1119,47 +1133,33 @@ export async function compileDossierWithDocumentEngine(
 	let errorText = '';
 
 	try {
-		const res = await fetch(endpoint, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body
-		});
+		// Utilisation directe de node:http/https afin d'éviter la limite 16 Ko d'en-têtes
+		// et le headersTimeout fixe de 300 s d'undici sur les dossiers volumineux.
+		const res = await postJsonWithNodeHttp(endpoint, body);
 		ok = res.ok;
 		status = res.status;
 		statusText = res.statusText;
-		headerContentType = res.headers.get('content-type');
-		if (ok) {
-			buffer = await res.arrayBuffer();
-		} else {
-			buffer = new ArrayBuffer(0);
-			errorText = await res.text().catch(() => '');
-		}
+		headerContentType = res.contentType;
+		buffer = res.buffer;
+		errorText = res.text;
 	} catch (err) {
 		if (isHeadersOverflowError(err)) {
-			// Repli tolérant sur node:http/https lorsqu'un serveur Document Engine renvoie
-			// des en-têtes dépassant la limite par défaut de 16 Ko d'undici.
-			try {
-				const fallbackRes = await postJsonWithNodeHttp(endpoint, body);
-				ok = fallbackRes.ok;
-				status = fallbackRes.status;
-				statusText = fallbackRes.statusText;
-				headerContentType = fallbackRes.contentType;
-				buffer = fallbackRes.buffer;
-				errorText = fallbackRes.text;
-			} catch (fallbackErr) {
-				if (isHeadersOverflowError(fallbackErr)) {
-					throw new Error(
-						`Réponse Document Engine rejetée : les en-têtes HTTP dépassent le plafond toléré (${FALLBACK_MAX_HEADER_SIZE_BYTES} octets).`
-					);
-				}
-				throw new DocumentEngineUnavailableError(url, fallbackErr);
-			}
-		} else {
-			throw new DocumentEngineUnavailableError(url, err);
+			throw new Error(
+				`Réponse Document Engine rejetée : les en-têtes HTTP dépassent le plafond toléré (${FALLBACK_MAX_HEADER_SIZE_BYTES} octets).`
+			);
 		}
+		if (extractErrorCode(err) === 'DOCUMENT_ENGINE_TIMEOUT') {
+			throw err instanceof Error ? err : new Error(String(err));
+		}
+		throw new DocumentEngineUnavailableError(url, err);
 	}
 
 	if (!ok) {
+		if (status === 404) {
+			throw new Error(
+				`Erreur Document Engine (404 ${statusText}) sur ${endpoint} : un autre service (ex. Forgejo sur 127.0.0.1:3001) occupe peut-être ce port. Vérifiez DOCUMENT_ENGINE_URL.`
+			);
+		}
 		throw new Error(`Erreur Document Engine (${status} ${statusText}) : ${errorText || 'Compilation échouée'}`);
 	}
 

@@ -428,7 +428,9 @@ export function buildArmEnvelopeFromHydrated(
     const hops = Array.isArray(flow.mandatory_mediation_hops)
       ? flow.mandatory_mediation_hops.map(String)
       : [];
-    const chain = [String(flow.source || ''), ...hops, String(flow.target || '')].filter(Boolean);
+    const src = String(flow.source || flow.source_shadow_ref || '');
+    const dst = String(flow.target || flow.destination_core_ref || '');
+    const chain = [src, ...hops, dst].filter(Boolean);
     for (let i = 0; i < chain.length - 1; i++) {
       addFlow(`${flow.id}-hop-${i + 1}`, chain[i], chain[i + 1], 'signalling', 'dataFlow');
     }

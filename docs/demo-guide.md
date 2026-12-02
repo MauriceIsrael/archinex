@@ -1,136 +1,113 @@
-# Guide de Démonstration : Lulu Lot 1 (Lulu) & ArcKit
+# Guide de Démonstration : Demolulu · Lot 3 (Raccordement Opérateur Tiers)
 
-Ce guide présente la démarche et le scénario complet pour animer une démonstration d'**Archinex** couplé à **LLMOps (Le Hub)** auprès d'un collège d'architectes d'entreprise et d'architectes de solutions critiques.
+Ce guide présente la démarche et le scénario complet pour animer une démonstration d'**Archinex** couplé à **LLMOps (Le Hub)**, **Nautobot 3.x**, **Document Engine** et **IP Flow Manager (IPFM)** auprès d'un collège d'architectes d'entreprise et d'architectes de solutions critiques.
 
-Il s'appuie sur le cas réel d'appel d'offres **Lulu · Lot 1 (NOC, Cœur 5G PPDR & Résilience)** pré-chargé dans la base sans nécessiter de clé API externe pour la session.
+Il s'appuie sur le cas **Demolulu · Lot 3 ↔ Lot 1** (raccordement d'un opérateur tiers MNO au cœur de réseau 5G PPDR, sujet `§14`), pré-chargé et pré-hydraté automatiquement via une stack Docker dédiée, sans nécessiter de clé API externe pour la session.
 
 ---
 
-## 1. Préparation & Pré-chargement de l'Environnement
+## 1. Préparation & Pré-chargement de l'Environnement (Stack Docker)
 
-L'environnement de démo est conçu pour être prêt instantanément après un simple clonage et initialisation de la base :
+L'environnement complet de démonstration est défini dans [`deploy/demo-lot3/compose.yml`](../deploy/demo-lot3/compose.yml) (voir aussi [`deploy/demo-lot3/README.md`](../deploy/demo-lot3/README.md)). Il démarre et pré-hydrate l'ensemble de la chaîne en une commande :
 
 ```bash
-# Dans le dépôt archinex
-npx prisma db push --skip-generate
-npx prisma db seed
-npm run dev
+cd deploy/demo-lot3
+cp .env.example .env
+# Ajuster DOCUMENT_ENGINE_DIR et IPFM_DIR dans .env si nécessaire
+docker compose up -d --build
 ```
 
-### Ce qui est pré-chargé par le seed :
-1. **Engagement `lulu-lot1-noc`** :
-   - Titre : *Lulu · Lot 1 (NOC, Cœur 5G PPDR & Résilience)*.
-   - Profil : Secteur Réseau Critique / Sécurité Publique (PPDR), 4 membres d'équipe (`lead-architect`, `infra-architect`, `sec-architect`, `domain-architect`).
-   - 7 sujets cardinaux formalisés avec options et critères MCDA.
-   - Énoncés épistémiques avec graphe de causalité (`basedOn`) prêt pour la démo de rétractation.
-   - Fil dialectique reconstitué avec échanges d'experts contradictoires.
-2. **Audit ArcKit RFP `run_lulu_live_j0`** :
-   - Analyse de 92 clauses du RFP Lulu Lot 1.
-   - Statut : **Terminé (Complété)**.
-   - Les 4 compartiments de triage sont déjà calculés : 77 à délibérer, 6 évacuées, 9 clarifications.
-   - Aucune clé d'API Anthropic n'est sollicitée lors de la démo pour consulter l'audit, naviguer dans le découpage ou inspecter les justifications.
-
----
-
-## 2. Principes ArcKit Démontrés
-
-### A. Le Triage Délibératif en 4 Compartiments
-ArcKit refuse l'injection brute de centaines d'exigences dans un LLM. Il sépare mécaniquement le bruit contractuel des véritables choix de conception :
-1. **À Délibérer (`deliberate`)** : Exigences porteuses d'arbitrage structurant (ex: redondance 3 DC vs 2 DC, synchronisation GNSS 30 jours, chiffrement eSIM 4-yeux).
-2. **Évacuées (`evacuate`)** : Clauses standardisées, commodités ou purement contractuelles (ex: conformité RoHS/WEEE, reporting financier mensuel, formats PDF des livrables) qui ne nécessitent aucun compromis d'ingénierie.
-3. **Clarifications (`clarify`)** : Ambiguïtés textuelles, contradictions ou lacunes dans le RFP nécessitant une Question/Réponse au client avant de trancher.
-4. **Transversales (`transversal`)** : Exigences de gouvernance globale s'appliquant à tous les sous-systèmes (ex: RGPD, journalisation centralisée mTLS).
-
-### B. La Factorisation N $\to$ K
-Plutôt que de traiter 92 exigences de façon isolée (ce qui conduit à des choix incohérents et contradictoires), ArcKit factorise les 92 clauses en **7 sujets d'architecture systémiques** :
-- `SUBJ-01` : Topologie Cœur & NOC en 3 Datacenters (POST Luxembourg, Bettembourg, Roost).
-- `SUBJ-02` : Raccordement Wi-Fi VoWiFi/PPDR sans composant N3IWF non certifié.
-- `SUBJ-03` : Synchronisation PTP et autonomie Holdover GNSS 30 jours.
-- `SUBJ-04` : Plateforme de Médiation EMS FCAPS unifiée vs silos constructeurs.
-- `SUBJ-05` : Provisioning eSIM OTA multi-profils avec contrôle 4-yeux.
-- `SUBJ-06` : Démarcation MNO / Core 5G dédié EUCCS.
-- `SUBJ-07` : Frontière d'interopérabilité FRMCS (Train-to-Ground).
-
-### C. Le Premier Questionnement & Élicitation MCDA
-Pour chaque sujet identifié, ArcKit ne génère pas une solution unique "hallucinée", mais génère l'espace de délibération de l'architecte :
-- **Options en concurrence** (ex: Option A *Cluster Actif/Actif 3 sites* vs Option B *Actif/Passif 2 sites + PRA froid*).
-- **Critères d'évaluation pondérés** : Disponibilité ($\ge 99,999\%$), RTO ($< 5\text{s}$), CAPEX/OPEX, Risque d'interopérabilité multi-constructeurs.
-- **Dilemmes opérationnels** : Tensions explicites mises en avant pour forcer l'architecte à argumenter.
-
----
-
-## 3. Comprendre le Faux Négatif du Jalon J0 (`REQ-Lot1-216`)
-
-Lors de l'évaluation rigoureuse en boîte noire du Jalon J0 contre la vérité terrain certifiée par le juge indépendant, un désaccord a été détecté :
-- **Clause** : `REQ-Lot1-216 Automated Incident creation (C) 50` (*"The NOC solution shall provide the functionality of automatic Incident ticket creation/update in the ITSM platform upon alarm correlation..."*).
-- **Sortie initiale Claude Sonnet 3.5** : Classée en `evacuate` (considérée comme un simple interfaçage API ITSM/Jira standard).
-- **Vérité Terrain Expert** : Classée en point dur d'architecture (`deliberate` / `HP-03-AUTOMATION-SMO`).
-  - *Pourquoi ?* Sur un réseau 5G critique de sécurité civile (PPDR), l'automatisation en boucle fermée de création d'incidents présente un risque vital d'avalanche de tickets paralysant les équipes de garde lors d'une tempête réseau, et engage la responsabilité juridique sur les SLAs de disponibilité.
-- **Résolution dans Archinex** :
-  1. *Prompting renforcé* : Injonction explicite ordonnant de classer toute clause touchant à l'auto-remédiation, la boucle fermée ou l'action autonome en `deliberate`.
-  2. *Invariant déterministe* ([`automationMarkers.ts`](../src/lib/domain/automationMarkers.ts)) : Un filtre de règles formelles intercepte toute clause contenant des marqueurs d'automatisation critique et refuse catégoriquement son évacuation.
-
----
-
-## 4. Les Projections Déterministes d'Artefacts (Zéro Dérive)
-
-Archinex applique le principe de **génération sans LLM** pour les livrables d'ingénierie :
-Une fois les décisions arrêtées et scellées dans l'engagement (empreinte SHA-256), les artefacts techniques sont projetés de façon 100 % déterministe par [`artifactProjections.ts`](../src/lib/domain/artifactProjections.ts) :
-
-1. **Diagramme Mermaid C4** : Conteneurs et flux réseau réels déduits des énoncés retenus.
-2. **Structurizr DSL** : Modèle formel importable dans les outils de modélisation d'entreprise.
-3. **SysML v2** : Définition des blocs système, contraintes d'autonomie et ports de synchronisation.
-4. **Profil PTP ITU-T G.8275.1 (JSON)** : Configuration technique des horloges maîtresses télécom.
-5. **Matrice de Conformité Excel** : Traçabilité clause par clause avec statut d'audit et décision associée.
-
----
-
-## 5. Déroulé de la Démonstration (Les 3 Actes)
-
-### Acte 1 : Confrontation RFP & Facteur d'Échelle (ArcKit Triage)
-- **Objectif** : Montrer comment passer d'un cahier des charges massif et anxiogène de 92 clauses à une cartographie claire en 2 minutes.
-- **Écran** : Naviguer sur `http://localhost:5173/projects/lulu-lot1-noc/audit`.
-- **Ce qu'on montre** :
-  - La vue synthétique : 92 clauses ingérées, 77 délibérées, 6 évacuées, 9 clarifications.
-  - L'inspection d'une clause évacuée (justification : pure clause de conformité légale).
-  - L'inspection de `REQ-Lot1-216` : mise en évidence du tag d'automatisation critique forcé en délibération.
-  - La matrice de factorisation : comment les 92 clauses sont distillées dans les 7 sujets d'architecture.
-
-### Acte 2 : Maturation Dialectique & Résolution du Dilemme
-- **Objectif** : Montrer que l'architecture n'est pas un prompt à LLM, mais une délibération d'équipe outillée.
-- **Écran** : Naviguer sur `http://localhost:5173/projects/lulu-lot1-noc/subjects/SUBJ-03` (Synchronisation GNSS & Holdover).
-- **Ce qu'on montre** :
-  - La matrice multicritère (MCDA) : Option A (Holdover Rubidium local 30 jours) vs Option B (Sync PTP WAN inter-sites).
-  - Le fil dialectique d'échanges entre l'architecte Infrastructure et l'architecte Sécurité.
-  - La formulation des énoncés épistémiques avec leurs statuts (`retenu`, `suppose`, `conflit`).
-  - **L'effet Wow (Rétractation en cascade)** : Passer l'énoncé sur la disponibilité de la fibre inter-DC en statut `réfuté` et observer Archinex marquer immédiatement les énoncés dépendants en alerte de caducité.
-
-### Acte 3 : Projection Déterministe & Alignement Zéro-Dérive
-- **Objectif** : Répondre à l'angoisse des architectes : *"Est-ce que votre outil génère des documents incohérents avec la réalité ?"*.
-- **Écran** : Naviguer sur `http://localhost:5173/projects/lulu-lot1-noc/artifacts`.
-- **Ce qu'on montre** :
-  - Le panneau **Artifact Hub** avec les 5 formats disponibles.
-  - L'affichage interactif du diagramme Mermaid C4 (topologie 3 DC POST, liens PTP, mTLS).
-  - Le téléchargement du fichier Structurizr DSL et du JSON ITU-T G.8275.1.
-  - L'explication clé : *"Ces fichiers n'ont pas été rédigés par un modèle de langage avec risque d'hallucination. Ils sont projetés directement depuis l'arbre de décisions validé par votre équipe."*
-
----
-
-## 6. Mode « Turbo » : Pré-peuplement CMDB (Nautobot / IPFM) & Export HLD
-
-Pour préparer une démonstration avec une CMDB déjà peuplée et un dossier HLD complet sans jouer manuellement chaque arbitrage, utilisez l'agent Turbo :
+Suivre l'avancement de l'initialisation Turbo avant de débuter la démo :
 
 ```bash
-# Dry-run sans écriture
-npm run turbo:run -- --project-id <id-projet> --dry-run
-
-# Exécution complète : L3 [TURBO-AUTO] -> L4 -> EDP -> Nautobot -> HLD (Markdown + DOCX)
-npm run turbo:run -- --project-id <id-projet> --export-hld ./out-hld
+docker compose logs -f archinex-turbo-init
 ```
 
-L'agent est également exposé via `POST /api/projects/:projectId/turbo`.
+Pour réinitialiser l'environnement à l'état initial avant une nouvelle session :
 
-### Scénario de démonstration recommandé (Changement d'exigence sur Brownfield)
-1. **Avant la démo** : exécuter `npm run turbo:run` sur le projet pour peupler Nautobot (tags `zone-*`, VRFs, devices, préfixes, circuits, tunnels) et générer le HLD initial.
-2. **Pendant la démo** : introduire un changement d'exigence ou une rétractation impactant la matrice de conformité, puis démontrer la détection d'impact, le ré-arbitrage ciblé et la réconciliation incrémentale vers Nautobot / IP Flow Manager.
+```bash
+docker compose down -v && docker compose up -d
+```
 
+### Services démarrés par la stack `archinex-demo-lot3` :
+| Service | URL locale | Rôle dans la démonstration |
+| :--- | :--- | :--- |
+| **Archinex** | `http://localhost:5173` | Cockpit de délibération, graphe d'impact, HLD et réconciliation |
+| **IP Flow Manager (UI)** | `http://localhost:5174` | Visualisation des zones de sécurité, politiques et matrice de flux |
+| **IP Flow Manager (API)** | `http://localhost:8001` | Backend FastAPI (`IPFLOW_DEMO_MODE=1`), import ARM 1.6 & synchro Nautobot |
+| **Nautobot 3.x** | `http://localhost:8080` | SSoT réseau (`admin` / `adminpassword`), pré-peuplé par `seed-nautobot.py` |
+| **Document Engine** | `http://localhost:3001` | Compilation des dossiers HLD (DOCX / PDF / HTML) |
+| **OPA** | `http://localhost:8181` | Serveur de politiques pour la vérification déterministe EDP |
+
+### Ce qui est pré-chargé automatiquement par `archinex-turbo-init` :
+Le conteneur d'initialisation exécute `prisma db push`, [`scripts/seed-demo.ts`](../scripts/seed-demo.ts) puis `npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes` :
+1. **Projet `lulu-avec-options-et-criteres-proposes` (*Lulu §14 Démo*)** :
+   - Sujet `§14` (*Hébergement Lots 2/3, RAN tiers et cellules mobiles : sécurité contre souplesse*) mûri à l'état `L3_decided` / `arbitrated`.
+   - Option retenue : *« Obligation de chiffrement IPsec ESP et médiation DEA pour les flux S6a Lot 3 ↔ Lot 1 »*.
+2. **Nautobot hydraté** :
+   - Tenant pivot `org-lot3-mno` (Opérateur Tiers Lot 3, démarcation `MMR-Meet-Me-Room-Lot1`).
+   - Équipements : `ext-mme-lot3-01` (`ZONE-PARTNER-LOT3-UNTRUSTED`) → `secgw-lot1-01` (`ZONE-DMZ-INTERCO-LOT1`) → `dea-lot1-01` (`ZONE-MEDIATION-SIGNALING-LOT1`) → `hss-lot1-01` (`ZONE-CORE-HSS-RESTRICTED`).
+   - Circuit & IPAM : `link-ip-lot3-secgw1` (VLAN `1403`, préfixe `100.64.14.0/30`).
+   - Objets VPN natifs : `ike-prop-tun-ipsec-esp-lot3-secgw1`, `ipsec-prop-tun-ipsec-esp-lot3-secgw1`, `vpn-prof-tun-ipsec-esp-lot3-secgw1` (`AES-256-GCM` / `DH-20-ECP384`).
+3. **IP Flow Manager alimenté** :
+   - Enveloppe ARM 1.6 importée (`POST /catalog/import-manifest`) et instantané Nautobot synchronisé (`POST /netbox/sync`).
+   - Vérifier que la pastille `IPFM` dans la barre supérieure d'Archinex ([`IPFMStatusBadge.svelte`](../src/lib/components/IPFMStatusBadge.svelte)) est au **vert**.
+
+---
+
+## 2. Trame Principale : « Demolulu · Lot 3 » — Modification Chirurgicale, Rétropropagation & Réconciliation SSoT
+
+Ce scénario démontre la capacité à traiter une **modification chirurgicale** sur le raccordement d'un opérateur tiers tout en maîtrisant la **rétropropagation des impacts**, la **décision rapide** et le maintien de la cohérence de bout en bout.
+
+### Acte 1 — État Nominal : Complétude du HLD & Alignement Bout-en-Bout (3 min)
+*Objectif : prouver que l'architecture initiale du raccordement Lot 3 est complète, cohérente et alignée entre le document HLD, la SSoT Nautobot et la matrice de flux IPFM.*
+
+1. **Archinex — Phase 3 (`rendu`, vue [`HldFragmentView`](../src/lib/components/deliberation/HldFragmentView.svelte))** :
+   - Afficher le **fragment HLD complet** du sujet `§14` : chaîne de médiation `ext-mme-lot3-01` → `secgw-lot1-01` → `dea-lot1-01` → `hss-lot1-01`, paramètres cryptographiques du tunnel `tun-ipsec-esp-lot3-secgw1` (`IPsec-ESP-IKEv2` / `AES-256-GCM` / `DH-20-ECP384`), sonde NOC (`probe-noc-s6a-lot3`, `REQ-Lot1-1274`) et contrat SLA (`sla-lot3-hosting-s6a`, `REQ-Lot1-1343`).
+   - Basculer brièvement sur la vue **Couverture** (`coverage` en Phase 2) pour montrer la traçabilité complète des exigences Lot 1/Lot 3 vers les objets cibles.
+2. **Nautobot (`http://localhost:8080`)** :
+   - Montrer le tenant `org-lot3-mno`, le circuit `link-ip-lot3-secgw1` (`100.64.14.0/30`, VLAN `1403`), les équipements avec leurs tags `zone-*` et les propositions IKE/IPsec du tunnel `tun-ipsec-esp-lot3-secgw1`.
+3. **IP Flow Manager (`http://localhost:5174`) — Vues visuelles & matrice de flux** :
+   - Ouvrir les écrans les plus visuels d'IPFM alimentés par l'enveloppe ARM 1.6 ([`ipfmSync.ts`](../src/lib/server/edp/ipfmSync.ts)) :
+     - **Cartographie / Graphe de flux & Zones de sécurité** : visualiser les 4 zones (`ZONE-PARTNER-LOT3-UNTRUSTED` → `ZONE-DMZ-INTERCO-LOT1` → `ZONE-MEDIATION-SIGNALING-LOT1` → `ZONE-CORE-HSS-RESTRICTED`) et le chemin obligatoire sans contournement (`direct_bypass_allowed: false`).
+     - **Matrice des flux & Politiques de zone (`flows` / `zonePolicies`)** : montrer le flux `flow-s6a-lot3-to-hss1` (`Diameter-S6a-SCTP-3868`) protégé par `tun-ipsec-esp-lot3-secgw1` et l'alignement avec l'instantané Nautobot (`/netbox/sync`).
+
+### Acte 2 — La Modification Chirurgicale : Nouvelle Politique de Sécurité Crypto (2 min)
+*Objectif : introduire un changement réaliste, ciblé et non-trivial sur le raccordement Lot 3 sans remettre en cause le reste du cœur 5G.*
+
+- **Prétexte métier** : Une nouvelle directive de sécurité (durcissement ANSSI / PPDR sur les interconnexions opérateurs tiers Lot 3) impose de **renforcer ou faire évoluer la suite cryptographique** du tunnel d'interconnexion `tun-ipsec-esp-lot3-secgw1` (par exemple : durcissement du groupe PFS **`DH-20-ECP384` → `DH-21-ECP521`** et/ou bascule de profil de chiffrement).
+  > **Note technique pour le démonstrateur** :
+  > - [`nautobotClient.ts`](../src/lib/server/edp/nautobotClient.ts) normalise nativement les chiffrements `AES-128-CBC`, `AES-128-GCM`, `AES-192-CBC`, `AES-192-GCM`, `AES-256-CBC`, `AES-256-GCM`, `DES`, `3DES` et les groupes DH `1..34` (`20` = ECP384, `21` = ECP521).
+  > - [`multi_axis_refinement.rego`](../edp/policies/multi_axis_refinement.rego) vérifie que `tun.cipher_suite` correspond à l'ontologie (`AES-256-GCM`). Changer uniquement le groupe PFS (`DH-20` → `DH-21`) garde OPA vert après ré-arbitrage tout en produisant un diff explicite dans Nautobot ; changer `cipher_suite` sans mettre à jour l'ontologie permet en plus de montrer le blocage déterministe OPA avant réconciliation.
+- **Action dans Archinex — Phase 2 (`conversation`)** :
+  - Sur le sujet `§14`, passer l'énoncé épistémique portant sur la conformité de l'ancien profil crypto (`tun-ipsec-esp-lot3-secgw1`) en statut **`réfuté`** (ou éditer l'énoncé pour y inscrire la nouvelle contrainte cryptographique).
+
+### Acte 3 — Rétropropagation des Impacts : Rayon d'Explosion Isolé (2–3 min)
+*Objectif : prouver qu'Archinex calcule immédiatement les dépendances impactées et préserve ce qui reste valide.*
+
+1. **Archinex — Phase 2 (`graph`, vue [`ImpactGraphExplorer`](../src/lib/components/deliberation/ImpactGraphExplorer.svelte))** :
+   - Observer la **rétropropagation en cascade** :
+     - Les énoncés et artefacts liés au tunnel `tun-ipsec-esp-lot3-secgw1`, à sa terminaison `secgw-lot1-01`, à la démarcation SLA (`sla-lot3-hosting-s6a` / `REQ-Lot1-1343`) et à la supervision (`probe-noc-s6a-lot3`) sont signalés en alerte de caducité.
+     - Le **delta architectural** (`editorial-delta` ou graphe Mermaid) isole visuellement la zone d'impact sur `org-lot3-mno` : le reste du cœur 5G Lot 1 (`dea-lot1-01`, `hss-lot1-01`, autres sujets du programme) reste sain et non invalidé.
+2. **Archinex — Phase 2 (`coverage`) / Phase 5 ([`Phase5DriftView`](../src/lib/components/deliberation/Phase5DriftView.svelte))** :
+   - Montrer l'écart ciblé entre l'intention révisée et l'état précédemment scellé/hydraté.
+
+### Acte 4 — Décision Rapide & Ré-alignement Bout-en-Bout (3 min)
+*Objectif : trancher rapidement sur le seul périmètre impacté et propager la décision de façon déterministe vers le HLD, Nautobot et IPFM.*
+
+1. **Décision rapide (Archinex — Phase 2 `conversation`)** :
+   - Déclencher si souhaité la proposition de questions complémentaires (`POST .../cascade/propose`) ou valider directement l'énoncé / l'option corrective intégrant le nouveau profil cryptographique sur `§14`.
+2. **HLD mis à jour instantanément (Archinex — Phase 3 `rendu`)** :
+   - Revenir sur `HldFragmentView` : la section *Interfaces, Protocoles & Matrice de Flux* et les diagrammes générés reflètent immédiatement la nouvelle suite cryptographique, sans aucune édition manuelle du document.
+3. **Ré-hydratation SSoT & Vérification Terrain (Archinex Phase 4 → Nautobot → IPFM)** :
+   - Lancer l'hydratation SSoT depuis la **Phase 4 (`refinement`)** ([`hydrationAndSynthesis.ts`](../src/lib/server/edp/actions/hydrationAndSynthesis.ts)).
+   - **Nautobot (`http://localhost:8080`)** : vérifier la mise à jour idempotente des objets VPN (`ike-prop-tun-ipsec-esp-lot3-secgw1`, `ipsec-prop-tun-ipsec-esp-lot3-secgw1`) et de la description du circuit `link-ip-lot3-secgw1`.
+   - **IP Flow Manager (`http://localhost:5174`)** : montrer la notification d'import ARM 1.6 (`created` / `updated` / `totalChanges`), la mise à jour de la cartographie et de la matrice de flux `flow-s6a-lot3-to-hss1` / `zonePolicies`, et le retour à la cohérence complète avec Nautobot (`/netbox/sync`).
+
+---
+
+## 3. Piliers d'Ingénierie Démontrés
+
+1. **Zéro dérive documentaire** : le HLD et les diagrammes ([`artifactProjections.ts`](../src/lib/domain/artifactProjections.ts)) sont projetés de manière déterministe depuis les décisions scellées, puis compilés par **Document Engine**.
+2. **Rétropropagation causale & chirurgie d'architecture** : la réfutation d'un énoncé cible uniquement ses dépendants sans invalider les décisions saines du programme.
+3. **Point unique de réconciliation SSoT** : **Nautobot 3.x** porte le réalisé réseau et **IP Flow Manager** vérifie la matrice de flux et les politiques de zones à partir de l'enveloppe ARM 1.6.

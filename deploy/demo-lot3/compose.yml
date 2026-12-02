@@ -1,0 +1,280 @@
+# Stack de démonstration « Demolulu · Lot 3 » (Archinex + Turbo + Nautobot + IP Flow Manager + Document Engine + OPA)
+#
+# Prérequis :
+#   1. Copier .env.example en .env et ajuster DOCUMENT_ENGINE_DIR / IPFM_DIR si besoin
+#   2. Lancer : docker compose up -d --build
+#
+# URLs exposées sur localhost :
+#   - Archinex        : http://localhost:5173
+#   - IP Flow Manager : http://localhost:5174 (API : http://localhost:8001)
+#   - Nautobot 3.x    : http://localhost:8080 (admin / adminpassword)
+#   - Document Engine : http://localhost:3001
+#   - OPA             : http://localhost:8181
+
+name: archinex-demo-lot3
+
+services:
+  # ── 1. Nautobot 3.x SSoT (PostgreSQL + Redis + App + Worker + Seed) ──────────
+  nautobot-db:
+    image: postgres:15-alpine
+    container_name: demo-lot3-nautobot-db
+    environment:
+      POSTGRES_DB: nautobot
+      POSTGRES_USER: nautobot
+      POSTGRES_PASSWORD: nautobotpassword
+    volumes:
+      - nautobot-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nautobot -d nautobot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  nautobot-redis:
+    image: redis:7-alpine
+    container_name: demo-lot3-nautobot-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  nautobot:
+    image: ghcr.io/nautobot/nautobot:3.2-py3.12
+    container_name: demo-lot3-nautobot
+    user: "0:0"
+    depends_on:
+      nautobot-db:
+        condition: service_healthy
+      nautobot-redis:
+        condition: service_healthy
+    environment:
+      NAUTOBOT_DB_ENGINE: django.db.backends.postgresql
+      NAUTOBOT_DB_NAME: nautobot
+      NAUTOBOT_DB_USER: nautobot
+      NAUTOBOT_DB_PASSWORD: nautobotpassword
+      NAUTOBOT_DB_HOST: nautobot-db
+      NAUTOBOT_DB_PORT: "5432"
+      NAUTOBOT_REDIS_HOST: nautobot-redis
+      NAUTOBOT_REDIS_PORT: "6379"
+      NAUTOBOT_SECRET_KEY: "archinex-super-secret-key-for-local-integrator-verification-32chars-min"
+      NAUTOBOT_ALLOWED_HOSTS: "*"
+      NAUTOBOT_CREATE_SUPERUSER: "true"
+      NAUTOBOT_SUPERUSER_NAME: admin
+      NAUTOBOT_SUPERUSER_PASSWORD: adminpassword
+      NAUTOBOT_SUPERUSER_EMAIL: admin@archinex.local
+      NAUTOBOT_SUPERUSER_API_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
+      NAUTOBOT_AUTO_MIGRATE: "true"
+    volumes:
+      - ../integrator-tools/seed-nautobot.py:/opt/nautobot/seed-nautobot.py:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ || exit 1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 60s
+      retries: 20
+    restart: unless-stopped
+
+  nautobot-worker:
+    image: ghcr.io/nautobot/nautobot:3.2-py3.12
+    container_name: demo-lot3-nautobot-worker
+    user: "0:0"
+    depends_on:
+      nautobot:
+        condition: service_healthy
+    environment:
+      NAUTOBOT_DB_ENGINE: django.db.backends.postgresql
+      NAUTOBOT_DB_NAME: nautobot
+      NAUTOBOT_DB_USER: nautobot
+      NAUTOBOT_DB_PASSWORD: nautobotpassword
+      NAUTOBOT_DB_HOST: nautobot-db
+      NAUTOBOT_DB_PORT: "5432"
+      NAUTOBOT_REDIS_HOST: nautobot-redis
+      NAUTOBOT_REDIS_PORT: "6379"
+      NAUTOBOT_SECRET_KEY: "archinex-super-secret-key-for-local-integrator-verification-32chars-min"
+    command: ["nautobot-server", "celery", "worker", "-l", "INFO"]
+    restart: unless-stopped
+
+  nautobot-seed:
+    image: python:3.12-alpine
+    container_name: demo-lot3-nautobot-seed
+    depends_on:
+      nautobot:
+        condition: service_healthy
+    environment:
+      NAUTOBOT_URL: http://nautobot:8080
+      NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
+    volumes:
+      - ../integrator-tools/seed-nautobot.py:/opt/seed-nautobot.py:ro
+    command: ["python", "/opt/seed-nautobot.py"]
+    restart: "no"
+
+  # ── 2. Open Policy Agent (OPA) ───────────────────────────────────────────────
+  opa:
+    image: openpolicyagent/opa:latest
+    container_name: demo-lot3-opa
+    command: ["run", "--server", "--addr", ":8181", "--log-level", "info"]
+    ports:
+      - "127.0.0.1:8181:8181"
+    restart: unless-stopped
+
+  # ── 3. Document Engine (Compilation HLD DOCX / PDF / HTML) ───────────────────
+  document-engine:
+    image: node:22-alpine
+    container_name: demo-lot3-document-engine
+    working_dir: /app
+    environment:
+      PORT: "3001"
+      NODE_ENV: development
+    volumes:
+      - ${DOCUMENT_ENGINE_DIR:-../../../../Documents/Dev/document-engine}:/app
+      - document-engine-node-modules:/app/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -d node_modules/.bin ]; then npm ci; fi
+        exec npx tsx server/index.ts
+    ports:
+      - "127.0.0.1:3001:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    restart: unless-stopped
+
+  # ── 4. IP Flow Manager (Backend FastAPI + Frontend React) ────────────────────
+  ipfm-backend:
+    image: python:3.12-slim
+    container_name: demo-lot3-ipfm-backend
+    working_dir: /app
+    depends_on:
+      nautobot:
+        condition: service_healthy
+    environment:
+      IPFLOW_DEMO_MODE: "1"
+      IPFLOW_DATABASE_URL: sqlite:////data/ipflow.db
+      NAUTOBOT_URL: http://nautobot:8080
+      NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
+    volumes:
+      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}/backend:/app
+      - ipfm-data:/data
+      - ipfm-venv:/opt/venv
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -f /opt/venv/bin/uvicorn ]; then
+          python -m venv /opt/venv
+          /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+        fi
+        exec /opt/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "127.0.0.1:8001:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    restart: unless-stopped
+
+  ipfm-frontend:
+    image: node:22-alpine
+    container_name: demo-lot3-ipfm-frontend
+    working_dir: /app
+    depends_on:
+      ipfm-backend:
+        condition: service_healthy
+    volumes:
+      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}/frontend:/app
+      - ipfm-frontend-node-modules:/app/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -d node_modules/.bin ]; then npm install; fi
+        exec npm run dev -- --host 0.0.0.0 --port 5174
+    ports:
+      - "127.0.0.1:5174:5174"
+    restart: unless-stopped
+
+  # ── 5. Initialisation Turbo d'Archinex (Seed + L3->L4->EDP->Nautobot->IPFM) ──
+  archinex-turbo-init:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: builder
+    container_name: demo-lot3-archinex-turbo-init
+    depends_on:
+      nautobot-seed:
+        condition: service_completed_successfully
+      document-engine:
+        condition: service_healthy
+      ipfm-backend:
+        condition: service_healthy
+      opa:
+        condition: service_started
+    environment:
+      DATABASE_URL: file:/data/archinex.db
+      NAUTOBOT_URL: http://nautobot:8080
+      NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
+      IPFM_URL: http://ipfm-backend:8000
+      DOCUMENT_ENGINE_URL: http://document-engine:3001
+      OPA_URL: http://opa:8181
+      ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: /app/tests/fixtures/edp/ontology_project_overlay.lulu.json
+    volumes:
+      - archinex-data:/data
+    command:
+      - sh
+      - -c
+      - |
+        npx prisma db push --accept-data-loss && \
+        npx tsx scripts/seed-demo.ts && \
+        npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes
+    restart: "no"
+
+  # ── 6. Archinex (Application principale prête pour la démo) ──────────────────
+  archinex:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: runner
+    container_name: demo-lot3-archinex
+    depends_on:
+      archinex-turbo-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      ORIGIN: http://localhost:5173
+      JWT_SECRET: "${JWT_SECRET:-demo-lot3-secret-key-at-least-32-characters-long-2026}"
+      DATABASE_URL: file:/data/archinex.db
+      NAUTOBOT_URL: http://nautobot:8080
+      NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
+      IPFM_URL: http://ipfm-backend:8000
+      DOCUMENT_ENGINE_URL: http://document-engine:3001
+      OPA_URL: http://opa:8181
+      ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: /app/tests/fixtures/edp/ontology_project_overlay.lulu.json
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+    volumes:
+      - archinex-data:/data
+      - ../../edp:/app/edp:ro
+      - ../../tests/fixtures/edp/ontology_project_overlay.lulu.json:/app/tests/fixtures/edp/ontology_project_overlay.lulu.json:ro
+    ports:
+      - "127.0.0.1:5173:8080"
+    restart: unless-stopped
+
+volumes:
+  nautobot-db-data:
+  document-engine-node-modules:
+  ipfm-data:
+  ipfm-venv:
+  ipfm-frontend-node-modules:
+  archinex-data:

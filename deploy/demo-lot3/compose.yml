@@ -79,17 +79,27 @@ services:
     restart: unless-stopped
 
   nautobot-seed:
-    image: python:3.12-alpine
+    image: ghcr.io/nautobot/nautobot:3.2-py3.12
     container_name: demo-lot3-nautobot-seed
+    user: "0:0"
     depends_on:
       nautobot:
         condition: service_healthy
     environment:
+      NAUTOBOT_DB_ENGINE: django.db.backends.postgresql
+      NAUTOBOT_DB_NAME: nautobot
+      NAUTOBOT_DB_USER: nautobot
+      NAUTOBOT_DB_PASSWORD: nautobotpassword
+      NAUTOBOT_DB_HOST: nautobot-db
+      NAUTOBOT_DB_PORT: "5432"
+      NAUTOBOT_REDIS_HOST: nautobot-redis
+      NAUTOBOT_REDIS_PORT: "6379"
+      NAUTOBOT_SECRET_KEY: "archinex-super-secret-key-for-local-integrator-verification-32chars-min"
       NAUTOBOT_URL: http://nautobot:8080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
     volumes:
-      - ../integrator-tools/seed-nautobot.py:/opt/seed-nautobot.py:ro
-    command: ["python", "/opt/seed-nautobot.py"]
+      - ../integrator-tools/seed-nautobot.py:/opt/nautobot/seed-nautobot.py:ro
+    command: ["python", "/opt/nautobot/seed-nautobot.py"]
     restart: "no"
 
   # ── 2. Document Engine (Compilation HLD DOCX / PDF / HTML) ───────────────────
@@ -119,11 +129,11 @@ services:
       retries: 12
     restart: unless-stopped
 
-  # ── 4. IP Flow Manager (Backend FastAPI + Frontend React) ────────────────────
+  # ── 3. IP Flow Manager (Backend FastAPI + Frontend React) ────────────────────
   ipfm-backend:
     image: python:3.12-slim
     container_name: demo-lot3-ipfm-backend
-    working_dir: /app
+    working_dir: /ipfm/backend
     depends_on:
       nautobot:
         condition: service_healthy
@@ -133,7 +143,7 @@ services:
       NAUTOBOT_URL: http://nautobot:8080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
     volumes:
-      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}/backend:/app
+      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}:/ipfm
       - ipfm-data:/data
       - ipfm-venv:/opt/venv
     command:
@@ -158,13 +168,13 @@ services:
   ipfm-frontend:
     image: node:22-alpine
     container_name: demo-lot3-ipfm-frontend
-    working_dir: /app
+    working_dir: /ipfm/frontend
     depends_on:
       ipfm-backend:
         condition: service_healthy
     volumes:
-      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}/frontend:/app
-      - ipfm-frontend-node-modules:/app/node_modules
+      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}:/ipfm
+      - ipfm-frontend-node-modules:/ipfm/frontend/node_modules
     command:
       - sh
       - -c

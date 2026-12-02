@@ -2,10 +2,12 @@
 
 Cet environnement démarre en une commande l'ensemble de la chaîne de démonstration pré-initialisée par le **Mode Turbo** :
 
-- **Archinex** (`http://localhost:5173`) : base SQLite pré-chargée (`seed-demo.ts` + `turbo-agent.ts` sur `lulu-avec-options-et-criteres-proposes`).
-- **Nautobot 3.x** (`http://localhost:8080`, `admin` / `adminpassword`) : pré-peuplé par `seed-nautobot.py` puis hydraté par `turbo-agent.ts` (`org-lot3-mno`, `link-ip-lot3-secgw1`, `tun-ipsec-esp-lot3-secgw1`, devices & tags `zone-*`).
-- **IP Flow Manager** (`http://localhost:5174` · API `http://localhost:8001`) : lancé avec `IPFLOW_DEMO_MODE=1`, connecté à Nautobot, et déjà alimenté par l'enveloppe ARM 1.6 poussée lors de la passe Turbo.
-- **Document Engine** (`http://localhost:3001`) : prêt pour la compilation HLD.
+- **Archinex** (`http://localhost:15173`) : base SQLite pré-chargée (`seed-demo.ts` + `turbo-agent.ts` sur `lulu-avec-options-et-criteres-proposes`).
+- **Nautobot 3.x** (`http://localhost:18080`, `admin` / `adminpassword`) : pré-peuplé par `seed-nautobot.py` puis hydraté par `turbo-agent.ts` (`org-lot3-mno`, `link-ip-lot3-secgw1`, `tun-ipsec-esp-lot3-secgw1`, devices & tags `zone-*`).
+- **IP Flow Manager** (`http://localhost:15174` · API `http://localhost:8001`) : lancé avec `IPFLOW_DEMO_MODE=1`, connecté à Nautobot, et déjà alimenté par l'enveloppe ARM 1.6 poussée lors de la passe Turbo.
+- **Document Engine** (`http://localhost:13001`) : prêt pour la compilation HLD.
+
+> Un script [`open-demo-tabs.ps1`](./open-demo-tabs.ps1) ouvre directement Google Chrome sur les 3 onglets de la démo.
 
 ## Démarrage rapide
 

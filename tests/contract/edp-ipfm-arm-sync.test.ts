@@ -169,6 +169,34 @@ describe('IP Flow Manager — Export ARM 1.6 & Supervision', () => {
     ]);
   });
 
+  it('émet la chaîne complète des flux de médiation (source_shadow_ref -> hops -> destination_core_ref)', async () => {
+    const catalog = await loadOntologyCatalog();
+    const hydrated = composeMultiAxisHydration('sub_arm_chain', sampleBindings, catalog);
+    hydrated.reconciliation_graph = {
+      external_shadow_nodes: [{ id: 'ext-peer-01', nrm_3gpp_class: 'ExternalMMEFunction', zone: 'ZONE-EXT' }],
+      internal_mediation_nodes: [
+        { id: 'gw-01', role: 'SecGW', zone: 'ZONE-DMZ' },
+        { id: 'med-01', role: 'DEA', zone: 'ZONE-MED' },
+        { id: 'core-01', role: 'HSS', zone: 'ZONE-CORE' }
+      ],
+      service_mediation_flows: [
+        {
+          id: 'flow-chain-01',
+          source_shadow_ref: 'ext-peer-01',
+          mandatory_mediation_hops: ['gw-01', 'med-01'],
+          destination_core_ref: 'core-01'
+        }
+      ]
+    };
+    const envelope = buildArmEnvelopeFromHydrated(hydrated, { subjectId: 'sub_arm_chain' });
+    const flows = (envelope.data as Record<string, any[]>).flows;
+    expect(flows.map((f) => `${f.sourceRef}->${f.targetRef}`)).toEqual([
+      'item:ext-peer-01->item:gw-01',
+      'item:gw-01->item:med-01',
+      'item:med-01->item:core-01'
+    ]);
+  });
+
   it('vérifie la disponibilité d’IP Flow Manager via checkIpFlowManagerHealth', async () => {
     const okFetch: typeof fetch = async () =>
       new Response(JSON.stringify({ status: 'ok', version: '0.28.3' }), { status: 200 });

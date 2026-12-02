@@ -16,6 +16,8 @@ COPY . .
 ENV DATABASE_URL="file:/app/prisma/dev.db"
 RUN npx svelte-kit sync && npx prisma generate
 RUN npm run build
+
+FROM builder AS prod-deps
 RUN npm prune --production --legacy-peer-deps
 
 # ── Stage 2: Production Runner ─────────────────────────────────────────────────
@@ -31,7 +33,7 @@ ENV HOST=0.0.0.0
 ENV DATABASE_URL="file:/app/prisma/dev.db"
 
 COPY --from=builder /app/package*.json ./
-COPY --from=builder /app/node_modules ./node_modules
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./
 COPY --from=builder /app/src/generated ./src/generated

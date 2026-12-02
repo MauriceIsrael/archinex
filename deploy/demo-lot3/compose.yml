@@ -140,6 +140,7 @@ services:
     environment:
       IPFLOW_DEMO_MODE: "1"
       IPFLOW_DATABASE_URL: sqlite:////data/ipflow.db
+      IPFLOW_EXTRA_ORIGINS: "http://localhost:5174,http://127.0.0.1:5174"
       NAUTOBOT_URL: http://nautobot:8080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
     volumes:

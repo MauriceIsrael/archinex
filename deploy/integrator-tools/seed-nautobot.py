@@ -127,22 +127,23 @@ def seed():
     namespace = Namespace.objects.filter(name="Global").first() or Namespace.objects.first()
     if namespace is None:
         namespace, _ = Namespace.objects.get_or_create(name="Global")
-    prefix, _ = Prefix.objects.get_or_create(
-        prefix="192.0.2.0/24",
-        defaults={
-            "status": status_active,
-            "namespace": namespace,
-            "description": "RFC 5737 TEST-NET-1 for Telco Edge"
-        }
-    )
-    ip_addr, created = IPAddress.objects.get_or_create(
-        address="192.0.2.10/24",
-        defaults={
-            "status": status_active,
-            "parent": prefix,
-            "description": "OOB Management BMC IP for srv-telco-bm-01"
-        }
-    )
+    prefix = Prefix.objects.filter(prefix="192.0.2.0/24", namespace=namespace).first()
+    if prefix is None:
+        prefix = Prefix.objects.create(
+            prefix="192.0.2.0/24",
+            status=status_active,
+            namespace=namespace,
+            description="RFC 5737 TEST-NET-1 for Telco Edge"
+        )
+    ip_addr = IPAddress.objects.filter(address="192.0.2.10/24", parent=prefix).first()
+    created = ip_addr is None
+    if ip_addr is None:
+        ip_addr = IPAddress.objects.create(
+            address="192.0.2.10/24",
+            status=status_active,
+            parent=prefix,
+            description="OOB Management BMC IP for srv-telco-bm-01"
+        )
     iface.ip_addresses.add(ip_addr)
     print(f"  * IPAddress 192.0.2.10/24 assigned to 'bmc': {'created' if created else 'attached'}")
 

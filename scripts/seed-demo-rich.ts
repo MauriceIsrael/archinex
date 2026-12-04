@@ -13,7 +13,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { prisma } from '../src/lib/server/prisma.js';
-import { seedDemo, PROJECT_ID, SUBJECT_ID } from './seed-demo.js';
+import { seedDemo, PROJECT_ID, SUBJECT_ID, RETAINED_OPTION_ID } from './seed-demo.js';
 
 const CARDINAL_SUBJECT_IDS = [
   'SUBJ-LULU-01',
@@ -75,6 +75,119 @@ export async function seedDemoRich(client?: any) {
 
   // 1. Base autonome (§14 Lot 3 ↔ Lot 1 + utilisateur admin)
   await seedDemo(db);
+
+  // 1b. Enrichir §14 avec une 2e option non conforme (contournement IPsec/DEA) et sa matrice MCDA
+  const nonCompliantOptId = 'opt-lot3-direct-bypass-noncompliant';
+  await db.option.upsert({
+    where: { id: nonCompliantOptId },
+    create: {
+      id: nonCompliantOptId,
+      subjectId: SUBJECT_ID,
+      title: 'Interconnexion Diameter S6a directe Lot 3 ↔ HSS-Lot1 sans chiffrement IPsec ESP ni médiation DEA',
+      summary:
+        'Exposition directe du HSS-Lot1 au MME tiers Lot 3 en clair (direct_bypass_allowed=true) pour réduire la latence. Contredit NIS2 Art. 21, 3GPP TS 33.501 (S6a/N32) et REQ-Lot1-1343.',
+      origin: 'llm-proposed',
+      status: 'rejected',
+      author: 'Consultant Externe',
+      role: 'domain_architect',
+      productionMode: 'llm-proposed-human-approved'
+    },
+    update: {
+      status: 'rejected'
+    }
+  });
+
+  const s14Criteria = [
+    {
+      id: 'crit-14-sec',
+      name: 'Conformité NIS2 Art. 21 & 3GPP TS 33.501 (REQ-Lot1-1343)',
+      description: 'Chiffrement de bout en bout IPsec ESP et médiation Diameter DEA obligatoire',
+      kind: 'compliance',
+      weight: 0.5,
+      evals: [
+        {
+          optId: RETAINED_OPTION_ID,
+          score: 2,
+          justification: 'Conforme : IPsec ESP (AES-256-GCM / DH-20) + médiation DEA avec masquage topologique.'
+        },
+        {
+          optId: nonCompliantOptId,
+          score: -2,
+          justification: 'VIOLATION RÉGLEMENTAIRE : contournement DEA et trafic S6a en clair vers le HSS-Lot1 (NIS2 Art. 21 / 3GPP TS 33.501).'
+        }
+      ]
+    },
+    {
+      id: 'crit-14-iso',
+      name: 'Isolation des domaines & Supervision NOC (REQ-Lot1-1274)',
+      description: 'Cloisonnement strict entre zone partenaire non fiable et cœur HSS',
+      kind: 'technical',
+      weight: 0.3,
+      evals: [
+        {
+          optId: RETAINED_OPTION_ID,
+          score: 2,
+          justification: 'Cloisonnement strict ZONE-PARTNER-LOT3-UNTRUSTED -> DMZ -> Médiation -> HSS.'
+        },
+        {
+          optId: nonCompliantOptId,
+          score: -2,
+          justification: 'Surface d’attaque exposée directement sur le cœur HSS-Lot1.'
+        }
+      ]
+    },
+    {
+      id: 'crit-14-cost',
+      name: 'Simplicité & CAPEX initial',
+      description: 'Coût d’infrastructure d’interconnexion initial',
+      kind: 'cost',
+      weight: 0.2,
+      evals: [
+        {
+          optId: RETAINED_OPTION_ID,
+          score: 0,
+          justification: 'Surcoût modéré des passerelles SecGW/DEA mutualisées.'
+        },
+        {
+          optId: nonCompliantOptId,
+          score: 1,
+          justification: 'Économie apparente à court terme, annulée par la non-conformité bloquante.'
+        }
+      ]
+    }
+  ];
+
+  for (const c of s14Criteria) {
+    await db.criterion.upsert({
+      where: { id: c.id },
+      create: {
+        id: c.id,
+        subjectId: SUBJECT_ID,
+        name: c.name,
+        description: c.description,
+        kind: c.kind,
+        weight: c.weight,
+        author: 'Lead Architect (Admin)',
+        productionMode: 'llm-proposed-human-approved'
+      },
+      update: { description: c.description, weight: c.weight }
+    });
+    for (const ev of c.evals) {
+      await db.optionEvaluation.upsert({
+        where: { optionId_criterionId: { optionId: ev.optId, criterionId: c.id } },
+        create: {
+          optionId: ev.optId,
+          criterionId: c.id,
+          score: ev.score,
+          justification: ev.justification,
+          author: 'Lead Architect (Admin)',
+          role: 'lead_architect',
+          productionMode: 'llm-proposed-human-approved'
+        },
+        update: { score: ev.score, justification: ev.justification }
+      });
+    }
+  }
 
   const ingestedDir = resolve(process.cwd(), 'examples/lulu-ingested');
   const subjectsPath = resolve(ingestedDir, 'subjects.json');

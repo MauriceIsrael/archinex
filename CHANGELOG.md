@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Export HLD (Document Engine)** : Intégration des diagrammes SVG éditoriaux non vides (`DecisionRadar`, `RequirementTraceability`, `DeploymentSequenceSvg`) dans les livrables PDF/DOCX/Markdown via `authoredFigures` / `authored-figure`, en omettant strictement les vues éditoriales sans données.
+
 ### Added
 - Stack Docker Compose de démonstration complète (`deploy/demo-lot3/compose.yml`, `.env.example`, `README.md`) démarrant Archinex pré-traité par le Mode Turbo (`seed-demo.ts` + `turbo-agent.ts`), Nautobot 3.x pré-hydraté, IP Flow Manager (`IPFLOW_DEMO_MODE=1`), Document Engine et OPA.
 

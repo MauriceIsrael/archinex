@@ -154,19 +154,20 @@ def main():
     _, existing_flows = req("GET", "/flows")
     flow_apps = {f.get("application") for f in (existing_flows or []) if isinstance(f, dict)}
     flows_spec = [
-        ("172.16.30.10", "100.64.14.2", "3868", "sctp", "Diameter S6a (Lot 3 MME -> SecGW)", "signalling", "critical", "RTO < 5s"),
-        ("100.64.14.2", "10.30.14.10", "3868", "sctp", "Diameter S6a (SecGW -> DEA Médiation)", "signalling", "critical", "RTO < 5s"),
-        ("10.30.14.10", "10.40.10.20", "3868", "sctp", "Diameter S6a (DEA -> HSS Cœur)", "signalling", "critical", "99.999%"),
-        ("172.16.30.10", "100.64.14.2", "4500", "udp", "Tunnel IPsec IKEv2/ESP (Lot 3)", "control", "critical", "AES-256-GCM"),
-        ("172.16.40.10", "100.64.14.2", "38412", "sctp", "Signalisation RAN Lot 2 (NGAP N2)", "control", "high", "99.99%"),
-        ("172.16.40.10", "10.40.10.30", "2152", "udp", "Plan Usager RAN Lot 2 (GTP-U N3)", "data", "high", "DPDK/SR-IOV"),
-        ("10.20.0.10", "10.20.0.50", "9090", "tcp", "Télémétrie NOC (probe-noc-s6a-lot3)", "management", "medium", "REQ-Lot1-1274"),
-        ("10.20.0.10", "10.20.0.60", "6514", "tcp", "Collecte Logs SIEM/SOC (Syslog TLS)", "management", "high", "NIS2 Art.21"),
+        ("172.16.30.10", "100.64.14.2", "3868", "sctp", "Diameter S6a (Lot 3 MME -> SecGW)", "signalling", "critique", "RTO < 5s"),
+        ("100.64.14.2", "10.30.14.10", "3868", "sctp", "Diameter S6a (SecGW -> DEA Médiation)", "signalling", "critique", "RTO < 5s"),
+        ("10.30.14.10", "10.40.10.20", "3868", "sctp", "Diameter S6a (DEA -> HSS Cœur)", "signalling", "critique", "99.999%"),
+        ("172.16.30.10", "100.64.14.2", "4500", "udp", "Tunnel IPsec IKEv2/ESP (Lot 3)", "control", "critique", "AES-256-GCM"),
+        ("172.16.40.10", "100.64.14.2", "38412", "sctp", "Signalisation RAN Lot 2 (NGAP N2)", "control", "haute", "99.99%"),
+        ("172.16.40.10", "10.40.10.30", "2152", "udp", "Plan Usager RAN Lot 2 (GTP-U N3)", "user", "haute", "DPDK/SR-IOV"),
+        ("10.20.0.10", "10.20.0.50", "9090", "tcp", "Télémétrie NOC (probe-noc-s6a-lot3)", "management", "moyenne", "REQ-Lot1-1274"),
+        ("10.20.0.10", "10.20.0.60", "6514", "tcp", "Collecte Logs SIEM/SOC (Syslog TLS)", "management", "haute", "NIS2 Art.21"),
     ]
+    created_flows = 0
     for src, dst, port, proto, app, plane, crit, sla in flows_spec:
         if app in flow_apps:
             continue
-        req("POST", "/flows", {
+        status, res = req("POST", "/flows", {
             "src_ip": src,
             "dst_ip": dst,
             "port": port,
@@ -178,8 +179,12 @@ def main():
             "justification": f"Flux PPDR Demolulu Lot 1/Lot 3 — {app}",
             "analyst": "lead-architect",
         })
+        if status in (200, 201):
+            created_flows += 1
+        else:
+            print(f"⚠️ [seed-ipfm-ppdr] POST /flows ({app}) -> {status}: {res}")
 
-    print("✅ [seed-ipfm-ppdr] Topologie, démarcation, profil crypto et 8 flux PPDR injectés dans IPFM.")
+    print(f"✅ [seed-ipfm-ppdr] Topologie, démarcation, profil crypto et {created_flows} flux PPDR injectés dans IPFM.")
 
 
 if __name__ == "__main__":

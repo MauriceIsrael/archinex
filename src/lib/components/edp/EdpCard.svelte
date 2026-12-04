@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
+  import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 
   export let edp: {
     id?: string;
@@ -438,7 +439,7 @@
             <span>🏢</span> Objets Planned Multi-Axes générés (Nautobot DCIM, Sylva CAPI & Zonage Sécurité)
           </span>
           <a
-            href="http://localhost:8080/dcim/devices/"
+            href="{deliberationStore.nautobotUrl}/dcim/devices/"
             target="_blank"
             rel="noreferrer"
             class="text-[11px] text-indigo-600 dark:text-indigo-400 underline hover:text-indigo-800"

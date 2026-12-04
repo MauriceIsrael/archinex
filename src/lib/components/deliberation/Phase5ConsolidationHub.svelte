@@ -341,7 +341,7 @@
 
 	<!-- Lecture seule de la réalisation Nautobot & actions de dérive (Issue #405) -->
 	<Phase5RealizationPanel
-		nautobotUrl={driftOverview?.reconciliation.nautobotBaseUrl ?? 'http://localhost:8080'}
+		nautobotUrl={driftOverview?.reconciliation.nautobotBaseUrl ?? deliberationStore.nautobotUrl}
 		lastReconciliationAt={driftOverview?.reconciliation.lastSuccessAt ?? null}
 		items={realizationPanelItems}
 	/>

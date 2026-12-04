@@ -9,6 +9,7 @@
 		FileWarning,
 		ShieldAlert
 	} from 'lucide-svelte';
+	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 
 	export interface RealizationDriftItem {
 		id: string;
@@ -21,7 +22,7 @@
 	export type DriftResolutionAction = 'remediate' | 'amend' | 'derogate';
 
 	let {
-		nautobotUrl = 'http://localhost:8080',
+		nautobotUrl = undefined,
 		lastReconciliationAt = null,
 		items = [],
 		onResolveAction = (_itemId: string, _action: DriftResolutionAction, _note: string) => {}
@@ -31,6 +32,8 @@
 		items?: RealizationDriftItem[];
 		onResolveAction?: (itemId: string, action: DriftResolutionAction, note: string) => void;
 	} = $props();
+
+	const effectiveNautobotUrl = $derived(nautobotUrl || deliberationStore.nautobotUrl);
 
 	let actionFeedback = $state<string | null>(null);
 	let resolutionLog = $state<Array<{ itemId: string; action: DriftResolutionAction; at: string }>>([]);
@@ -77,7 +80,7 @@
 		</div>
 
 		<a
-			href={nautobotUrl}
+			href={effectiveNautobotUrl}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground shrink-0"

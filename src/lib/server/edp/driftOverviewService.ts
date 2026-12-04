@@ -11,6 +11,7 @@ import { prisma } from '../prisma';
 import { listDriftFindings } from './driftService';
 import { reopenExpiredWaivedFindings } from './driftLifecycleService.js';
 import { resolveProjectNautobotOptions } from './nautobotSync';
+import { getNautobotPublicUrl } from './nautobotClient.js';
 import type { DriftFindingRecord } from './driftTypes';
 import {
   computeDriftIndicators,
@@ -181,7 +182,7 @@ export async function getProjectDriftOverview(
   });
 
   const nautobotOpts = resolveProjectNautobotOptions(project || { id: projectId });
-  const nautobotBaseUrl = (nautobotOpts.baseUrl || DEFAULT_NAUTOBOT_URL).replace(/\/+$/, '');
+  const nautobotBaseUrl = getNautobotPublicUrl(nautobotOpts.baseUrl);
 
   const lastStatus = (stateRow?.lastStatus || 'never_run') as ReconciliationHealthStatus;
   const intervalSeconds = stateRow?.intervalSeconds ?? 300;

@@ -235,9 +235,12 @@ services:
     environment:
       DATABASE_URL: file:/data/archinex.db
       NAUTOBOT_URL: http://nautobot:8080
+      NAUTOBOT_PUBLIC_URL: http://localhost:18080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
       IPFM_URL: http://ipfm-backend:8000
+      IPFM_PUBLIC_URL: http://localhost:8001
       DOCUMENT_ENGINE_URL: http://document-engine:3001
+      DOCUMENT_ENGINE_PUBLIC_URL: http://localhost:13001
       LLMOPS_BASE_URL: http://hub:8000
       LLMOPS_ALLOWED_HOSTS: hub
       LLMOPS_AUTH_TOKEN: "${LLMOPS_AUTH_TOKEN:-demo-lot3-llmops-service-token}"
@@ -285,9 +288,12 @@ services:
       JWT_SECRET: "${JWT_SECRET:-demo-lot3-secret-key-at-least-32-characters-long-2026}"
       DATABASE_URL: file:/data/archinex.db
       NAUTOBOT_URL: http://nautobot:8080
+      NAUTOBOT_PUBLIC_URL: http://localhost:18080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
       IPFM_URL: http://ipfm-backend:8000
+      IPFM_PUBLIC_URL: http://localhost:8001
       DOCUMENT_ENGINE_URL: http://document-engine:3001
+      DOCUMENT_ENGINE_PUBLIC_URL: http://localhost:13001
       LLMOPS_BASE_URL: http://hub:8000
       LLMOPS_ALLOWED_HOSTS: hub
       LLMOPS_AUTH_TOKEN: "${LLMOPS_AUTH_TOKEN:-demo-lot3-llmops-service-token}"

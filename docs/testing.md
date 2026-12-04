@@ -34,10 +34,10 @@ Dans un dépôt de travail existant, pour repartir d'une base SQLite vierge : `r
 | Parcours conteneurisés : `closed-loop-deliberation`, `regulatory-to-capitalization` | 16 | `TEST_CONTAINERS=1` (testcontainers construit l'image du Hub) ou `LLMOPS_LIVE_URL` |
 | Validation du C4 par le vrai Structurizr : `structurizr-dsl` | 6 | `STRUCTURIZR_CLI=/chemin/structurizr.sh npm run test:structurizr` (Java et le [CLI Structurizr](https://github.com/structurizr/cli/releases) ; sans le CLI, la commande **échoue** au lieu de s'ignorer) |
 | Stack Docker Sylva : `edp-sylva-docker-stack` | 1 | `TEST_DOCKER_STACK=1` avec Docker disponible |
-| Parcours navigateur : `tests/e2e/browser/*.spec.ts` (Playwright) | — | `npm run test:e2e:browser` (ou CI nocturne `.github/workflows/playwright-nightly.yml` avec `USE_FAKE_LLMOPS=1`) |
+| Parcours navigateur : `tests/e2e/browser/*.spec.ts` (Playwright) | — | `npm run test:e2e:browser` (ou déclenchement manuel via `.github/workflows/playwright-nightly.yml` avec `USE_FAKE_LLMOPS=1`) |
 
 Les tests ignorés par `verify` (~104 tests) sont **explicitement comptés et affichés par fichier** dans le résumé CI (`$GITHUB_STEP_SUMMARY`) via `scripts/ci-test-summary.mjs`, afin d'éliminer tout « vert » trompeur.
-Les suites live contre le Hub sont exécutées par le workflow dédié `.github/workflows/hub-live.yml` (voir ci-dessous) ; les parcours Playwright sont exécutés chaque nuit par `.github/workflows/playwright-nightly.yml` avec LLM simulé.
+Les suites live contre le Hub sont exécutées par le workflow dédié `.github/workflows/hub-live.yml` (voir ci-dessous) ; le workflow Playwright `.github/workflows/playwright-nightly.yml` est en déclenchement manuel (`workflow_dispatch`, cron nocturne suspendu).
 
 ### Lancer les tests « live » contre un Hub
 
@@ -89,7 +89,7 @@ du serveur de contrat, donc SSE en 401, puis engagement de démonstration absent
   - `compute-maturity.property.test.ts` : invariants de maturité L0–L5, scellement `L5_archived`, monotonie face aux objections ouvertes ;
   - `ipv4-uniqueness.property.test.ts` : injectivité et bornes de `computeIpFromCidrOffset`, unicité IPv4 multi-instances / multi-DC ;
   - `nautobot-idempotence.property.test.ts` : déterminisme de `computeObjectIntentHash`, idempotence (`noop`) de `planIntentWrite`, protection des objets non marqués et réversibilité du préfixage par projet.
-- **Playwright nocturne (`.github/workflows/playwright-nightly.yml`)** : exécute chaque nuit (et sur `workflow_dispatch`) deux parcours complets (`regulatory-to-capitalization.spec.ts` et `second-rfp-reuse.spec.ts`) sur Chromium avec Hub/LLM simulés déterministes (`USE_FAKE_LLMOPS=1`, `FAKE_LLM_DETERMINISTIC=1`) et publie le rapport + captures en artefact.
+- **Playwright E2E (`.github/workflows/playwright-nightly.yml`)** : déclenchable manuellement sur `workflow_dispatch` (planification nocturne `schedule` désactivée tant que `fakeLlmops` ne couvre pas `POST /api/rfp/shred-to-candidates` et que les sélecteurs UI de `second-rfp-reuse.spec.ts` ne sont pas réalignés) ; exécute deux parcours complets (`regulatory-to-capitalization.spec.ts` et `second-rfp-reuse.spec.ts`) sur Chromium avec Hub/LLM simulés déterministes (`USE_FAKE_LLMOPS=1`, `FAKE_LLM_DETERMINISTIC=1`) et publie le rapport + captures en artefact.
 
 ## Dernier état connu
 

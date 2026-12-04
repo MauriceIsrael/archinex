@@ -216,8 +216,22 @@ services:
       - -c
       - |
         npx prisma db push --accept-data-loss && \
-        npx tsx scripts/seed-demo.ts && \
+        npx tsx scripts/seed-demo-rich.ts && \
         npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes
+    restart: "no"
+
+  # Enrichissement topologique & flux métier PPDR dans IP Flow Manager (après import ARM 1.6)
+  ipfm-seed-ppdr:
+    image: python:3.12-slim
+    container_name: demo-lot3-ipfm-seed-ppdr
+    depends_on:
+      archinex-turbo-init:
+        condition: service_completed_successfully
+    environment:
+      IPFM_URL: http://ipfm-backend:8000
+    volumes:
+      - ./seed-ipfm-ppdr.py:/opt/seed-ipfm-ppdr.py:ro
+    command: ["python", "/opt/seed-ipfm-ppdr.py"]
     restart: "no"
 
   # ── 5. Archinex (Application principale prête pour la démo) ──────────────────
@@ -228,7 +242,7 @@ services:
       target: runner
     container_name: demo-lot3-archinex
     depends_on:
-      archinex-turbo-init:
+      ipfm-seed-ppdr:
         condition: service_completed_successfully
     environment:
       NODE_ENV: production

@@ -1,0 +1,1 @@
+- **Export HLD (Document Engine)** : Intégration des diagrammes SVG éditoriaux non vides (`DecisionRadar`, `RequirementTraceability`, `DeploymentSequenceSvg`) dans les livrables PDF/DOCX/Markdown via `authoredFigures` / `authored-figure`, en omettant strictement les vues éditoriales sans données.

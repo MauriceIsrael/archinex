@@ -1,5 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
+import { createHash } from 'node:crypto';
 import type { ProjectHldDossier } from './hldFragmentDb';
 import type { HldFragment } from '$lib/domain/hldFragment';
 import type { LogicalComponent } from '$lib/domain/edp/componentCatalog';
@@ -8,6 +9,19 @@ import type {
 	ArchitectureLockManifest,
 	ProjectDecisionSlotEntry
 } from '$lib/server/edp/decisionSlotRegistry';
+import { renderDecisionRadar } from '$lib/domain/editorialSvg/decisionRadar';
+import type {
+	DecisionHeatmapCriterion,
+	DecisionHeatmapOption
+} from '$lib/domain/editorialSvg/decisionCardCharts';
+import {
+	renderRequirementTraceability,
+	type TraceabilityRowInput
+} from '$lib/domain/editorialSvg/requirementTraceability';
+import {
+	renderDeploymentSequenceSvg,
+	type SequenceStepSpec
+} from '$lib/domain/editorialSvg/deploymentSequenceSvg';
 
 export interface DocumentEngineTransverseEnrichment {
 	components?: LogicalComponent[];
@@ -66,6 +80,184 @@ export interface DocumentEnginePayload {
 		}>;
 	};
 	generationContext: DocumentEngineContext;
+	authoredFigures?: Record<string, DocumentEngineAuthoredFigure>;
+}
+
+export interface DocumentEngineAuthoredFigure {
+	engine: 'mermaid';
+	text: string;
+	svg: string;
+	svgChecksum: string;
+	engineVersion: string;
+	renderProfile: { fontProfile: 'inter-fontsource-5.3.0' };
+	caption: string;
+	altText: string;
+	anchoredOn: string[];
+	lastAnchorHashSeen: string;
+}
+
+function toAuthoredFigureId(prefix: string, kind: 'radar' | 'trace' | 'seq'): string {
+	const raw = `fig-${kind}-${prefix}`
+		.toLowerCase()
+		.replace(/[^a-z0-9-]+/g, '-')
+		.replace(/-+/g, '-')
+		.replace(/^-|-$/g, '');
+	if (raw.length <= 63) return raw;
+	const hash = createHash('sha256').update(raw).digest('hex').slice(0, 6);
+	return `${raw.slice(0, 56).replace(/-+$/, '')}-${hash}`;
+}
+
+function toInertAuthoredFigure(
+	svg: string,
+	caption: string,
+	altText: string,
+	text: string
+): DocumentEngineAuthoredFigure {
+	const inertSvg = svg.replace(/font-family="[^"]*"/g, 'font-family="Inter"');
+	const digest = createHash('sha256').update(inertSvg, 'utf-8').digest('hex');
+	return {
+		engine: 'mermaid',
+		text: text || caption,
+		svg: inertSvg,
+		svgChecksum: `sha256:${digest}`,
+		engineVersion: 'mermaid@11.0.0',
+		renderProfile: { fontProfile: 'inter-fontsource-5.3.0' },
+		caption,
+		altText,
+		anchoredOn: [],
+		lastAnchorHashSeen: 'inline'
+	};
+}
+
+function buildEditorialFiguresForFragment(
+	frag: HldFragment,
+	prefix: string,
+	sequenceTableRows?: string[][]
+): {
+	figures: Record<string, DocumentEngineAuthoredFigure>;
+	figureIds: { radar?: string; traceability?: string; sequence?: string };
+} {
+	const figures: Record<string, DocumentEngineAuthoredFigure> = {};
+	const figureIds: { radar?: string; traceability?: string; sequence?: string } = {};
+
+	// 1. Radar multi-critères (uniquement si >= 3 critères et >= 1 option)
+	if (frag.options.length >= 1) {
+		const driverWeights = new Map(frag.drivers.map((d) => [d.name.toLowerCase(), d.weight]));
+		const criteriaNames = new Set<string>();
+		for (const opt of frag.options) {
+			for (const sc of opt.scores) {
+				if (sc.criterion?.trim()) criteriaNames.add(sc.criterion.trim());
+			}
+		}
+		if (criteriaNames.size >= 3) {
+			const criteria: DecisionHeatmapCriterion[] = Array.from(criteriaNames).map((name, idx) => ({
+				id: `crit-${idx + 1}`,
+				name,
+				weight: driverWeights.get(name.toLowerCase()) ?? 3
+			}));
+			const options: DecisionHeatmapOption[] = frag.options.map((opt) => {
+				const scoreMap: Record<string, number> = {};
+				for (const crit of criteria) {
+					const found = opt.scores.find((s) => s.criterion.trim() === crit.name);
+					scoreMap[crit.id] = found ? found.score : 0;
+				}
+				return {
+					id: opt.id,
+					title: opt.title,
+					retained: opt.status === 'retained',
+					scores: scoreMap
+				};
+			});
+			const rendered = renderDecisionRadar({
+				subjectId: frag.subjectId,
+				subjectName: frag.title,
+				criteria,
+				options,
+				dials: { skin: 'light', fontSource: 'system' }
+			});
+			const figId = toAuthoredFigureId(prefix, 'radar');
+			figures[figId] = toInertAuthoredFigure(
+				rendered.svg,
+				`Radar d'arbitrage multicritère — ${frag.title}`,
+				`Comparaison visuelle des options sur ${criteria.length} critères pondérés pour ${frag.title}`,
+				`editorial-radar:${frag.subjectId}`
+			);
+			figureIds.radar = figId;
+		}
+	}
+
+	// 2. Traçabilité des exigences (uniquement si >= 1 exigence couverte)
+	if (frag.requirements.items.length > 0) {
+		const rows: TraceabilityRowInput[] = frag.requirements.items.map((req) => ({
+			requirementId: req.id,
+			sourceRef: req.clauseRef,
+			sourceLabel: req.clauseRef,
+			requirementTitle: req.title,
+			designElementId: frag.decision?.retained ? frag.subjectId : null,
+			designElementLabel: frag.decision?.retained ?? null,
+			verificationId: frag.status === 'decided' ? 'hld' : null,
+			verificationLabel: frag.status === 'decided' ? 'Arbitrage HLD' : null
+		}));
+		const rendered = renderRequirementTraceability({
+			subjectId: frag.subjectId,
+			subjectName: frag.title,
+			rows,
+			dials: { skin: 'light', fontSource: 'system' }
+		});
+		const figId = toAuthoredFigureId(prefix, 'trace');
+		figures[figId] = toInertAuthoredFigure(
+			rendered.svg,
+			`Matrice de traçabilité des exigences — ${frag.title}`,
+			`Chaîne de traçabilité des ${rows.length} exigences rattachées à ${frag.title}`,
+			`editorial-traceability:${frag.subjectId}`
+		);
+		figureIds.traceability = figId;
+	}
+
+	// 3. Séquence de déploiement éditoriale (uniquement si >= 1 étape extraite)
+	if (frag.deploymentSequenceMermaid && sequenceTableRows && sequenceTableRows.length > 0) {
+		const actorSet: string[] = [];
+		for (const row of sequenceTableRows) {
+			const from = row[2];
+			const to = row[3];
+			if (from && !actorSet.includes(from)) actorSet.push(from);
+			if (to && !actorSet.includes(to)) actorSet.push(to);
+		}
+		const actors = actorSet.slice(0, 5);
+		const actorIdx = new Map(actors.map((a, i) => [a, i]));
+		const steps: SequenceStepSpec[] = [];
+		for (let i = 0; i < sequenceTableRows.length; i++) {
+			const row = sequenceTableRows[i];
+			const fromIdx = actorIdx.get(row[2]);
+			const toIdx = actorIdx.get(row[3]);
+			if (fromIdx === undefined || toIdx === undefined) continue;
+			steps.push({
+				id: `seq-step-${i + 1}`,
+				fromActorIndex: fromIdx,
+				toActorIndex: toIdx,
+				label: row[4] || `Étape ${row[0]}`
+			});
+		}
+		if (actors.length >= 2 && steps.length >= 1) {
+			const rendered = renderDeploymentSequenceSvg({
+				subjectId: frag.subjectId,
+				subjectName: frag.title,
+				actors,
+				steps,
+				dials: { skin: 'light', fontSource: 'system' }
+			});
+			const figId = toAuthoredFigureId(prefix, 'seq');
+			figures[figId] = toInertAuthoredFigure(
+				rendered.svg,
+				`Séquence de déploiement & homologation — ${frag.title}`,
+				`Diagramme de séquence éditorial des ${steps.length} échanges pour ${frag.title}`,
+				frag.deploymentSequenceMermaid
+			);
+			figureIds.sequence = figId;
+		}
+	}
+
+	return { figures, figureIds };
 }
 
 export class DocumentEngineUnavailableError extends Error {
@@ -416,7 +608,8 @@ function fragmentToBlueprintBlocks(
 	frag: HldFragment,
 	viewId?: string,
 	sequenceTableRows?: string[][],
-	options?: { includeMermaidCode?: boolean }
+	options?: { includeMermaidCode?: boolean },
+	editorialFigureIds?: { radar?: string; traceability?: string; sequence?: string }
 ): Array<Record<string, unknown>> {
 	const blocks: Array<Record<string, unknown>> = [];
 
@@ -487,6 +680,12 @@ function fragmentToBlueprintBlocks(
 			headers: ['Exigence', 'Intitulé', 'Criticité'],
 			rows: frag.requirements.items.map((r) => [r.clauseRef, r.title, r.criticality])
 		});
+		if (editorialFigureIds?.traceability) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.traceability
+			});
+		}
 	}
 
 	// 5. Options Étudiées
@@ -496,6 +695,12 @@ function fragmentToBlueprintBlocks(
 			level: 3,
 			text: 'Options Étudiées & Arbitrages'
 		});
+		if (editorialFigureIds?.radar) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.radar
+			});
+		}
 		for (const opt of frag.options) {
 			const tag = opt.status === 'retained' ? ' [RETENUE]' : opt.status === 'rejected' ? ' [ÉCARTÉE]' : '';
 			blocks.push({
@@ -549,6 +754,12 @@ function fragmentToBlueprintBlocks(
 			variant: 'info',
 			text: 'Séquence ordonnancée des jalons de qualification, de validation cryptographique et d homologation continue.'
 		});
+		if (editorialFigureIds?.sequence) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.sequence
+			});
+		}
 		if (sequenceTableRows && sequenceTableRows.length > 0) {
 			blocks.push({
 				type: 'authored-table',
@@ -840,6 +1051,7 @@ export function buildDocumentEnginePayload(
 	const now = dossier.generatedAt.slice(0, 10);
 
 	const sections: Array<{ id: string; title: string; blocks: Array<Record<string, unknown>> }> = [];
+	const authoredFigures: Record<string, DocumentEngineAuthoredFigure> = {};
 
 	// Section 1 : Cadrage et Métadonnées
 	sections.push({
@@ -946,10 +1158,12 @@ export function buildDocumentEnginePayload(
 		});
 
 		const secId = `sec-${prefix}-${sanitizeId(frag.title).slice(0, 30)}`;
+		const editorial = buildEditorialFiguresForFragment(frag, prefix, seqTableRows);
+		Object.assign(authoredFigures, editorial.figures);
 		sections.push({
 			id: secId,
 			title: frag.title,
-			blocks: fragmentToBlueprintBlocks(frag, viewId, seqTableRows, options)
+			blocks: fragmentToBlueprintBlocks(frag, viewId, seqTableRows, options, editorial.figureIds)
 		});
 	}
 
@@ -989,7 +1203,8 @@ export function buildDocumentEnginePayload(
 				name: dossier.projectTitle,
 				version: '1.0.0'
 			}
-		}
+		},
+		...(Object.keys(authoredFigures).length > 0 ? { authoredFigures } : {})
 	};
 }
 

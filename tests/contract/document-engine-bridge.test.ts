@@ -465,4 +465,65 @@ describe('Passerelle Document Engine (Bridge)', () => {
 		);
 		expect(routeSource).toContain("event.url.searchParams.get('format') || 'pdf'");
 	});
+
+	it('intègre les SVG éditoriaux non vides en authoredFigures et omet les vues vides', () => {
+		const multiCriteriaFrag: HldFragment = {
+			...mockFragment,
+			options: [
+				{
+					id: 'opt-ipsec',
+					title: 'SecGW + DEA Dédié',
+					summary: 'Chiffrement AES-256-GCM',
+					status: 'retained',
+					proposedByModel: false,
+					scores: [
+						{ criterion: 'Sécurité', score: 5, justification: 'Conforme PSSI' },
+						{ criterion: 'Résilience', score: 4, justification: 'Actif/Actif' },
+						{ criterion: 'Coût', score: 3, justification: 'Maîtrisé' }
+					],
+					weightedScore: 12
+				}
+			]
+		};
+		const payload = buildDocumentEnginePayload({
+			...mockDossier,
+			fragments: [multiCriteriaFrag]
+		});
+
+		expect(payload.authoredFigures).toBeDefined();
+		const figIds = Object.keys(payload.authoredFigures ?? {});
+		expect(figIds.some((id) => id.startsWith('fig-radar-'))).toBe(true);
+		expect(figIds.some((id) => id.startsWith('fig-trace-'))).toBe(true);
+		expect(figIds.some((id) => id.startsWith('fig-seq-'))).toBe(true);
+
+		for (const figId of figIds) {
+			expect(figId).toMatch(/^[a-z][a-z0-9-]{2,63}$/);
+			const fig = payload.authoredFigures![figId];
+			expect(fig.engine).toBe('mermaid');
+			expect(fig.renderProfile.fontProfile).toBe('inter-fontsource-5.3.0');
+			expect(fig.svgChecksum).toMatch(/^sha256:[a-f0-9]{64}$/);
+			expect(fig.svg).toContain('<svg ');
+			expect(fig.svg).toContain('font-family="Inter"');
+		}
+
+		const fragSection = payload.blueprint.sections.find((s) => s.title === mockFragment.title);
+		const authoredBlocks = (fragSection?.blocks ?? []).filter((b) => b.type === 'authored-figure');
+		expect(authoredBlocks.length).toBe(3);
+		for (const b of authoredBlocks) {
+			expect(Object.keys(b).sort()).toEqual(['figureId', 'type']);
+		}
+
+		// Cas vide : < 3 critères, 0 exigences, pas de séquence -> aucune authoredFigure émise
+		const emptyPayload = buildDocumentEnginePayload({
+			...mockDossier,
+			fragments: [
+				{
+					...mockFragment,
+					requirements: { items: [], unresolvedRefs: [], dossierPresent: true },
+					deploymentSequenceMermaid: undefined
+				}
+			]
+		});
+		expect(emptyPayload.authoredFigures).toBeUndefined();
+	});
 });

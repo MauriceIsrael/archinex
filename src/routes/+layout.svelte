@@ -85,8 +85,12 @@
 
   $effect(() => {
     const user = session?.user ?? null;
+    const urls = (data as any)?.serviceUrls;
     untrack(() => {
       deliberationStore.setCurrentUser(user);
+      if (urls?.nautobotPublicUrl) deliberationStore.nautobotUrl = urls.nautobotPublicUrl;
+      if (urls?.docEnginePublicUrl) deliberationStore.docEngineUrl = urls.docEnginePublicUrl;
+      if (urls?.ipfmPublicUrl) deliberationStore.ipfmUrl = urls.ipfmPublicUrl;
     });
   });
 

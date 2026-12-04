@@ -13,6 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../prisma';
+import { getNautobotPublicUrl } from './nautobotClient.js';
 import {
   belongsToProjectScope,
   normalizeProjectScope,
@@ -697,7 +698,7 @@ export async function reconcileProject(
           reason: realizationEval.reason,
           observedStatus: realizationEval.observedStatus,
           evidence: realizationEval.evidence,
-          nautobotUrl: buildNautobotObjectUrl(nautobotBaseUrl, objectRef),
+          nautobotUrl: buildNautobotObjectUrl(getNautobotPublicUrl(nautobotBaseUrl), objectRef),
           plannedSince: plannedSinceIso
         });
 

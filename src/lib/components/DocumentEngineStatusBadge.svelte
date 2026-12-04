@@ -19,6 +19,14 @@
 	const isConnected = $derived(status === 'connected');
 	const url = $derived(deliberationStore.docEngineUrl);
 
+	const portLabel = $derived.by(() => {
+		try {
+			return new URL(url).port || (url.startsWith('https') ? '443' : '80');
+		} catch {
+			return '3001';
+		}
+	});
+
 	const titleText = $derived(
 		isConnected
 			? `Document Engine : Prêt (${url}) · Compilateur HLD Word/PDF actif · Cliquez pour retester`
@@ -52,7 +60,7 @@
 	{#if isChecking}
 		<RefreshCw class="h-3 w-3 animate-spin ml-0.5" />
 	{:else if isConnected}
-		<span class="text-[10px] opacity-75 font-normal hidden sm:inline">3001</span>
+		<span class="text-[10px] opacity-75 font-normal hidden sm:inline">{portLabel}</span>
 	{:else}
 		<span class="text-[10px] opacity-75 font-normal hidden sm:inline">Hors ligne</span>
 	{/if}

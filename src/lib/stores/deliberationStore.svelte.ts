@@ -278,6 +278,9 @@ class DeliberationStore {
 	ipfmUrl = $state<string>('http://localhost:8001');
 	isCheckingIpfm = $state<boolean>(false);
 
+	// URL publique Nautobot 3.x (dérivée de NAUTOBOT_PUBLIC_URL / NAUTOBOT_URL côté serveur)
+	nautobotUrl = $state<string>('http://localhost:8080');
+
 	private engagementCache: Record<
 		string,
 		{

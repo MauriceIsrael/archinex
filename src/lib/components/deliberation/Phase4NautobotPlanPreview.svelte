@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ExternalLink, Layers, CheckCircle2, Clock } from 'lucide-svelte';
+	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 
 	let {
 		hydrated = null,
@@ -7,7 +8,7 @@
 		allResolvedComponents = [],
 		subjectBoundComponentNames = new Set<string>(),
 		showAllResolvedComponents = $bindable(false),
-		nautobotBaseUrl = 'http://localhost:8080',
+		nautobotBaseUrl = undefined,
 		edpStatus = 'proposed'
 	}: {
 		hydrated?: any;
@@ -18,6 +19,8 @@
 		nautobotBaseUrl?: string;
 		edpStatus?: string;
 	} = $props();
+
+	const effectiveNautobotBaseUrl = $derived(nautobotBaseUrl || deliberationStore.nautobotUrl);
 
 	let showRawPlanJson = $state(false);
 	let planningGranularity = $state<'capacity_sizing' | 'lld_allocated'>('capacity_sizing');
@@ -44,7 +47,7 @@
 
 		<!-- Lien unique vers Nautobot (point d'hydratation unique, #405) -->
 		<a
-			href={nautobotBaseUrl}
+			href={effectiveNautobotBaseUrl}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground transition-colors"

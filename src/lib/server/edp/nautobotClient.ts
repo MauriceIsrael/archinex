@@ -19,6 +19,19 @@ export const DEFAULT_NAUTOBOT_URL = process.env.NAUTOBOT_URL || 'http://localhos
 export const DEFAULT_NAUTOBOT_TOKEN =
   process.env.NAUTOBOT_TOKEN || '0123456789abcdef0123456789abcdef01234567';
 
+/**
+ * URL publique de Nautobot destinée aux liens cliquables dans le navigateur.
+ * Permet de dissocier l'URL interne Docker (`NAUTOBOT_URL=http://nautobot:8080`)
+ * de l'URL exposée à l'utilisateur (`NAUTOBOT_PUBLIC_URL=http://localhost:18080`).
+ */
+export function getNautobotPublicUrl(overrideBaseUrl?: string): string {
+  const candidate =
+    overrideBaseUrl && !overrideBaseUrl.includes('://nautobot:')
+      ? overrideBaseUrl
+      : process.env.NAUTOBOT_PUBLIC_URL || overrideBaseUrl || DEFAULT_NAUTOBOT_URL;
+  return candidate.replace(/\/+$/, '');
+}
+
 export interface NautobotSyncSummary {
   reachable: boolean;
   baseUrl?: string;

@@ -821,7 +821,20 @@ export async function syncHydratedInventoryToNautobot(
                 ? `Interface ${ifaceType} (${profileLabel}) [Planned-Capacity : IP différée au LLD]`
                 : `Interface ${ifaceType} (${profileLabel})`
             };
-            if (ifaceVrfId) ifacePayload.vrf = ifaceVrfId;
+            if (ifaceVrfId) {
+              try {
+                await getOrCreateByQuery(
+                  '/api/ipam/vrf-device-assignments/',
+                  `vrf=${encodeURIComponent(ifaceVrfId)}&device=${encodeURIComponent(deviceId)}`,
+                  { vrf: ifaceVrfId, device: deviceId },
+                  false,
+                  clientOpts
+                );
+              } catch {
+                // Meilleur effort : certains mocks ou versions Nautobot n'exposent pas vrf-device-assignments
+              }
+              ifacePayload.vrf = ifaceVrfId;
+            }
 
             const ifaceObj = await getOrCreateByQuery(
               '/api/dcim/interfaces/',

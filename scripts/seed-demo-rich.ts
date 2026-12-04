@@ -121,11 +121,70 @@ export async function seedDemoRich(client?: any) {
     });
 
     const optionIdMap = new Map<string, string>();
+    const criterionIdMap = new Map<string, string>();
+    const criterionWeights = new Map<string, number>();
+
+    for (let idx = 0; idx < criteria.length; idx++) {
+      const crit = criteria[idx];
+      const critId = `rich-${subj.id}-crit-${idx}`;
+      if (crit.id) criterionIdMap.set(String(crit.id), critId);
+      if (crit.name) criterionIdMap.set(String(crit.name), critId);
+      const w = typeof crit.weight === 'number' ? crit.weight : 1;
+      criterionWeights.set(critId, w);
+      await db.criterion.upsert({
+        where: { id: critId },
+        create: {
+          id: critId,
+          subjectId: targetSubjectId,
+          name: crit.name,
+          description: crit.description || crit.name,
+          kind: crit.kind || 'technical',
+          weight: w,
+          author: 'Lead Architect (Admin)',
+          productionMode: 'llm-proposed-human-approved'
+        },
+        update: {
+          description: crit.description || crit.name,
+          weight: w
+        }
+      });
+    }
+
     for (let idx = 0; idx < options.length; idx++) {
       const opt = options[idx];
       const optId = `rich-${opt.id || `${subj.id}-opt-${idx}`}`;
-      optionIdMap.set(opt.title, optId);
-      const isRetained = idx === 0;
+      if (opt.id) optionIdMap.set(String(opt.id), optId);
+      if (opt.title) optionIdMap.set(String(opt.title), optId);
+    }
+
+    const weightedScores = new Map<string, number>();
+    for (const ev of evaluations) {
+      const optId = optionIdMap.get(String(ev.optionId || ev.option || ''));
+      const critId = criterionIdMap.get(String(ev.criterionId || ev.criterion || ''));
+      if (!optId || !critId) continue;
+      const w = criterionWeights.get(critId) ?? 1;
+      weightedScores.set(optId, (weightedScores.get(optId) || 0) + (Number(ev.score) || 0) * w);
+    }
+
+    let bestOpt = options[0];
+    let bestScore = -Infinity;
+    for (let idx = 0; idx < options.length; idx++) {
+      const opt = options[idx];
+      const optId = `rich-${opt.id || `${subj.id}-opt-${idx}`}`;
+      const sc = weightedScores.get(optId) ?? 0;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestOpt = opt;
+      }
+    }
+    const retainedOptIdFinal = bestOpt
+      ? `rich-${bestOpt.id || `${subj.id}-opt-${options.indexOf(bestOpt)}`}`
+      : '';
+
+    for (let idx = 0; idx < options.length; idx++) {
+      const opt = options[idx];
+      const optId = `rich-${opt.id || `${subj.id}-opt-${idx}`}`;
+      const isRetained = optId === retainedOptIdFinal;
       await db.option.upsert({
         where: { id: optId },
         create: {
@@ -147,68 +206,58 @@ export async function seedDemoRich(client?: any) {
       });
     }
 
-    const criterionIdMap = new Map<string, string>();
-    for (let idx = 0; idx < criteria.length; idx++) {
-      const crit = criteria[idx];
-      const critId = `rich-${subj.id}-crit-${idx}`;
-      criterionIdMap.set(crit.name, critId);
-      await db.criterion.upsert({
-        where: { id: critId },
+    for (const ev of evaluations) {
+      const optId = optionIdMap.get(String(ev.optionId || ev.option || ''));
+      const critId = criterionIdMap.get(String(ev.criterionId || ev.criterion || ''));
+      if (!optId || !critId) continue;
+      const rawScore = Number(ev.score) || 5;
+      const normalizedScore =
+        rawScore >= -2 && rawScore <= 2 && !evaluations.some((e: any) => Number(e.score) > 2)
+          ? Math.round(rawScore)
+          : rawScore >= 9
+            ? 2
+            : rawScore >= 7
+              ? 1
+              : rawScore >= 5
+                ? 0
+                : rawScore >= 3
+                  ? -1
+                  : -2;
+      const justification = String(ev.justification || '').trim() || 'Évaluation MCDA Lulu';
+      await db.optionEvaluation.upsert({
+        where: { optionId_criterionId: { optionId: optId, criterionId: critId } },
         create: {
-          id: critId,
-          subjectId: targetSubjectId,
-          name: crit.name,
-          description: crit.description || crit.name,
-          kind: crit.kind || 'technical',
-          weight: typeof crit.weight === 'number' ? crit.weight : 1,
+          optionId: optId,
+          criterionId: critId,
+          score: normalizedScore,
+          justification,
           author: 'Lead Architect (Admin)',
+          role: 'lead_architect',
           productionMode: 'llm-proposed-human-approved'
         },
         update: {
-          description: crit.description || crit.name,
-          weight: typeof crit.weight === 'number' ? crit.weight : 1
+          score: normalizedScore,
+          justification
         }
       });
     }
 
-    for (const ev of evaluations) {
-      const optId = optionIdMap.get(ev.option);
-      const critId = criterionIdMap.get(ev.criterion);
-      if (!optId || !critId) continue;
-      const evalId = `rich-eval-${optId}-${critId}`.slice(0, 64);
-      await db.evaluation.upsert({
-        where: { id: evalId },
-        create: {
-          id: evalId,
-          subjectId: targetSubjectId,
-          optionId: optId,
-          criterionId: critId,
-          score: Number(ev.score) || 3,
-          justification: ev.justification || ''
-        },
-        update: {
-          score: Number(ev.score) || 3,
-          justification: ev.justification || ''
-        }
-      });
-    }
-
-    if (retainedOpt) {
-      const retainedOptId = `rich-${retainedOpt.id || `${subj.id}-opt-0`}`;
+    const effectiveRetainedOpt = bestOpt || retainedOpt;
+    if (effectiveRetainedOpt) {
       await db.decision.upsert({
         where: { subjectId: targetSubjectId },
         create: {
           id: `dec-${targetSubjectId}`,
           subjectId: targetSubjectId,
-          retainedOptionId: retainedOptId,
-          rationale: retainedOpt.summary || 'Arbitrage cardinal Lulu Lot 1',
+          retainedOptionId: retainedOptIdFinal,
+          rationale: effectiveRetainedOpt.summary || 'Arbitrage cardinal Lulu Lot 1',
           reversibility: 'reversible',
           arbiterId: 'Lead Architect (Admin)',
           arbiterRole: 'lead_architect'
         },
         update: {
-          retainedOptionId: retainedOptId,
-          rationale: retainedOpt.summary || 'Arbitrage cardinal Lulu Lot 1',
+          retainedOptionId: retainedOptIdFinal,
+          rationale: effectiveRetainedOpt.summary || 'Arbitrage cardinal Lulu Lot 1',
           reversibility: 'reversible',
           arbiterId: 'Lead Architect (Admin)',
           arbiterRole: 'lead_architect'
@@ -216,7 +265,7 @@ export async function seedDemoRich(client?: any) {
       });
     }
 
-    const detailedSpec = buildRichDetailedSpec(subj, draft, retainedOpt);
+    const detailedSpec = buildRichDetailedSpec(subj, draft, effectiveRetainedOpt);
     const statementDecisions: Record<string, string> = {};
     const retenuItems = Array.isArray(draft?.retenu) ? draft.retenu : [];
     for (let i = 0; i < retenuItems.length; i++) {

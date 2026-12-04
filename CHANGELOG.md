@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Démo Lot 3 (`nautobot-seed`)** : Rend idempotente la création du préfixe `192.0.2.0/24` et de l'IP `192.0.2.10/24` dans `deploy/integrator-tools/seed-nautobot.py` en filtrant par `namespace` / `parent` pour éviter `MultipleObjectsReturned` lors des redémarrages.
+
 - **Export HLD (Document Engine)** : Intégration des diagrammes SVG éditoriaux non vides (`DecisionRadar`, `RequirementTraceability`, `DeploymentSequenceSvg`) dans les livrables PDF/DOCX/Markdown via `authoredFigures` / `authored-figure`, en omettant strictement les vues éditoriales sans données.
 
 ### Added

@@ -113,7 +113,7 @@ services:
       NODE_ENV: development
       DOCUMENT_ENGINE_PDF_FONT: /usr/share/fonts/dejavu/DejaVuSans.ttf
     volumes:
-      - ${DOCUMENT_ENGINE_DIR:-../../../../Documents/Dev/document-engine}:/app
+      - ${DOCUMENT_ENGINE_DIR:-../../../document-engine}:/app
       - document-engine-node-modules:/app/node_modules
     command:
       - sh
@@ -135,7 +135,7 @@ services:
   # ── 2b. LLMOps (Le Hub — Base de connaissances & conformité réglementaire) ──
   hub:
     build:
-      context: ${LLMOPS_DIR:-../../../../Documents/Dev/LLMOps}
+      context: ${LLMOPS_DIR:-../../../LLMOps}
       dockerfile: Dockerfile
     container_name: demo-lot3-hub
     user: "0:0"
@@ -174,7 +174,7 @@ services:
       NAUTOBOT_URL: http://nautobot:8080
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
     volumes:
-      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}:/ipfm
+      - ${IPFM_DIR:-../../../IP-flow-mngt}:/ipfm
       - ipfm-data:/data
       - ipfm-venv:/opt/venv
     command:
@@ -204,7 +204,7 @@ services:
       ipfm-backend:
         condition: service_healthy
     volumes:
-      - ${IPFM_DIR:-../../../../Documents/Dev/IP-flow-mngt}:/ipfm
+      - ${IPFM_DIR:-../../../IP-flow-mngt}:/ipfm
       - ipfm-frontend-node-modules:/ipfm/frontend/node_modules
     command:
       - sh

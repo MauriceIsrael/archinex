@@ -8,6 +8,7 @@
 #   - Archinex        : http://localhost:15173
 #   - IP Flow Manager : http://localhost:15174 (API : http://localhost:8001)
 #   - Nautobot 3.x    : http://localhost:18080 (admin / adminpassword)
+#   - LLMOps (Le Hub) : http://localhost:18000
 #   - Document Engine : http://localhost:13001
 
 name: archinex-demo-lot3
@@ -110,6 +111,7 @@ services:
     environment:
       PORT: "3001"
       NODE_ENV: development
+      DOCUMENT_ENGINE_PDF_FONT: /usr/share/fonts/dejavu/DejaVuSans.ttf
     volumes:
       - ${DOCUMENT_ENGINE_DIR:-../../../../Documents/Dev/document-engine}:/app
       - document-engine-node-modules:/app/node_modules
@@ -117,6 +119,7 @@ services:
       - sh
       - -c
       - |
+        if [ ! -f /usr/share/fonts/dejavu/DejaVuSans.ttf ]; then apk add --no-cache ttf-dejavu; fi
         if [ ! -d node_modules/.bin ]; then npm ci; fi
         exec npx tsx server/index.ts
     ports:
@@ -126,6 +129,32 @@ services:
       interval: 10s
       timeout: 5s
       start_period: 30s
+      retries: 12
+    restart: unless-stopped
+
+  # ── 2b. LLMOps (Le Hub — Base de connaissances & conformité réglementaire) ──
+  hub:
+    build:
+      context: ${LLMOPS_DIR:-../../../../Documents/Dev/LLMOps}
+      dockerfile: Dockerfile
+    container_name: demo-lot3-hub
+    user: "0:0"
+    environment:
+      LLMOPS_ENV: production
+      SERVER_TOKEN: "${LLMOPS_AUTH_TOKEN:-demo-lot3-llmops-service-token}"
+      ENGAGEMENT_TOKENS: "${LLMOPS_AUTH_TOKEN:-demo-lot3-llmops-service-token}:kb:review,kb:delegate,*"
+      CANDIDATES_BACKEND: sql
+      GOVERNANCE_DATABASE_URL: sqlite:////var/lib/llmops/governance.db
+      LLMOPS_STORAGE_PERSISTENT: "true"
+    volumes:
+      - hub-state:/var/lib/llmops
+    ports:
+      - "127.0.0.1:18000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
       retries: 12
     restart: unless-stopped
 
@@ -199,6 +228,8 @@ services:
         condition: service_completed_successfully
       document-engine:
         condition: service_healthy
+      hub:
+        condition: service_healthy
       ipfm-backend:
         condition: service_healthy
     environment:
@@ -207,6 +238,9 @@ services:
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
       IPFM_URL: http://ipfm-backend:8000
       DOCUMENT_ENGINE_URL: http://document-engine:3001
+      LLMOPS_BASE_URL: http://hub:8000
+      LLMOPS_ALLOWED_HOSTS: hub
+      LLMOPS_AUTH_TOKEN: "${LLMOPS_AUTH_TOKEN:-demo-lot3-llmops-service-token}"
       ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: /app/tests/fixtures/edp/ontology_project_overlay.lulu.json
     volumes:
       - archinex-data:/data
@@ -254,6 +288,9 @@ services:
       NAUTOBOT_TOKEN: "${NAUTOBOT_TOKEN:-0123456789abcdef0123456789abcdef01234567}"
       IPFM_URL: http://ipfm-backend:8000
       DOCUMENT_ENGINE_URL: http://document-engine:3001
+      LLMOPS_BASE_URL: http://hub:8000
+      LLMOPS_ALLOWED_HOSTS: hub
+      LLMOPS_AUTH_TOKEN: "${LLMOPS_AUTH_TOKEN:-demo-lot3-llmops-service-token}"
       ARCHINEX_ONTOLOGY_PROJECT_OVERLAY: /app/tests/fixtures/edp/ontology_project_overlay.lulu.json
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
     volumes:
@@ -267,6 +304,7 @@ services:
 volumes:
   nautobot-db-data:
   document-engine-node-modules:
+  hub-state:
   ipfm-data:
   ipfm-venv:
   ipfm-frontend-node-modules:

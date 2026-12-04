@@ -37,9 +37,12 @@ def main():
         ("NET-PARTNER-LOT3-MME", "172.16.30.0/24", "ZONE-PARTNER-LOT3-UNTRUSTED", None, "172.16.30.1", "Réseau MME opérateur tiers Lot 3"),
         ("NET-INTERCO-LOT3-SECGW", "100.64.14.0/30", "ZONE-DMZ-INTERCO-LOT1", 1403, "100.64.14.1", "Lien IP underlay Lot 3 <-> SecGW Lot 1"),
         ("NET-MEDIATION-DEA-S6A", "10.30.14.0/24", "ZONE-MEDIATION-SIGNALING-LOT1", 1410, "10.30.14.1", "Zone de médiation Diameter DEA S6a"),
-        ("NET-CORE-HSS-RESTRICTED", "10.40.10.0/24", "ZONE-CORE-HSS-RESTRICTED", 1420, "10.40.10.1", "Cœur HSS/UPF Lot 1 restreint"),
+        ("NET-WLAN-OFFLOAD-DMZ", "10.30.20.0/24", "ZONE-DMZ-INTERCO-LOT1", 1412, "10.30.20.1", "Cloisonnement Wi-Fi / WLAN Offload (§4.2)"),
+        ("NET-CORE-HSS-RESTRICTED", "10.40.10.0/24", "ZONE-CORE-HSS-RESTRICTED", 1420, "10.40.10.1", "Cœur HSS/UDR/UPF Lot 1 restreint (§4.1)"),
+        ("NET-ESIM-HSM-FIPS", "10.40.50.0/24", "ZONE-CORE-HSS-RESTRICTED", 1450, "10.40.50.1", "Enclave eSIM SM-DP+ & HSM FIPS 140-3 L3 (§4.5)"),
+        ("NET-PTP-HOLDOVER-SYNC", "10.20.30.0/24", "ZONE-CORE-HSS-RESTRICTED", 1430, "10.20.30.1", "Plan synchronisation PTP G.8275.1 / Holdover 30j (§4.3)"),
         ("NET-RAN-MOBILE-LOT2", "172.16.40.0/24", "ZONE-RAN-MOBILE-UNTRUSTED", None, "172.16.40.1", "Cellules mobiles intermittentes Lot 2"),
-        ("NET-OOB-SYLVA-MGMT", "10.20.0.0/24", "ZONE-DMZ-INTERCO-LOT1", 1020, "10.20.0.1", "Réseau OAM / Supervision NOC & SIEM"),
+        ("NET-OOB-SYLVA-MGMT", "10.20.0.0/24", "ZONE-DMZ-INTERCO-LOT1", 1020, "10.20.0.1", "Réseau OAM / EMS FCAPS / NOC & SIEM (§4.4)"),
     ]
     for name, cidr, zname, vlan_id, gw, desc in networks_spec:
         if name in net_by_name:
@@ -60,6 +63,9 @@ def main():
         ("Opérateur Tiers Lot 3 (MNO)", "partner", "Externe — Lot 3", "Périmètre MNO tiers (ext-mme-lot3-01)"),
         ("RAN Mobile Lot 2", "partner", "Externe — Lot 2", "Cellules mobiles intermittentes (ext-ran-cell-mobile-01)"),
         ("Cœur de Réseau Lot 1 (POST DC)", "datacenter", "POST RCE/RCS/RCW", "Chaîne de médiation, cœur 5G & supervision NOC/SOC Lot 1"),
+        ("POST DC RCE (Gasperich)", "datacenter", "Luxembourg — RCE", "Site actif principal Tier IV (Cœur 5GC, UDR, WLAN)"),
+        ("POST DC RCS (Bettembourg)", "datacenter", "Luxembourg — RCS", "Site actif miroir Tier IV (PTP Holdover, EMS FCAPS, EUCCS)"),
+        ("POST DC RCW (Windhof)", "datacenter", "Luxembourg — RCW", "Site quorum & enclave souveraine eSIM SM-DP+ / HSM"),
     ]:
         if pz_name not in pz_by_name:
             st, res = req("POST", "/org/physical-zones", {
@@ -102,6 +108,13 @@ def main():
         ("srv-proposes-89-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.20.0.10", "Serveur Bare-Metal Sylva Lot 1"),
         ("noc-ems-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.20.0.50", "Hyperviseur NOC / EMS Lot 1"),
         ("siem-soc-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.20.0.60", "Collecteur Logs SIEM/SOC Lot 1"),
+        ("srv-subj-lulu-01-01", "ZONE-CORE-HSS-RESTRICTED", "POST DC RCE (Gasperich)", "10.40.10.40", "Cœur 5GC CCDM / UDR géorépliqué (§4.1)"),
+        ("srv-subj-lulu-02-01", "ZONE-DMZ-INTERCO-LOT1", "POST DC RCE (Gasperich)", "10.30.20.10", "Passerelle Isolation WLAN Offload (§4.2)"),
+        ("srv-subj-lulu-03-01", "ZONE-CORE-HSS-RESTRICTED", "POST DC RCS (Bettembourg)", "10.20.30.10", "Horloge Rubidium/OCXO PTP Holdover 30j (§4.3)"),
+        ("srv-subj-lulu-04-01", "ZONE-MEDIATION-SIGNALING-LOT1", "POST DC RCS (Bettembourg)", "10.20.0.51", "Médiation FCAPS EMS TS 28.532 (§4.4)"),
+        ("srv-subj-lulu-05-01", "ZONE-CORE-HSS-RESTRICTED", "POST DC RCW (Windhof)", "10.40.50.10", "eSIM SM-DP+ GSMA SGP.22 (§4.5)"),
+        ("srv-subj-lulu-05-02", "ZONE-CORE-HSS-RESTRICTED", "POST DC RCW (Windhof)", "10.40.50.11", "HSM FIPS 140-3 L3 4-Yeux (§4.5)"),
+        ("srv-subj-lulu-06-01", "ZONE-DMZ-INTERCO-LOT1", "POST DC RCS (Bettembourg)", "100.64.14.6", "Passerelle Démarcation EUCCS Lot 3 (§4.6)"),
     ]
     for eq_name, lz_name, pz_name, mgmt_ip, desc in eq_placements:
         eq_id = eq_by_name.get(eq_name)
@@ -134,6 +147,13 @@ def main():
         ("srv-proposes-89-01", "NET-OOB-SYLVA-MGMT", "oob0", "10.20.0.10", "management"),
         ("noc-ems-01", "NET-OOB-SYLVA-MGMT", "eth0-noc", "10.20.0.50", "management"),
         ("siem-soc-01", "NET-OOB-SYLVA-MGMT", "eth0-siem", "10.20.0.60", "management"),
+        ("srv-subj-lulu-01-01", "NET-CORE-HSS-RESTRICTED", "eth0-udr", "10.40.10.40", "core"),
+        ("srv-subj-lulu-02-01", "NET-WLAN-OFFLOAD-DMZ", "eth0-wlan", "10.30.20.10", "internal"),
+        ("srv-subj-lulu-03-01", "NET-PTP-HOLDOVER-SYNC", "eth0-ptp", "10.20.30.10", "management"),
+        ("srv-subj-lulu-04-01", "NET-OOB-SYLVA-MGMT", "eth0-ems", "10.20.0.51", "management"),
+        ("srv-subj-lulu-05-01", "NET-ESIM-HSM-FIPS", "eth0-smdp", "10.40.50.10", "core"),
+        ("srv-subj-lulu-05-02", "NET-ESIM-HSM-FIPS", "eth0-hsm", "10.40.50.11", "core"),
+        ("srv-subj-lulu-06-01", "NET-INTERCO-LOT3-SECGW", "eth0-euccs", "100.64.14.6", "wan"),
     ]
     for eq_name, net_name, if_name, ip_addr, role in interfaces_spec:
         eq_id = eq_by_name.get(eq_name)
@@ -164,6 +184,13 @@ def main():
         ("secgw-lot1-01", "eth1-dmz-dea", "upf-lot1-01", "eth0-n3", "routed", "Plan usager UPF N3 (DPDK/SR-IOV)"),
         ("srv-proposes-89-01", "oob0", "noc-ems-01", "eth0-noc", "oam", "Supervision NOC & sonde probe-noc-s6a-lot3"),
         ("srv-proposes-89-01", "oob0", "siem-soc-01", "eth0-siem", "oam", "Collecte logs sécurisés SIEM/SOC NIS2"),
+        ("srv-subj-lulu-01-01", "eth0-udr", "hss-lot1-01", "eth0-s6a-core", "routed", "Réplication synchrone UDR RCE <-> HSS (§4.1)"),
+        ("srv-subj-lulu-02-01", "eth0-wlan", "secgw-lot1-01", "eth0-wan-lot3", "routed", "Cloisonnement Wi-Fi Offload -> SecGW (§4.2)"),
+        ("srv-subj-lulu-03-01", "eth0-ptp", "srv-subj-lulu-01-01", "eth0-udr", "oam", "Synchronisation PTP G.8275.1 Holdover 30j (§4.3)"),
+        ("srv-subj-lulu-04-01", "eth0-ems", "noc-ems-01", "eth0-noc", "oam", "Médiation FCAPS EMS TS 28.532 -> NOC (§4.4)"),
+        ("srv-subj-lulu-05-01", "eth0-smdp", "srv-subj-lulu-05-02", "eth0-hsm", "routed", "Provisioning eSIM SGP.22 <-> HSM FIPS 140-3 L3 (§4.5)"),
+        ("srv-subj-lulu-05-01", "eth0-smdp", "hss-lot1-01", "eth0-s6a-core", "routed", "Profils abonnés eSIM -> HSS-Lot1 (§4.5)"),
+        ("srv-subj-lulu-06-01", "eth0-euccs", "secgw-lot1-01", "eth0-wan-lot3", "ipsec", "Démarcation EUCCS Lot 3 <-> SecGW Lot 1 (§4.6)"),
     ]
     for a_eq, a_if, b_eq, b_if, ltype, desc in links_spec:
         a_id = eq_by_name.get(a_eq)
@@ -212,6 +239,11 @@ def main():
         ("172.16.40.10", "10.40.10.30", "2152", "udp", "Plan Usager RAN Lot 2 (GTP-U N3)", "user", "haute", "DPDK/SR-IOV"),
         ("10.20.0.10", "10.20.0.50", "9090", "tcp", "Télémétrie NOC (probe-noc-s6a-lot3)", "management", "moyenne", "REQ-Lot1-1274"),
         ("10.20.0.10", "10.20.0.60", "6514", "tcp", "Collecte Logs SIEM/SOC (Syslog TLS)", "management", "haute", "NIS2 Art.21"),
+        ("10.40.10.40", "10.40.10.20", "3306", "tcp", "Réplication UDR Synchrone (RCE <-> RCS)", "signalling", "critique", "RPO = 0 / RTT < 0.8ms"),
+        ("10.20.30.10", "10.40.10.40", "319", "udp", "Synchronisation PTP G.8275.1 (Holdover 30j)", "control", "critique", "Dérive < 1us"),
+        ("10.20.0.51", "10.20.0.50", "830", "tcp", "Médiation FCAPS EMS (3GPP TS 28.532)", "management", "haute", "NETCONF/TLS"),
+        ("10.40.50.10", "10.40.50.11", "443", "tcp", "Provisioning eSIM SM-DP+ <-> HSM 4-Yeux", "control", "critique", "GSMA SGP.22 / FIPS 140-3 L3"),
+        ("100.64.14.6", "100.64.14.2", "443", "tcp", "Démarcation EUCCS Lot 3 <-> SecGW Lot 1", "signalling", "haute", "REQ-Lot1-1343"),
     ]
     created_flows = 0
     for src, dst, port, proto, app, plane, crit, sla in flows_spec:

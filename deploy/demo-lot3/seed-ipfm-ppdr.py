@@ -54,8 +54,26 @@ def main():
         if status in (200, 201) and isinstance(res, dict):
             net_by_name[name] = res["id"]
 
+    _, existing_pz = req("GET", "/org/physical-zones")
+    pz_by_name = {p["name"]: p["id"] for p in (existing_pz or []) if isinstance(p, dict)}
+    for pz_name, pz_type, pz_loc, pz_desc in [
+        ("Opérateur Tiers Lot 3 (MNO)", "partner", "Externe — Lot 3", "Périmètre MNO tiers (ext-mme-lot3-01)"),
+        ("RAN Mobile Lot 2", "partner", "Externe — Lot 2", "Cellules mobiles intermittentes (ext-ran-cell-mobile-01)"),
+        ("Cœur de Réseau Lot 1 (POST DC)", "datacenter", "POST RCE/RCS/RCW", "Chaîne de médiation, cœur 5G & supervision NOC/SOC Lot 1"),
+    ]:
+        if pz_name not in pz_by_name:
+            st, res = req("POST", "/org/physical-zones", {
+                "name": pz_name,
+                "type": pz_type,
+                "location": pz_loc,
+                "description": pz_desc,
+            })
+            if st in (200, 201) and isinstance(res, dict) and "id" in res:
+                pz_by_name[pz_name] = res["id"]
+
     _, existing_eq = req("GET", "/topology/equipment")
     eq_by_name = {e["name"]: e["id"] for e in (existing_eq or []) if isinstance(e, dict)}
+    eq_obj_by_name = {e["name"]: e for e in (existing_eq or []) if isinstance(e, dict)}
 
     for eq_name, eq_type, vendor in [
         ("upf-lot1-01", "router", "Sylva-CNF"),
@@ -65,12 +83,44 @@ def main():
         if eq_name not in eq_by_name:
             status, res = req("POST", "/topology/equipment", {
                 "name": eq_name,
-                "equipment_type": eq_type,
+                "type": eq_type,
                 "vendor": vendor,
                 "description": f"Nœud cœur/supervision {eq_name} (Demolulu Lot 1)",
             })
             if status in (200, 201) and isinstance(res, dict):
                 eq_by_name[eq_name] = res["id"]
+                eq_obj_by_name[eq_name] = res
+
+    # Rattacher chaque équipement Lot 3 / Lot 1 à sa zone logique + zone physique + IP pour l'affichage graphe
+    eq_placements = [
+        ("ext-mme-lot3-01", "ZONE-PARTNER-LOT3-UNTRUSTED", "Opérateur Tiers Lot 3 (MNO)", "172.16.30.10", "MME Tiers Lot 3 (ExternalMMEFunction)"),
+        ("ext-ran-cell-mobile-01", "ZONE-RAN-MOBILE-UNTRUSTED", "RAN Mobile Lot 2", "172.16.40.10", "RAN Mobile Tiers Lot 2 (ExternalENodeBFunction)"),
+        ("secgw-lot1-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "100.64.14.2", "Passerelle IPsec ESP Lot 1 (SecGW-Lot1)"),
+        ("dea-lot1-01", "ZONE-MEDIATION-SIGNALING-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.30.14.10", "Médiation Diameter S6a Lot 1 (DEA-Lot1)"),
+        ("hss-lot1-01", "ZONE-CORE-HSS-RESTRICTED", "Cœur de Réseau Lot 1 (POST DC)", "10.40.10.20", "Cœur Abonnés HSS Lot 1 (HSS-Lot1)"),
+        ("upf-lot1-01", "ZONE-CORE-HSS-RESTRICTED", "Cœur de Réseau Lot 1 (POST DC)", "10.40.10.30", "Plan Usager 5G UPF Lot 1"),
+        ("srv-proposes-89-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.20.0.10", "Serveur Bare-Metal Sylva Lot 1"),
+        ("noc-ems-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.20.0.50", "Hyperviseur NOC / EMS Lot 1"),
+        ("siem-soc-01", "ZONE-DMZ-INTERCO-LOT1", "Cœur de Réseau Lot 1 (POST DC)", "10.20.0.60", "Collecteur Logs SIEM/SOC Lot 1"),
+    ]
+    for eq_name, lz_name, pz_name, mgmt_ip, desc in eq_placements:
+        eq_id = eq_by_name.get(eq_name)
+        if not eq_id:
+            continue
+        cur = eq_obj_by_name.get(eq_name, {})
+        payload = {
+            "name": eq_name,
+            "type": cur.get("type") or "server",
+            "vendor": cur.get("vendor") or "Sylva",
+            "model": cur.get("model") or "",
+            "management_ip": mgmt_ip,
+            "description": desc,
+        }
+        if lz_name in zone_by_name:
+            payload["logical_zone_id"] = zone_by_name[lz_name]
+        if pz_name in pz_by_name:
+            payload["physical_zone_id"] = pz_by_name[pz_name]
+        req("PUT", f"/topology/equipment/{eq_id}", payload)
 
     iface_ids = {}
     interfaces_spec = [

@@ -78,18 +78,16 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
   > **Note technique pour le démonstrateur** :
   > - [`nautobotClient.ts`](../src/lib/server/edp/nautobotClient.ts) normalise nativement les chiffrements `AES-128-CBC`, `AES-128-GCM`, `AES-192-CBC`, `AES-192-GCM`, `AES-256-CBC`, `AES-256-GCM`, `DES`, `3DES` et les groupes DH `1..34` (`20` = ECP384, `21` = ECP521).
   > - [`multi_axis_refinement.rego`](../edp/policies/multi_axis_refinement.rego) vérifie que `tun.cipher_suite` correspond à l'ontologie (`AES-256-GCM`). Changer uniquement le groupe PFS (`DH-20` → `DH-21`) garde OPA vert après ré-arbitrage tout en produisant un diff explicite dans Nautobot ; changer `cipher_suite` sans mettre à jour l'ontologie permet en plus de montrer le blocage déterministe OPA avant réconciliation.
-- **Action dans Archinex — Phase 2 (`Délibération`)** *(un « énoncé épistémique » est une affirmation technique tracée avec son statut de certitude et ses dépendances causales)* :
-  - **Parcours visuel recommandé (1 clic, effet cascade immédiat)** : ouvrir l'onglet **`Graphe d'impact`** sur le sujet `§14`, cliquer sur l'énoncé **`tun-ipsec-esp-lot3-secgw1`** (*Profil cryptographique IPsec-ESP-IKEv2 / AES-256-GCM / DH-20-ECP384 conforme ANSSI RGS*), puis cliquer sur **`Contester et Rétracter l'Énoncé`** dans le panneau inspecteur à droite.
-  - **Alternative dans le fil de discussion** : dans l'onglet **`Délibération & Cadrage`**, cliquer sur **`Objecter (@challenger)`** sur la carte *Conformité du profil crypto tun-ipsec-esp-lot3-secgw1* pour ouvrir une objection ciblée.
+- **Action dans Archinex — Phase 2 (`Délibération`) → onglet `Délibération & Cadrage`** *(un « énoncé épistémique » est une affirmation technique tracée avec son statut de certitude et ses dépendances causales)* :
+  - **Parcours visuel recommandé (1 clic, effet cascade immédiat)** : dans le bloc **« Chaîne causale épistémique (3 énoncé(s)) »** affiché en haut du fil du sujet `§14`, cliquer sur **`tun-ipsec-esp-lot3-secgw1`** (`active`), puis dans la fenêtre **Justification & Antécédents** cliquer sur **`Contester et Rétracter l'Énoncé`**.
+  - **Alternative dans le fil de discussion** : cliquer sur **`Objecter (@challenger)`** sur la carte *Conformité du profil crypto tun-ipsec-esp-lot3-secgw1* pour ouvrir une objection ciblée.
 
 ### Acte 3 — Rétropropagation des Impacts : Rayon d'Explosion Isolé (2–3 min)
 *Objectif : prouver qu'Archinex calcule immédiatement les dépendances impactées et préserve ce qui reste valide.*
 
-1. **Archinex — Phase 2 (`Graphe d'impact`, vue [`ImpactGraphExplorer`](../src/lib/components/deliberation/ImpactGraphExplorer.svelte))** :
-   - Observer la **rétropropagation en cascade** déclenchée par la rétractation de `tun-ipsec-esp-lot3-secgw1` :
-     - Les énoncés dépendants (`secgw-lot1-01` puis `sla-lot3-hosting-s6a` / `probe-noc-s6a-lot3`, `REQ-Lot1-1343`) basculent automatiquement en alerte de caducité.
-     - Le reste du cœur 5G Lot 1 (autres sujets du programme) reste sain et non invalidé.
-2. **Archinex — Phase 2 (`Couverture`) / Phase 5 ([`Phase5DriftView`](../src/lib/components/deliberation/Phase5DriftView.svelte))** :
+1. **Archinex — Phase 2 (`Délibération`) → bloc « Chaîne causale épistémique »** :
+   - Observer immédiatement la **rétropropagation en cascade** sur le sujet `§14` : `tun-ipsec-esp-lot3-secgw1` passe en **`retracted`** (barré en rouge) et les énoncés dépendants (`secgw-lot1-01` puis `sla-lot3-hosting-s6a`) basculent en **`contested`** (alerte ambre), tandis que le reste du cœur 5G Lot 1 reste sain et non invalidé.
+2. **Archinex — Phase 2 (`Couverture`) / Phase 5 ([`Phase5DriftView`](../src/lib/components/deliberation/Phase5DriftView.svelte) & `Graphe d'Impact & Décisions`)** :
    - Montrer l'écart ciblé entre l'intention révisée et l'état précédemment scellé/hydraté.
 
 ### Acte 4 — Décision Rapide & Ré-alignement Bout-en-Bout (3 min)

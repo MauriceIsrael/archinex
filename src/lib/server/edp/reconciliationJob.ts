@@ -765,13 +765,24 @@ export async function reconcileProject(
               .filter(Boolean)
           : [];
         const liveDevicesList = Array.from(liveByModel.get('dcim.device')?.values() ?? []);
+        const plannedDeviceKeysForEdp = new Set(
+          plannedEntries
+            .filter((e) => e.modelName === 'dcim.device')
+            .map((e) => e.key)
+        );
+        const scopedOobDevices = liveDevicesList.filter((dev) => {
+          const devMarkers = extractArchinexMarkers(dev);
+          if (devMarkers.subjectId) return devMarkers.subjectId === edpRow.subjectId;
+          const devKey = extractLiveObjectKey('dcim.device', dev, scope);
+          return plannedDeviceKeysForEdp.has(devKey);
+        });
         const livePrefixesList = Array.from(liveByModel.get('ipam.prefix')?.values() ?? []);
         const oobDrift = await pullAndEvaluateOobVrfDrift({
           baselineHydrated: hydratedInv,
           scope,
           tagFilterForVrf: resolvedTagFilter.forModel('ipam.vrf'),
           tagFilterForPrefix: resolvedTagFilter.forModel('ipam.prefix'),
-          liveDevices: liveDevicesList,
+          liveDevices: scopedOobDevices,
           livePrefixes: livePrefixesList,
           expectedTenantName: hydratedInv.reconciliation_graph?.pivot_tenant_id || undefined,
           expectedStatus: 'planned',
@@ -869,6 +880,40 @@ export async function reconcileProject(
       now,
       db
     );
+
+    // Auto-réhabilitation des EDP `stale` lorsqu'aucun écart bloquant ne subsiste après résolution (#417)
+    for (const edp of activeEdps) {
+      if (edp.status !== 'stale') continue;
+      const blockingFilter: Array<Record<string, unknown>> = [];
+      if (edp.decisionId) blockingFilter.push({ decisionId: edp.decisionId });
+      if (edp.subjectId) blockingFilter.push({ subjectId: edp.subjectId });
+      if (blockingFilter.length === 0) continue;
+
+      const remainingBlocking = await db.driftFinding.count({
+        where: {
+          projectId,
+          state: 'open',
+          OR: blockingFilter,
+          AND: [
+            {
+              OR: [
+                { severity: { in: ['high', 'critical'] } },
+                { amendedSubjectId: { not: null } }
+              ]
+            }
+          ]
+        }
+      });
+      if (remainingBlocking === 0) {
+        await db.executableDecisionPackage.update({
+          where: { id: edp.id },
+          data: {
+            status: edp.validatorId ? 'validated' : 'proposed',
+            staleReason: null
+          }
+        });
+      }
+    }
 
     const openFindingsCount = await db.driftFinding.count({
       where: { projectId, state: 'open' }

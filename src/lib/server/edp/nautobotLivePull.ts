@@ -455,12 +455,27 @@ export async function pullLiveInventoryFromNautobot(
 
     // 5. Preuve en dérive de la VRF OOB dédiée (VRFs, Interface.vrf, VRFPrefixAssignment) (#417)
     if (Array.isArray(cloned.oob_segments) && cloned.oob_segments.length > 0) {
+      const plannedNames = new Set(
+        (Array.isArray(cloned.nautobot_planned_devices) ? cloned.nautobot_planned_devices : [])
+          .map((d: any) => String(d?.name || d?.id || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const scopedLiveDevices = driftCtx.subjectId
+        ? liveDevices.filter((dev) => {
+            const devSubj = dev?.custom_fields?.archinex_subject_id;
+            if (typeof devSubj === 'string' && devSubj.trim()) {
+              return devSubj.trim() === driftCtx.subjectId;
+            }
+            const cleanName = unscopeNautobotName(String(dev?.name || ''), scope).trim().toLowerCase();
+            return plannedNames.has(cleanName);
+          })
+        : liveDevices;
       const oobDrift = await pullAndEvaluateOobVrfDrift({
         baselineHydrated: cloned,
         scope,
         tagFilterForVrf: resolvedTagFilter.forModel('ipam.vrf'),
         tagFilterForPrefix: resolvedTagFilter.forModel('ipam.prefix'),
-        liveDevices,
+        liveDevices: scopedLiveDevices,
         expectedTenantName: cloned.reconciliation_graph?.pivot_tenant_id || undefined,
         expectedStatus: 'planned',
         driftBase: {

@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Export HLD (`mermaidServerRenderer`)** : Détection automatique de Chrome / Edge sur Windows et macOS en plus de Chromium Alpine / Playwright pour que le rendu SVG Mermaid serveur fonctionne aussi hors Docker.
+
 - **Export HLD (Document Engine)** : Rendu serveur des diagrammes Mermaid natifs (`targetArchitectureMermaid` et `deploymentSequenceMermaid`) via Chromium headless (`playwright-core` + `chromium` Alpine dans `Dockerfile`) avec `htmlLabels: false` et assainissement SVG inerte pour incorporation directe dans les livrables PDF/DOCX/Markdown.
 
 - **Export HLD (Document Engine)** : Suppression des blocs `type: 'figure'` (boîtes elkjs/Mermaid tronquées) au profit des diagrammes éditoriaux `diagram-design` (`TraceableBlockTree` pour l'architecture fonctionnelle & logicielle par sujet et transverse, `DecisionHeatmap`, `DecisionRadar`, `RequirementTraceability`, `CoverageUnitGrid`, `DeploymentSequenceSvg`) et d'un tableau structuré des flux d'architecture.

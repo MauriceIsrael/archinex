@@ -10,18 +10,22 @@ import type {
 	ProjectDecisionSlotEntry
 } from '$lib/server/edp/decisionSlotRegistry';
 import { renderDecisionRadar } from '$lib/domain/editorialSvg/decisionRadar';
-import type {
-	DecisionHeatmapCriterion,
-	DecisionHeatmapOption
+import {
+	renderDecisionHeatmap,
+	type DecisionHeatmapCriterion,
+	type DecisionHeatmapOption
 } from '$lib/domain/editorialSvg/decisionCardCharts';
 import {
 	renderRequirementTraceability,
 	type TraceabilityRowInput
 } from '$lib/domain/editorialSvg/requirementTraceability';
+import { renderCoverageUnitGrid } from '$lib/domain/editorialSvg/coverageUnitGrid';
 import {
 	renderDeploymentSequenceSvg,
 	type SequenceStepSpec
 } from '$lib/domain/editorialSvg/deploymentSequenceSvg';
+import { renderTraceableBlockTree } from '$lib/domain/editorialSvg/traceableBlockTree';
+import type { ProjectionBlock, ProjectionBlockGraph, ProjectionBlockItem } from '$lib/domain/projectionBlocks';
 
 export interface DocumentEngineTransverseEnrichment {
 	components?: LogicalComponent[];
@@ -96,7 +100,10 @@ export interface DocumentEngineAuthoredFigure {
 	lastAnchorHashSeen: string;
 }
 
-function toAuthoredFigureId(prefix: string, kind: 'radar' | 'trace' | 'seq'): string {
+function toAuthoredFigureId(
+	prefix: string,
+	kind: 'radar' | 'heatmap' | 'trace' | 'grid' | 'seq' | 'arch'
+): string {
 	const raw = `fig-${kind}-${prefix}`
 		.toLowerCase()
 		.replace(/[^a-z0-9-]+/g, '-')
@@ -129,18 +136,113 @@ function toInertAuthoredFigure(
 	};
 }
 
+function buildArchitectureTreeFromMermaid(
+	frag: HldFragment,
+	parsedGraph: {
+		items: Array<{ id: string; kind: string; layer: string; attributes: Record<string, unknown> }>;
+		relations: Array<{ id: string; kind: string; sourceId: string; targetId: string }>;
+	}
+): ProjectionBlockGraph | null {
+	const items = parsedGraph.items.filter((it) => it.kind !== 'ArchitectureZone');
+	if (items.length === 0) return null;
+
+	const groupMap = new Map<
+		string,
+		{ label: string; components: string[]; items: ProjectionBlockItem[]; reqRefs: string[] }
+	>();
+	const reqRefs = frag.requirements.items.map((r) => r.clauseRef);
+
+	items.forEach((it, idx) => {
+		const name = String(it.attributes?.name || it.id).trim();
+		const zone = String(it.attributes?.zone || '').trim();
+		const layerLabel =
+			zone ||
+			(it.layer === 'context'
+				? 'Systèmes Externes & Tiers'
+				: it.layer === 'infrastructure' || it.layer === 'iaas'
+					? 'Infrastructure & Réseau'
+					: it.layer === 'component'
+						? 'Composants Techniques'
+						: 'Architecture Fonctionnelle & Applicative');
+		const axisId = `zone-${layerLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`;
+		let grp = groupMap.get(axisId);
+		if (!grp) {
+			grp = { label: layerLabel, components: [], items: [], reqRefs: reqRefs.slice(0, 4) };
+			groupMap.set(axisId, grp);
+		}
+		grp.components.push(name);
+		grp.items.push({
+			index: idx,
+			componentName: name,
+			badge: {
+				tag: frag.status === 'decided' ? 'Designed' : 'Proposed',
+				label: String(it.attributes?.kind || it.layer || 'Composant'),
+				tone: frag.status === 'decided' ? 'emerald' : 'amber'
+			} as unknown as ProjectionBlockItem['badge'],
+			statement: {
+				id: it.id,
+				triplet: {
+					subject: name,
+					predicate: name,
+					value: zone || it.layer
+				}
+			} as unknown as ProjectionBlockItem['statement']
+		});
+	});
+
+	const blocks: ProjectionBlock[] = Array.from(groupMap.entries()).map(([axisId, g], idx) => ({
+		axisId,
+		safeId: `blk_${idx + 1}`,
+		label: g.label,
+		components: g.components,
+		items: g.items,
+		requirementRefs: g.reqRefs,
+		settledCount: frag.status === 'decided' ? g.items.length : 0,
+		unsettledCount: frag.status === 'decided' ? 0 : g.items.length
+	}));
+
+	return {
+		blocks,
+		requirements: frag.requirements.items.map((r, i) => ({
+			clauseRef: r.clauseRef,
+			safeId: `req_${i + 1}`,
+			title: r.title,
+			targetAxisId: blocks[0]?.axisId ?? null
+		})),
+		statementAxis: new Map()
+	};
+}
+
 function buildEditorialFiguresForFragment(
 	frag: HldFragment,
 	prefix: string,
-	sequenceTableRows?: string[][]
+	sequenceTableRows?: string[][],
+	parsedArchGraph?: {
+		items: Array<{ id: string; kind: string; layer: string; attributes: Record<string, unknown> }>;
+		relations: Array<{ id: string; kind: string; sourceId: string; targetId: string }>;
+	}
 ): {
 	figures: Record<string, DocumentEngineAuthoredFigure>;
-	figureIds: { radar?: string; traceability?: string; sequence?: string };
+	figureIds: {
+		radar?: string;
+		heatmap?: string;
+		traceability?: string;
+		coverageGrid?: string;
+		sequence?: string;
+		architecture?: string;
+	};
 } {
 	const figures: Record<string, DocumentEngineAuthoredFigure> = {};
-	const figureIds: { radar?: string; traceability?: string; sequence?: string } = {};
+	const figureIds: {
+		radar?: string;
+		heatmap?: string;
+		traceability?: string;
+		coverageGrid?: string;
+		sequence?: string;
+		architecture?: string;
+	} = {};
 
-	// 1. Radar multi-critères (uniquement si >= 3 critères et >= 1 option)
+	// 1. Radar + Matrice thermique multi-critères (non vides)
 	if (frag.options.length >= 1) {
 		const driverWeights = new Map(frag.drivers.map((d) => [d.name.toLowerCase(), d.weight]));
 		const criteriaNames = new Set<string>();
@@ -149,7 +251,7 @@ function buildEditorialFiguresForFragment(
 				if (sc.criterion?.trim()) criteriaNames.add(sc.criterion.trim());
 			}
 		}
-		if (criteriaNames.size >= 3) {
+		if (criteriaNames.size >= 1) {
 			const criteria: DecisionHeatmapCriterion[] = Array.from(criteriaNames).map((name, idx) => ({
 				id: `crit-${idx + 1}`,
 				name,
@@ -168,25 +270,45 @@ function buildEditorialFiguresForFragment(
 					scores: scoreMap
 				};
 			});
-			const rendered = renderDecisionRadar({
+
+			const heatmapRendered = renderDecisionHeatmap({
 				subjectId: frag.subjectId,
 				subjectName: frag.title,
 				criteria,
 				options,
+				...(frag.decision?.retained ? { calloutText: `Option retenue : ${frag.decision.retained}` } : {}),
 				dials: { skin: 'light', fontSource: 'system' }
 			});
-			const figId = toAuthoredFigureId(prefix, 'radar');
-			figures[figId] = toInertAuthoredFigure(
-				rendered.svg,
-				`Radar d'arbitrage multicritère — ${frag.title}`,
-				`Comparaison visuelle des options sur ${criteria.length} critères pondérés pour ${frag.title}`,
-				`editorial-radar:${frag.subjectId}`
+			const heatmapId = toAuthoredFigureId(prefix, 'heatmap');
+			figures[heatmapId] = toInertAuthoredFigure(
+				heatmapRendered.svg,
+				`Matrice thermique d'évaluation — ${frag.title}`,
+				`Scores pondérés de ${options.length} option(s) sur ${criteria.length} critère(s) pour ${frag.title}`,
+				`editorial-heatmap:${frag.subjectId}`
 			);
-			figureIds.radar = figId;
+			figureIds.heatmap = heatmapId;
+
+			if (criteriaNames.size >= 3) {
+				const rendered = renderDecisionRadar({
+					subjectId: frag.subjectId,
+					subjectName: frag.title,
+					criteria,
+					options,
+					dials: { skin: 'light', fontSource: 'system' }
+				});
+				const figId = toAuthoredFigureId(prefix, 'radar');
+				figures[figId] = toInertAuthoredFigure(
+					rendered.svg,
+					`Radar d'arbitrage multicritère — ${frag.title}`,
+					`Comparaison visuelle des options sur ${criteria.length} critères pondérés pour ${frag.title}`,
+					`editorial-radar:${frag.subjectId}`
+				);
+				figureIds.radar = figId;
+			}
 		}
 	}
 
-	// 2. Traçabilité des exigences (uniquement si >= 1 exigence couverte)
+	// 2. Traçabilité des exigences + Grille de couverture exécutive (non vides)
 	if (frag.requirements.items.length > 0) {
 		const rows: TraceabilityRowInput[] = frag.requirements.items.map((req) => ({
 			requirementId: req.id,
@@ -212,9 +334,48 @@ function buildEditorialFiguresForFragment(
 			`editorial-traceability:${frag.subjectId}`
 		);
 		figureIds.traceability = figId;
+
+		if (rows.length >= 4) {
+			const gridRendered = renderCoverageUnitGrid({
+				subjectId: frag.subjectId,
+				subjectName: frag.title,
+				rows,
+				dials: { skin: 'light', fontSource: 'system' }
+			});
+			const gridId = toAuthoredFigureId(prefix, 'grid');
+			figures[gridId] = toInertAuthoredFigure(
+				gridRendered.svg,
+				`Grille de couverture des exigences — ${frag.title}`,
+				`Vue exécutive 1 tuile = 1 exigence (${rows.length} exigences) pour ${frag.title}`,
+				`editorial-unit-grid:${frag.subjectId}`
+			);
+			figureIds.coverageGrid = gridId;
+		}
 	}
 
-	// 3. Séquence de déploiement éditoriale (uniquement si >= 1 étape extraite)
+	// 3. Architecture fonctionnelle & composants (Traceable Block Tree) — remplace les « grosses boîtes » elkjs
+	if (parsedArchGraph) {
+		const archBlockGraph = buildArchitectureTreeFromMermaid(frag, parsedArchGraph);
+		if (archBlockGraph && archBlockGraph.blocks.length > 0) {
+			const archRendered = renderTraceableBlockTree({
+				subjectId: frag.subjectId,
+				subjectName: frag.title,
+				retainedOptionTitle: frag.decision?.retained ?? undefined,
+				graph: archBlockGraph,
+				dials: { skin: 'light', fontSource: 'system', detail: 'faithful', audience: 'executive' }
+			});
+			const archId = toAuthoredFigureId(prefix, 'arch');
+			figures[archId] = toInertAuthoredFigure(
+				archRendered.svg,
+				`Architecture fonctionnelle & composants — ${frag.title}`,
+				`Décomposition en zones fonctionnelles et composants logiques pour ${frag.title}`,
+				frag.targetArchitectureMermaid || `editorial-arch:${frag.subjectId}`
+			);
+			figureIds.architecture = archId;
+		}
+	}
+
+	// 4. Séquence de déploiement éditoriale (uniquement si >= 1 étape extraite)
 	if (frag.deploymentSequenceMermaid && sequenceTableRows && sequenceTableRows.length > 0) {
 		const actorSet: string[] = [];
 		for (const row of sequenceTableRows) {
@@ -609,7 +770,15 @@ function fragmentToBlueprintBlocks(
 	viewId?: string,
 	sequenceTableRows?: string[][],
 	options?: { includeMermaidCode?: boolean },
-	editorialFigureIds?: { radar?: string; traceability?: string; sequence?: string }
+	editorialFigureIds?: {
+		radar?: string;
+		heatmap?: string;
+		traceability?: string;
+		coverageGrid?: string;
+		sequence?: string;
+		architecture?: string;
+	},
+	archFlowRows?: string[][]
 ): Array<Record<string, unknown>> {
 	const blocks: Array<Record<string, unknown>> = [];
 
@@ -686,6 +855,12 @@ function fragmentToBlueprintBlocks(
 				figureId: editorialFigureIds.traceability
 			});
 		}
+		if (editorialFigureIds?.coverageGrid) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.coverageGrid
+			});
+		}
 	}
 
 	// 5. Options Étudiées
@@ -695,6 +870,12 @@ function fragmentToBlueprintBlocks(
 			level: 3,
 			text: 'Options Étudiées & Arbitrages'
 		});
+		if (editorialFigureIds?.heatmap) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.heatmap
+			});
+		}
 		if (editorialFigureIds?.radar) {
 			blocks.push({
 				type: 'authored-figure',
@@ -719,20 +900,27 @@ function fragmentToBlueprintBlocks(
 		}
 	}
 
-	// 6. Architecture Spécifiée (Diagramme vectoriel C4 natif)
+	// 6. Architecture Spécifiée (Vue éditoriale fonctionnelle & flux, sans « grosses boîtes » elkjs)
 	if (frag.targetArchitectureMermaid) {
 		blocks.push({
 			type: 'heading',
 			level: 3,
-			text: 'Architecture Spécifiée (Topologie C4 & Flux)'
+			text: 'Architecture Fonctionnelle, Logicielle & Flux'
 		});
-		blocks.push({
-			type: 'figure',
-			layerId: 'application',
-			...(viewId ? { viewRef: viewId } : {}),
-			caption: `Architecture Spécifiée — ${frag.title}`,
-			altText: `Schéma d'architecture vectoriel illustrant la topologie et les flux pour ${frag.title}`
-		});
+		if (editorialFigureIds?.architecture) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.architecture
+			});
+		}
+		if (archFlowRows && archFlowRows.length > 0) {
+			blocks.push({
+				type: 'authored-table',
+				caption: `Flux & Interactions d'Architecture — ${frag.title}`,
+				headers: ['Émetteur', 'Protocole / Interaction', 'Destinataire'],
+				rows: archFlowRows
+			});
+		}
 		if (options?.includeMermaidCode) {
 			blocks.push({
 				type: 'code',
@@ -845,7 +1033,9 @@ function appendTransverseEnrichment(
 	allRelations: DocumentEnginePayload['projectedGraph']['relations'],
 	views: Array<{ id: string; name: string; itemIds: string[] }>,
 	sections: Array<{ id: string; title: string; blocks: Array<Record<string, unknown>> }>,
-	seenItemIds: Set<string>
+	seenItemIds: Set<string>,
+	authoredFigures: Record<string, DocumentEngineAuthoredFigure>,
+	projectTitle: string
 ): void {
 	const seenRelationIds = new Set(allRelations.map((r) => r.id));
 	const addRelation = (id: string, kind: string, sourceId: string, targetId: string) => {
@@ -1004,6 +1194,73 @@ function appendTransverseEnrichment(
 	}
 
 	if (activeComponents.length > 0) {
+		const domainGroups = new Map<
+			string,
+			{ label: string; components: string[]; items: ProjectionBlockItem[]; reqRefs: string[] }
+		>();
+		activeComponents.forEach((c, idx) => {
+			const domain = c.metadata.functionalDomain || mapComponentToLayer(c);
+			const axisId = `dom-${domain.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`;
+			let grp = domainGroups.get(axisId);
+			if (!grp) {
+				grp = { label: domain, components: [], items: [], reqRefs: [] };
+				domainGroups.set(axisId, grp);
+			}
+			grp.components.push(c.metadata.name);
+			grp.items.push({
+				index: idx,
+				componentName: c.metadata.name,
+				badge: {
+					tag: 'Designed',
+					label: `${c.spec.class} · ${mapComponentToLayer(c)}`,
+					tone: 'emerald'
+				} as unknown as ProjectionBlockItem['badge'],
+				statement: {
+					id: c.metadata.id || `comp-${idx}`,
+					triplet: {
+						subject: c.metadata.name,
+						predicate: c.metadata.name,
+						value: domain
+					}
+				} as unknown as ProjectionBlockItem['statement']
+			});
+		});
+
+		const transverseGraph: ProjectionBlockGraph = {
+			blocks: Array.from(domainGroups.entries()).map(([axisId, g], idx) => ({
+				axisId,
+				safeId: `tdom_${idx + 1}`,
+				label: g.label,
+				components: g.components,
+				items: g.items,
+				requirementRefs: g.reqRefs,
+				settledCount: g.items.length,
+				unsettledCount: 0
+			})),
+			requirements: [],
+			statementAxis: new Map()
+		};
+		if (transverseGraph.blocks.length > 0) {
+			const rendered = renderTraceableBlockTree({
+				subjectId: 'transverse-arch',
+				sectionRef: 'ARCH',
+				subjectName: `Architecture Logicielle & Fonctionnelle — ${projectTitle}`,
+				graph: transverseGraph,
+				dials: { skin: 'light', fontSource: 'system', detail: 'faithful', audience: 'executive' }
+			});
+			const figId = 'fig-arch-transverse';
+			authoredFigures[figId] = toInertAuthoredFigure(
+				rendered.svg,
+				`Architecture logicielle & fonctionnelle globale — ${projectTitle}`,
+				`Cartographie par domaine fonctionnel des ${activeComponents.length} composants logiques`,
+				`editorial-transverse-arch:${activeComponents.length}`
+			);
+			blocks.push({
+				type: 'authored-figure',
+				figureId: figId
+			});
+		}
+
 		blocks.push({
 			type: 'authored-table',
 			caption: 'Composants Logiques Instanciés du Catalogue Projet',
@@ -1089,10 +1346,17 @@ export function buildDocumentEnginePayload(
 		let fragItems: typeof allItems = [];
 		let fragRelations: typeof allRelations = [];
 
+		let parsedArchGraph:
+			| {
+					items: typeof allItems;
+					relations: typeof allRelations;
+			  }
+			| undefined;
 		if (frag.targetArchitectureMermaid) {
 			const parsed = parseMermaidToGraphElements(frag.targetArchitectureMermaid, prefix);
 			fragItems = parsed.items;
 			fragRelations = parsed.relations;
+			parsedArchGraph = { items: [...parsed.items], relations: [...parsed.relations] };
 		}
 
 		let seqTableRows: string[][] = [];
@@ -1158,12 +1422,27 @@ export function buildDocumentEnginePayload(
 		});
 
 		const secId = `sec-${prefix}-${sanitizeId(frag.title).slice(0, 30)}`;
-		const editorial = buildEditorialFiguresForFragment(frag, prefix, seqTableRows);
+		const archNameById = new Map(
+			(parsedArchGraph?.items ?? []).map((it) => [it.id, String(it.attributes?.name || it.id)])
+		);
+		const archFlowRows = (parsedArchGraph?.relations ?? []).map((rel) => [
+			archNameById.get(rel.sourceId) || rel.sourceId,
+			rel.kind,
+			archNameById.get(rel.targetId) || rel.targetId
+		]);
+		const editorial = buildEditorialFiguresForFragment(frag, prefix, seqTableRows, parsedArchGraph);
 		Object.assign(authoredFigures, editorial.figures);
 		sections.push({
 			id: secId,
 			title: frag.title,
-			blocks: fragmentToBlueprintBlocks(frag, viewId, seqTableRows, options, editorial.figureIds)
+			blocks: fragmentToBlueprintBlocks(
+				frag,
+				viewId,
+				seqTableRows,
+				options,
+				editorial.figureIds,
+				archFlowRows
+			)
 		});
 	}
 
@@ -1174,7 +1453,9 @@ export function buildDocumentEnginePayload(
 			allRelations,
 			views,
 			sections,
-			seenItemIds
+			seenItemIds,
+			authoredFigures,
+			dossier.projectTitle
 		);
 	}
 

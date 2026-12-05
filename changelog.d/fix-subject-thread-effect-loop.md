@@ -1,1 +1,0 @@
-- **UI Délibération (`SubjectThreadView`)** : Encapsule `loadArgumentsAndContext` dans `untrack()` et déduplique par clé `projectId:subjectId` dans `$effect` pour éviter toute boucle infinie d'appels `/cascade` et `/workbench` (`net::ERR_INSUFFICIENT_RESOURCES`).

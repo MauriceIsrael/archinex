@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Cascade épistémique & Démo Lot 3 (`retractation.ts`, `SubjectDiscussionPane.svelte`, `seed-demo.ts`)** : Prise en compte de `subjectId` et `section` dans `executeRetractionCascade` pour rétrograder tous les sujets dépendants sur le tableau de maturité ; affichage direct des sujets à retravailler (`⚡ Propagation détectée`) dans `Délibération & Cadrage` ; ajout des dépendances causales inter-sujets vers `rich-SUBJ-LULU-05` et `rich-SUBJ-LULU-06` dans `scripts/seed-demo.ts`.
+
 - **UI Délibération (`SubjectDiscussionPane`)** : Affichage direct des énoncés épistémiques du sujet dans `Délibération & Cadrage` (`Chaîne causale épistémique`) avec ouverture en 1 clic de l'inspecteur `WhyInspector` (`Contester et Rétracter l'Énoncé` + propagation en cascade), et mise à jour de `docs/demo-guide.md`.
 
 - **Démo Lot 3 (`seed-demo.ts` & `docs/demo-guide.md`)** : Pré-chargement sur `§14` d'une chaîne causale de 3 énoncés épistémiques (`tun-ipsec-esp-lot3-secgw1` → `secgw-lot1-01` → `sla-lot3-hosting-s6a`) et de 2 arguments de délibération dans `Délibération & Cadrage`, et alignement du guide de démonstration sur les libellés exacts de l'interface (`Graphe d'impact` → `Contester et Rétracter l'Énoncé` / `Délibération & Cadrage` → `Objecter (@challenger)`).

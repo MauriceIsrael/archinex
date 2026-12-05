@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Réconciliation Nautobot (`reconciliationJob` & `nautobotLivePull`)** : Filtre les équipements transmis à `pullAndEvaluateOobVrfDrift` par `subjectId` (et équipements planifiés de l'EDP) afin qu'un sujet disposant d'une VRF OOB ne soit plus marqué `stale` à cause d'équipements appartenant à d'autres sujets ; réhabilite automatiquement les EDP `stale` lorsqu'aucun écart bloquant ne subsiste après résolution.
+
 - **UI Délibération (`SubjectThreadView`)** : Encapsule `loadArgumentsAndContext` dans `untrack()` et déduplique par clé `projectId:subjectId` dans `$effect` pour éviter toute boucle infinie d'appels `/cascade` et `/workbench` (`net::ERR_INSUFFICIENT_RESOURCES`).
 
 ### Désactivation de la planification nocturne Playwright

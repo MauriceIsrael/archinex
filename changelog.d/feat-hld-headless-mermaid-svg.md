@@ -1,0 +1,1 @@
+- **Export HLD (Document Engine)** : Rendu serveur des diagrammes Mermaid natifs (`targetArchitectureMermaid` et `deploymentSequenceMermaid`) via Chromium headless (`playwright-core` + `chromium` Alpine dans `Dockerfile`) avec `htmlLabels: false` et assainissement SVG inerte pour incorporation directe dans les livrables PDF/DOCX/Markdown.

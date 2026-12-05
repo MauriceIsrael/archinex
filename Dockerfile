@@ -25,12 +25,13 @@ FROM node:22-alpine AS runner
 
 WORKDIR /app
 
-RUN apk add --no-cache dumb-init libstdc++
+RUN apk add --no-cache dumb-init libstdc++ chromium nss freetype harfbuzz ttf-freefont
 
 ENV NODE_ENV=production
 ENV PORT=8080
 ENV HOST=0.0.0.0
 ENV DATABASE_URL="file:/app/prisma/dev.db"
+ENV CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 COPY --from=builder /app/package*.json ./
 COPY --from=prod-deps /app/node_modules ./node_modules

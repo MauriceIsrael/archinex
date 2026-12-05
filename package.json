@@ -88,6 +88,7 @@
     "jose": "^6.2.3",
     "mermaid": "^12.0.0",
     "pdf-parse": "^2.4.5",
+    "playwright-core": "^1.63.0",
     "prisma": "^7.10.1",
     "tailwind-merge": "^3.5.0",
     "tsx": "^4.21.0",

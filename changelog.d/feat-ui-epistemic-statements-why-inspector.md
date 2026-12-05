@@ -1,1 +1,0 @@
-- **UI Délibération (`SubjectDiscussionPane`)** : Affichage direct des énoncés épistémiques du sujet dans `Délibération & Cadrage` (`Chaîne causale épistémique`) avec ouverture en 1 clic de l'inspecteur `WhyInspector` (`Contester et Rétracter l'Énoncé` + propagation en cascade), et mise à jour de `docs/demo-guide.md`.

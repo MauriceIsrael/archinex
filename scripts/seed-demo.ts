@@ -239,7 +239,142 @@ export async function seedDemo(client?: any) {
       defaultSubjectId: SUBJECT_ID
     }
   });
-  console.log(`✅ [Phase 3 · Spécification HLD] Spécification L3/L4 enregistrée (4 sections + objets cibles)`);
+
+  // 3b. Énoncés épistémiques causaux + arguments de délibération sur §14 (Acte 2 & Acte 3 de la démo)
+  const cryptoStmtId = 'st-lulu-89-crypto-profile';
+  const secgwStmtId = 'st-lulu-89-secgw-termination';
+  const slaStmtId = 'st-lulu-89-sla-s6a';
+
+  const seededStatements = [
+    {
+      id: cryptoStmtId,
+      subjectRef: 'tun-ipsec-esp-lot3-secgw1',
+      predicate: 'Profil cryptographique IPsec-ESP-IKEv2 / AES-256-GCM / DH-20-ECP384 conforme ANSSI RGS',
+      value: 'AES-256-GCM / DH-20-ECP384',
+      basedOn: [] as string[],
+      appliedRule: 'urn:archinex:kb:clause:anssi:rgs_pki_hierarchy',
+      confidence: 'verified'
+    },
+    {
+      id: secgwStmtId,
+      subjectRef: 'secgw-lot1-01',
+      predicate: 'Terminaison IPsec SecGW-Lot1 & médiation Diameter DEA-Lot1 validées pour flux S6a',
+      value: 'SecGW-Lot1 -> DEA-Lot1 -> HSS-Lot1',
+      basedOn: [cryptoStmtId],
+      appliedRule: 'urn:archinex:kb:clause:3gpp:ts33_501_sec_s6a',
+      confidence: 'designed'
+    },
+    {
+      id: slaStmtId,
+      subjectRef: 'sla-lot3-hosting-s6a',
+      predicate: 'Engagement SLA S6a & supervision NOC probe-noc-s6a-lot3 conformes (REQ-Lot1-1274 / REQ-Lot1-1343)',
+      value: '99,99 % / sonde active',
+      basedOn: [secgwStmtId],
+      appliedRule: 'REQ-Lot1-1343',
+      confidence: 'designed'
+    }
+  ];
+
+  for (const st of seededStatements) {
+    await db.statement.upsert({
+      where: { id: st.id },
+      create: {
+        id: st.id,
+        projectId: PROJECT_ID,
+        subjectId: SUBJECT_ID,
+        section: '§14',
+        subjectRef: st.subjectRef,
+        predicate: st.predicate,
+        value: st.value,
+        basedOn: JSON.stringify(st.basedOn),
+        appliedRule: st.appliedRule,
+        author: 'Directeur Programme & Architecte Sécurité Lot 1',
+        role: 'lead_architect',
+        productionMode: 'human-authored',
+        confidence: st.confidence,
+        subjectLevel: 'L3_decided',
+        status: 'active'
+      },
+      update: {
+        subjectId: SUBJECT_ID,
+        subjectRef: st.subjectRef,
+        predicate: st.predicate,
+        value: st.value,
+        basedOn: JSON.stringify(st.basedOn),
+        appliedRule: st.appliedRule,
+        confidence: st.confidence,
+        subjectLevel: 'L3_decided',
+        status: 'active'
+      }
+    });
+  }
+
+  for (const link of [
+    { statementId: secgwStmtId, antecedentId: cryptoStmtId },
+    { statementId: slaStmtId, antecedentId: secgwStmtId }
+  ]) {
+    await db.statementAntecedent.upsert({
+      where: {
+        statementId_antecedentId: {
+          statementId: link.statementId,
+          antecedentId: link.antecedentId
+        }
+      },
+      create: link,
+      update: {}
+    });
+  }
+
+  await db.argument.upsert({
+    where: { id: 'arg-lulu-89-crypto-support' },
+    create: {
+      id: 'arg-lulu-89-crypto-support',
+      subjectId: SUBJECT_ID,
+      optionId: RETAINED_OPTION_ID,
+      stance: 'support',
+      claim: 'Conformité du profil crypto tun-ipsec-esp-lot3-secgw1 (IPsec-ESP-IKEv2 / AES-256-GCM / DH-20-ECP384)',
+      grounds: 'Conforme à la doctrine ANSSI RGS / NIS2 pour le raccordement S6a Lot 3 ↔ Lot 1 via SecGW-Lot1 et DEA-Lot1.',
+      kbRefs: JSON.stringify(['urn:archinex:kb:clause:3gpp:ts33_501_sec_s6a', 'urn:archinex:kb:clause:nis2:art21_crypto']),
+      confidence: 'verified',
+      author: 'Architecte Sécurité Lot 1',
+      authorKind: 'human',
+      productionMode: 'human-authored',
+      round: 1,
+      resolution: 'open'
+    },
+    update: {
+      optionId: RETAINED_OPTION_ID,
+      stance: 'support',
+      claim: 'Conformité du profil crypto tun-ipsec-esp-lot3-secgw1 (IPsec-ESP-IKEv2 / AES-256-GCM / DH-20-ECP384)',
+      resolution: 'open'
+    }
+  });
+
+  await db.argument.upsert({
+    where: { id: 'arg-lulu-89-kb-verify' },
+    create: {
+      id: 'arg-lulu-89-kb-verify',
+      subjectId: SUBJECT_ID,
+      optionId: RETAINED_OPTION_ID,
+      stance: 'verification',
+      verdict: 'compliant',
+      claim: 'Vérification Knowledge Hub / OPA : médiation DEA-Lot1 obligatoire sans contournement direct vers HSS-Lot1',
+      grounds: 'Règles multi_axis_refinement.rego et clauses 3GPP TS 33.501 vérifiées sur l’option retenue.',
+      kbRefs: JSON.stringify(['REQ-Lot1-1343', 'urn:archinex:kb:clause:3gpp:ts33_501_sec_s6a']),
+      confidence: 'certified',
+      author: 'Oracle OPA / KB Verifier',
+      authorKind: 'agent:verifier',
+      productionMode: 'llm-derived',
+      round: 1,
+      resolution: 'open'
+    },
+    update: {
+      optionId: RETAINED_OPTION_ID,
+      verdict: 'compliant',
+      resolution: 'open'
+    }
+  });
+  console.log(`✅ [Phase 3 · Spécification HLD] Spécification L3/L4, chaîne causale épistémique (3 énoncés) et arguments §14 enregistrés`);
 
   // 4. Phase 4 : Raffinement Ontologique Multi-Axes, Hydratation Exhaustive (7 classes d'objets) & Oracle OPA
   // Le scénario « Lulu » est de la donnée de projet : elle ne vit pas dans l'ontologie du Hub mais dans une extension

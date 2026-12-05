@@ -142,8 +142,10 @@ export function executeRetractionCascade(params: {
 	const demotedStatements: Statement[] = [];
 	const impactedSubjectIds = new Set<string>();
 
-	if (target && target.triplet.subject) {
-		impactedSubjectIds.add(target.triplet.subject);
+	if (target) {
+		if (target.subjectId) impactedSubjectIds.add(target.subjectId);
+		if (target.section) impactedSubjectIds.add(target.section);
+		if (target.triplet.subject) impactedSubjectIds.add(target.triplet.subject);
 	}
 
 	// 1. Rétrogradation des descendants en chaîne
@@ -162,6 +164,8 @@ export function executeRetractionCascade(params: {
 			descStmt.updatedAt = new Date().toISOString();
 			demotedStatements.push(descStmt);
 
+			if (descStmt.subjectId) impactedSubjectIds.add(descStmt.subjectId);
+			if (descStmt.section) impactedSubjectIds.add(descStmt.section);
 			if (descStmt.triplet.subject) {
 				impactedSubjectIds.add(descStmt.triplet.subject);
 			}

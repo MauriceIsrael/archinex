@@ -121,6 +121,36 @@
 				(activeSubject?.section_ref && st.section === activeSubject.section_ref)
 		)
 	);
+
+	const impactedCascadeSummary = $derived.by(() => {
+		const impactedStmts = new Map<string, typeof subjectStatements[number]>();
+		for (const st of subjectStatements) {
+			if (st.status === 'retracted' || st.status === 'contested' || st.status === 'under_review') {
+				impactedStmts.set(st.id, st);
+				for (const dep of deliberationStore.getTransitiveDependents(st.id)) {
+					impactedStmts.set(dep.id, dep);
+				}
+			}
+		}
+		const allSubjects = deliberationStore.subjects;
+		const impactedSubjects = new Map<string, { id: string; label: string; level: string }>();
+		for (const st of impactedStmts.values()) {
+			const subj = allSubjects.find(
+				(s) => s.id === st.subjectId || (st.section && s.section_ref === st.section)
+			);
+			if (subj) {
+				impactedSubjects.set(subj.id, {
+					id: subj.id,
+					label: `${subj.section_ref ? `${subj.section_ref} · ` : ''}${subj.name}`,
+					level: subj.level
+				});
+			}
+		}
+		return {
+			statements: Array.from(impactedStmts.values()),
+			subjects: Array.from(impactedSubjects.values())
+		};
+	});
 </script>
 
 <div class="flex flex-col h-full min-h-0">
@@ -280,7 +310,7 @@
 				<div class="flex flex-wrap gap-2">
 					{#each subjectStatements as stmt (stmt.id)}
 						{@const isRetracted = stmt.status === 'retracted'}
-						{@const isContested = stmt.status === 'contested'}
+						{@const isContested = stmt.status === 'contested' || stmt.status === 'under_review'}
 						<button
 							type="button"
 							data-testid="epistemic-stmt-btn-{stmt.id}"
@@ -303,6 +333,28 @@
 						</button>
 					{/each}
 				</div>
+				{#if impactedCascadeSummary.subjects.length > 0}
+					<div
+						data-testid="epistemic-cascade-impacts"
+						class="pt-2 border-t border-indigo-500/20 space-y-1.5"
+					>
+						<div class="text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+							⚡ Propagation détectée : {impactedCascadeSummary.statements.length} énoncé(s) impacté(s) sur {impactedCascadeSummary.subjects.length} sujet(s) à retravailler
+						</div>
+						<div class="flex flex-wrap gap-1.5">
+							{#each impactedCascadeSummary.subjects as impSubj (impSubj.id)}
+								<button
+									type="button"
+									onclick={() => deliberationStore.selectSubject(impSubj.id)}
+									class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] font-medium text-amber-900 dark:text-amber-100 cursor-pointer"
+								>
+									<span>{impSubj.label}</span>
+									<span class="font-mono text-[10px] opacity-80">({impSubj.level})</span>
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/if}
 			</div>
 		{/if}
 

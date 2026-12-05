@@ -248,6 +248,18 @@ function summarizeObservedObject(
   return summary;
 }
 
+function cidrToNetworkPrefixLocal(ipCidr: string): string | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(ipCidr.trim());
+  if (!m) return null;
+  const octets = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  const maskBits = Number(m[5]);
+  if (octets.some((o) => o < 0 || o > 255) || maskBits < 0 || maskBits > 32) return null;
+  const ipNum = (((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0);
+  const mask = maskBits === 0 ? 0 : ((0xffffffff << (32 - maskBits)) >>> 0);
+  const net = (ipNum & mask) >>> 0;
+  return `${(net >>> 24) & 255}.${(net >>> 16) & 255}.${(net >>> 8) & 255}.${net & 255}/${maskBits}`;
+}
+
 function findPlannedObjectInFrozenIntent(
   frozenInventory: Record<string, any> | null | undefined,
   modelName: string,
@@ -256,15 +268,31 @@ function findPlannedObjectInFrozenIntent(
   if (!frozenInventory || typeof frozenInventory !== 'object') return null;
   const model = modelName.toLowerCase();
   const targetName = (objectRef.name || objectRef.id || '').toLowerCase();
+  const rg = frozenInventory.reconciliation_graph;
 
   if (model.includes('device')) {
-    const devices: any[] = Array.isArray(frozenInventory.nautobot_planned_devices)
-      ? frozenInventory.nautobot_planned_devices
-      : [];
+    const devices: any[] = [
+      ...(Array.isArray(frozenInventory.nautobot_planned_devices)
+        ? frozenInventory.nautobot_planned_devices
+        : []),
+      ...(Array.isArray(rg?.external_shadow_nodes)
+        ? rg.external_shadow_nodes.map((ext: any) => ({
+            ...ext,
+            status: ext?.status || 'planned'
+          }))
+        : []),
+      ...(Array.isArray(rg?.internal_mediation_nodes)
+        ? rg.internal_mediation_nodes.map((node: any) => ({
+            ...node,
+            status: node?.status || 'planned'
+          }))
+        : [])
+    ];
     return (
       devices.find(
         (d) =>
           String(d?.id || '').toLowerCase() === objectRef.id.toLowerCase() ||
+          String(d?.id || '').toLowerCase() === targetName ||
           String(d?.name || '').toLowerCase() === targetName
       ) || null
     );
@@ -273,9 +301,7 @@ function findPlannedObjectInFrozenIntent(
   if (model.includes('tenant')) {
     const tenants: any[] = [
       ...(Array.isArray(frozenInventory.tenants) ? frozenInventory.tenants : []),
-      ...(Array.isArray(frozenInventory.reconciliation_graph?.partner_organizations)
-        ? frozenInventory.reconciliation_graph.partner_organizations
-        : [])
+      ...(Array.isArray(rg?.partner_organizations) ? rg.partner_organizations : [])
     ];
     return (
       tenants.find(
@@ -287,25 +313,63 @@ function findPlannedObjectInFrozenIntent(
   }
 
   if (model.includes('prefix')) {
-    const prefixes: any[] = Array.isArray(frozenInventory.ipam_prefixes)
-      ? frozenInventory.ipam_prefixes
-      : Array.isArray(frozenInventory.prefixes)
-        ? frozenInventory.prefixes
-        : [];
+    const prefixes: any[] = [
+      ...(Array.isArray(frozenInventory.ipam_prefixes)
+        ? frozenInventory.ipam_prefixes
+        : Array.isArray(frozenInventory.prefixes)
+          ? frozenInventory.prefixes
+          : []),
+      ...(Array.isArray(rg?.ip_underlay_links)
+        ? rg.ip_underlay_links
+            .filter((l: any) => l?.subnet)
+            .map((l: any) => ({ prefix: l.subnet, status: 'planned' }))
+        : []),
+      ...(Array.isArray(frozenInventory.oob_segments)
+        ? frozenInventory.oob_segments
+            .filter((s: any) => s?.subnet)
+            .map((s: any) => ({ prefix: s.subnet, status: 'planned' }))
+        : [])
+    ];
+    for (const dev of Array.isArray(frozenInventory.nautobot_planned_devices)
+      ? frozenInventory.nautobot_planned_devices
+      : []) {
+      if (dev?.oob_ip) {
+        const net = cidrToNetworkPrefixLocal(`${String(dev.oob_ip).trim()}/24`);
+        if (net) prefixes.push({ prefix: net, status: 'planned' });
+      }
+      for (const iface of Array.isArray(dev?.interfaces) ? dev.interfaces : []) {
+        if (iface?.ip) {
+          const rawIp = String(iface.ip).trim();
+          const cidr = rawIp.includes('/') ? rawIp : `${rawIp}/24`;
+          const net = cidrToNetworkPrefixLocal(cidr);
+          if (net) prefixes.push({ prefix: net, status: 'planned' });
+        }
+      }
+    }
     return (
       prefixes.find(
-        (p) =>
-          String(p?.prefix || p?.cidr || p?.id || '').toLowerCase() === targetName
+        (p) => String(p?.prefix || p?.cidr || p?.id || '').toLowerCase() === targetName
       ) || null
     );
   }
 
   if (model.includes('vlan')) {
-    const vlans: any[] = Array.isArray(frozenInventory.vlans)
-      ? frozenInventory.vlans
-      : Array.isArray(frozenInventory.ipam_vlans)
-        ? frozenInventory.ipam_vlans
-        : [];
+    const vlans: any[] = [
+      ...(Array.isArray(frozenInventory.vlans)
+        ? frozenInventory.vlans
+        : Array.isArray(frozenInventory.ipam_vlans)
+          ? frozenInventory.ipam_vlans
+          : []),
+      ...(Array.isArray(rg?.ip_underlay_links)
+        ? rg.ip_underlay_links
+            .filter((l: any) => l?.vlan_id !== undefined && l?.vlan_id !== null)
+            .map((l: any) => ({
+              name: `vlan-${l.vlan_id}-${l.id}`,
+              vid: l.vlan_id,
+              status: 'planned'
+            }))
+        : [])
+    ];
     return (
       vlans.find(
         (v) =>
@@ -316,9 +380,21 @@ function findPlannedObjectInFrozenIntent(
   }
 
   if (model.includes('ipaddress') || model.includes('ip_address')) {
-    const ips: any[] = Array.isArray(frozenInventory.ip_addresses)
-      ? frozenInventory.ip_addresses
-      : [];
+    const ips: any[] = [...(Array.isArray(frozenInventory.ip_addresses) ? frozenInventory.ip_addresses : [])];
+    for (const dev of Array.isArray(frozenInventory.nautobot_planned_devices)
+      ? frozenInventory.nautobot_planned_devices
+      : []) {
+      if (dev?.oob_ip) {
+        const rawOob = String(dev.oob_ip).trim();
+        ips.push({ address: rawOob.includes('/') ? rawOob : `${rawOob}/24`, status: 'planned' });
+      }
+      for (const iface of Array.isArray(dev?.interfaces) ? dev.interfaces : []) {
+        if (iface?.ip) {
+          const rawIp = String(iface.ip).trim();
+          ips.push({ address: rawIp.includes('/') ? rawIp : `${rawIp}/24`, status: 'planned' });
+        }
+      }
+    }
     return (
       ips.find(
         (ip) => String(ip?.address || ip?.ip || '').toLowerCase() === targetName

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
 	import type { Argument, ArgumentResolution, Stance } from '$lib/domain/debate';
 	import { countOpenObjections, computeResumeSummary, type ResumeSummary } from '$lib/domain/debate';
@@ -114,19 +115,23 @@
 	let detailedSpecText = $state('');
 
 	$effect(() => {
-		if (subjectId) {
-			const storeVal = deliberationStore.getDetailedSpec(subjectId);
-			if (storeVal) {
-				detailedSpecText = storeVal;
-			} else if (typeof window !== 'undefined') {
-				try {
-					const saved = localStorage.getItem(`archinex:spec:${projectId}:${subjectId}`);
-					detailedSpecText = saved || '';
-					if (saved) deliberationStore.setDetailedSpec(subjectId, saved);
-				} catch {
-					detailedSpecText = '';
+		const sid = subjectId;
+		const pid = projectId;
+		if (sid) {
+			untrack(() => {
+				const storeVal = deliberationStore.getDetailedSpec(sid);
+				if (storeVal) {
+					detailedSpecText = storeVal;
+				} else if (typeof window !== 'undefined') {
+					try {
+						const saved = localStorage.getItem(`archinex:spec:${pid}:${sid}`);
+						detailedSpecText = saved || '';
+						if (saved) deliberationStore.setDetailedSpec(sid, saved);
+					} catch {
+						detailedSpecText = '';
+					}
 				}
-			}
+			});
 		}
 	});
 
@@ -284,6 +289,7 @@
 	const doctrineCache = new Map<string, CachedDoctrine>();
 	let activeLoadController: AbortController | null = null;
 	let activeLoadSeq = 0;
+	let lastLoadedEffectKey = '';
 
 	function syncWorkbenchCache() {
 		if (!projectId || !subjectId) return;
@@ -306,9 +312,15 @@
 	}
 
 	$effect(() => {
-		if (subjectId && projectId) {
+		const sid = subjectId;
+		const pid = projectId;
+		if (!sid || !pid) return;
+		const nextKey = `${pid}:${sid}`;
+		if (nextKey === lastLoadedEffectKey) return;
+		lastLoadedEffectKey = nextKey;
+		untrack(() => {
 			void loadArgumentsAndContext({ force: false });
-		}
+		});
 	});
 
 	async function loadArgumentsAndContext(options: { force?: boolean } = { force: true }) {

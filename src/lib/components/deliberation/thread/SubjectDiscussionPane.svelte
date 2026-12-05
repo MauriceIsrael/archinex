@@ -23,6 +23,7 @@
 		Clock,
 		Database,
 		Gavel,
+		GitBranch,
 		Sparkles,
 		X
 	} from 'lucide-svelte';
@@ -112,6 +113,14 @@
 		onArgumentCreated?: (created: Argument, triggered?: Argument[]) => void;
 		onOpenMatrix?: (scrollToCapitalization?: boolean) => void;
 	} = $props();
+
+	const subjectStatements = $derived(
+		deliberationStore.statements.filter(
+			(st) =>
+				st.subjectId === subjectId ||
+				(activeSubject?.section_ref && st.section === activeSubject.section_ref)
+		)
+	);
 </script>
 
 <div class="flex flex-col h-full min-h-0">
@@ -253,6 +262,49 @@
 			events={driftEvents}
 			onOpenDriftView={() => deliberationStore.setPosture('consolidation')}
 		/>
+
+		{#if subjectStatements.length > 0}
+			<div
+				data-testid="subject-epistemic-statements-panel"
+				class="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-3 space-y-2 text-xs"
+			>
+				<div class="flex items-center justify-between gap-2 flex-wrap">
+					<div class="flex items-center gap-1.5 font-bold text-foreground">
+						<GitBranch class="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+						<span>Chaîne causale épistémique ({subjectStatements.length} énoncé(s))</span>
+					</div>
+					<span class="text-[11px] text-muted-foreground">
+						Cliquez sur un énoncé pour inspecter ses dépendances et simuler / déclencher une rétractation en cascade
+					</span>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					{#each subjectStatements as stmt (stmt.id)}
+						{@const isRetracted = stmt.status === 'retracted'}
+						{@const isContested = stmt.status === 'contested'}
+						<button
+							type="button"
+							data-testid="epistemic-stmt-btn-{stmt.id}"
+							onclick={() => deliberationStore.openWhyInspector(stmt)}
+							class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer {isRetracted
+								? 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200 line-through'
+								: isContested
+									? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+									: 'border-border bg-background hover:bg-muted/50 text-foreground'}"
+							title={stmt.triplet.predicate}
+						>
+							<span class="font-mono font-bold text-[11px]">{stmt.triplet.subject}</span>
+							<span class="px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold border {isRetracted
+								? 'bg-rose-500/20 border-rose-500/30 text-rose-700 dark:text-rose-300'
+								: isContested
+									? 'bg-amber-500/20 border-amber-500/30 text-amber-700 dark:text-amber-300'
+									: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'}">
+								{stmt.status}
+							</span>
+						</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
 
 		{#if openObjections.length > 0}
 			<PinnedObjections

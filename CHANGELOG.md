@@ -8,6 +8,13 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Désactivation de la planification nocturne Playwright
+- **CI (`.github/workflows/playwright-nightly.yml`)** :
+  - Suspension du déclencheur `schedule` (cron nocturne) qui échouait systématiquement depuis sa création (`POST /api/rfp/shred-to-candidates` absent de `tests/helpers/fakeLlmops.ts` pour `regulatory-to-capitalization.spec.ts`, et dérive de sélecteur `h1` sur `/workspaces/new` dans `second-rfp-reuse.spec.ts`).
+  - Conservation du déclenchement manuel `workflow_dispatch`.
+- **Documentation (`docs/testing.md`)** :
+  - Mise à jour du statut du workflow `.github/workflows/playwright-nightly.yml` (manuel uniquement).
+
 - **Démo Lot 3 (`nautobot-seed`)** : Rend idempotente la création du préfixe `192.0.2.0/24` et de l'IP `192.0.2.10/24` dans `deploy/integrator-tools/seed-nautobot.py` en filtrant par `namespace` / `parent` pour éviter `MultipleObjectsReturned` lors des redémarrages.
 
 - **Export HLD (Document Engine)** : Intégration des diagrammes SVG éditoriaux non vides (`DecisionRadar`, `RequirementTraceability`, `DeploymentSequenceSvg`) dans les livrables PDF/DOCX/Markdown via `authoredFigures` / `authored-figure`, en omettant strictement les vues éditoriales sans données.

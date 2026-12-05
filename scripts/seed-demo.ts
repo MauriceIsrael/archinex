@@ -325,6 +325,38 @@ export async function seedDemo(client?: any) {
     });
   }
 
+  // Liens causaux inter-sujets pour la cascade (si les sujets connexes existent via seed-demo-rich)
+  for (const crossLink of [
+    { statementId: 'rich-st-SUBJ-LULU-05-0', antecedentId: cryptoStmtId },
+    { statementId: 'rich-st-SUBJ-LULU-06-0', antecedentId: secgwStmtId }
+  ]) {
+    const depRow = await db.statement.findUnique({ where: { id: crossLink.statementId } });
+    if (depRow) {
+      let existingBasedOn: string[] = [];
+      try {
+        existingBasedOn = JSON.parse(depRow.basedOn || '[]');
+      } catch {
+        existingBasedOn = [];
+      }
+      if (!existingBasedOn.includes(crossLink.antecedentId)) {
+        await db.statement.update({
+          where: { id: crossLink.statementId },
+          data: { basedOn: JSON.stringify([...existingBasedOn, crossLink.antecedentId]) }
+        });
+      }
+      await db.statementAntecedent.upsert({
+        where: {
+          statementId_antecedentId: {
+            statementId: crossLink.statementId,
+            antecedentId: crossLink.antecedentId
+          }
+        },
+        create: crossLink,
+        update: {}
+      });
+    }
+  }
+
   await db.argument.upsert({
     where: { id: 'arg-lulu-89-crypto-support' },
     create: {

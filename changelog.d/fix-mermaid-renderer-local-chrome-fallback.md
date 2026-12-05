@@ -1,0 +1,1 @@
+- **Export HLD (`mermaidServerRenderer`)** : Détection automatique de Chrome / Edge sur Windows et macOS en plus de Chromium Alpine / Playwright pour que le rendu SVG Mermaid serveur fonctionne aussi hors Docker.

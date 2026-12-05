@@ -16,7 +16,13 @@ export function resolveChromiumExecutablePath(): string | null {
 		process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
 		'/usr/bin/chromium-browser',
 		'/usr/bin/chromium',
-		'/usr/bin/google-chrome'
+		'/usr/bin/google-chrome',
+		'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+		'/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+		'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+		'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+		'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+		'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'
 	];
 	for (const candidate of candidates) {
 		if (candidate && existsSync(candidate)) {

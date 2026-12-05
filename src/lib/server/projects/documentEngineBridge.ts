@@ -26,6 +26,10 @@ import {
 } from '$lib/domain/editorialSvg/deploymentSequenceSvg';
 import { renderTraceableBlockTree } from '$lib/domain/editorialSvg/traceableBlockTree';
 import type { ProjectionBlock, ProjectionBlockGraph, ProjectionBlockItem } from '$lib/domain/projectionBlocks';
+import {
+	renderMermaidBatchInHeadlessChromium,
+	type MermaidRenderItem
+} from './mermaidServerRenderer';
 
 export interface DocumentEngineTransverseEnrichment {
 	components?: LogicalComponent[];
@@ -102,7 +106,7 @@ export interface DocumentEngineAuthoredFigure {
 
 function toAuthoredFigureId(
 	prefix: string,
-	kind: 'radar' | 'heatmap' | 'trace' | 'grid' | 'seq' | 'arch'
+	kind: 'radar' | 'heatmap' | 'trace' | 'grid' | 'seq' | 'arch' | 'mmd-arch' | 'mmd-seq'
 ): string {
 	const raw = `fig-${kind}-${prefix}`
 		.toLowerCase()
@@ -220,7 +224,8 @@ function buildEditorialFiguresForFragment(
 	parsedArchGraph?: {
 		items: Array<{ id: string; kind: string; layer: string; attributes: Record<string, unknown> }>;
 		relations: Array<{ id: string; kind: string; sourceId: string; targetId: string }>;
-	}
+	},
+	preRenderedMermaidSvgs?: ReadonlyMap<string, string>
 ): {
 	figures: Record<string, DocumentEngineAuthoredFigure>;
 	figureIds: {
@@ -230,6 +235,8 @@ function buildEditorialFiguresForFragment(
 		coverageGrid?: string;
 		sequence?: string;
 		architecture?: string;
+		mermaidArchitecture?: string;
+		mermaidSequence?: string;
 	};
 } {
 	const figures: Record<string, DocumentEngineAuthoredFigure> = {};
@@ -240,6 +247,8 @@ function buildEditorialFiguresForFragment(
 		coverageGrid?: string;
 		sequence?: string;
 		architecture?: string;
+		mermaidArchitecture?: string;
+		mermaidSequence?: string;
 	} = {};
 
 	// 1. Radar + Matrice thermique multi-critères (non vides)
@@ -416,6 +425,30 @@ function buildEditorialFiguresForFragment(
 			);
 			figureIds.sequence = figId;
 		}
+	}
+
+	const mmdArchSvg = preRenderedMermaidSvgs?.get(`mermaid-arch:${frag.subjectId}`);
+	if (mmdArchSvg && frag.targetArchitectureMermaid) {
+		const mmdArchId = toAuthoredFigureId(prefix, 'mmd-arch');
+		figures[mmdArchId] = toInertAuthoredFigure(
+			mmdArchSvg,
+			`Architecture Cible Spécifiée (Mermaid) — ${frag.title}`,
+			`Diagramme d'architecture cible Mermaid pour ${frag.title}`,
+			frag.targetArchitectureMermaid
+		);
+		figureIds.mermaidArchitecture = mmdArchId;
+	}
+
+	const mmdSeqSvg = preRenderedMermaidSvgs?.get(`mermaid-seq:${frag.subjectId}`);
+	if (mmdSeqSvg && frag.deploymentSequenceMermaid) {
+		const mmdSeqId = toAuthoredFigureId(prefix, 'mmd-seq');
+		figures[mmdSeqId] = toInertAuthoredFigure(
+			mmdSeqSvg,
+			`Diagramme de séquence Mermaid — ${frag.title}`,
+			`Diagramme de séquence de déploiement Mermaid pour ${frag.title}`,
+			frag.deploymentSequenceMermaid
+		);
+		figureIds.mermaidSequence = mmdSeqId;
 	}
 
 	return { figures, figureIds };
@@ -777,6 +810,8 @@ function fragmentToBlueprintBlocks(
 		coverageGrid?: string;
 		sequence?: string;
 		architecture?: string;
+		mermaidArchitecture?: string;
+		mermaidSequence?: string;
 	},
 	archFlowRows?: string[][]
 ): Array<Record<string, unknown>> {
@@ -907,6 +942,12 @@ function fragmentToBlueprintBlocks(
 			level: 3,
 			text: 'Architecture Fonctionnelle, Logicielle & Flux'
 		});
+		if (editorialFigureIds?.mermaidArchitecture) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.mermaidArchitecture
+			});
+		}
 		if (editorialFigureIds?.architecture) {
 			blocks.push({
 				type: 'authored-figure',
@@ -942,6 +983,12 @@ function fragmentToBlueprintBlocks(
 			variant: 'info',
 			text: 'Séquence ordonnancée des jalons de qualification, de validation cryptographique et d homologation continue.'
 		});
+		if (editorialFigureIds?.mermaidSequence) {
+			blocks.push({
+				type: 'authored-figure',
+				figureId: editorialFigureIds.mermaidSequence
+			});
+		}
 		if (editorialFigureIds?.sequence) {
 			blocks.push({
 				type: 'authored-figure',
@@ -1303,6 +1350,7 @@ export function buildDocumentEnginePayload(
 	options?: {
 		includeMermaidCode?: boolean;
 		transverseEnrichment?: DocumentEngineTransverseEnrichment;
+		preRenderedMermaidSvgs?: ReadonlyMap<string, string>;
 	}
 ): DocumentEnginePayload {
 	const now = dossier.generatedAt.slice(0, 10);
@@ -1430,7 +1478,13 @@ export function buildDocumentEnginePayload(
 			rel.kind,
 			archNameById.get(rel.targetId) || rel.targetId
 		]);
-		const editorial = buildEditorialFiguresForFragment(frag, prefix, seqTableRows, parsedArchGraph);
+		const editorial = buildEditorialFiguresForFragment(
+			frag,
+			prefix,
+			seqTableRows,
+			parsedArchGraph,
+			options?.preRenderedMermaidSvgs
+		);
 		Object.assign(authoredFigures, editorial.figures);
 		sections.push({
 			id: secId,
@@ -1613,7 +1667,27 @@ export async function compileDossierWithDocumentEngine(
 	}
 ): Promise<{ buffer: ArrayBuffer; contentType: string; filename: string }> {
 	const url = getDocumentEngineUrl();
-	const payload = buildDocumentEnginePayload(dossier, options);
+	const mermaidItems: MermaidRenderItem[] = [];
+	for (const frag of dossier.fragments) {
+		if (frag.targetArchitectureMermaid?.trim()) {
+			mermaidItems.push({
+				key: `mermaid-arch:${frag.subjectId}`,
+				code: frag.targetArchitectureMermaid
+			});
+		}
+		if (frag.deploymentSequenceMermaid?.trim()) {
+			mermaidItems.push({
+				key: `mermaid-seq:${frag.subjectId}`,
+				code: frag.deploymentSequenceMermaid
+			});
+		}
+	}
+	const preRenderedMermaidSvgs =
+		mermaidItems.length > 0 ? await renderMermaidBatchInHeadlessChromium(mermaidItems) : undefined;
+	const payload = buildDocumentEnginePayload(dossier, {
+		...options,
+		...(preRenderedMermaidSvgs && preRenderedMermaidSvgs.size > 0 ? { preRenderedMermaidSvgs } : {})
+	});
 
 	const sanitizedProject = sanitizeId(dossier.projectTitle || dossier.projectId);
 	const filename = `hld-${sanitizedProject}-${dossier.generatedAt.slice(0, 10)}.${format === 'markdown' ? 'md' : format}`;

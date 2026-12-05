@@ -1,0 +1,1 @@
+- **Réconciliation Nautobot (`driftService`)** : Aligne `findPlannedObjectInFrozenIntent` sur `collectPlannedObjectsFromEdp` (prise en compte de `reconciliation_graph.external_shadow_nodes`, `internal_mediation_nodes`, `ip_underlay_links`, `oob_segments` et des IPs/préfixes des interfaces de `nautobot_planned_devices`) pour éliminer les faux positifs `unplanned_object`.

@@ -127,13 +127,10 @@ describe('Passerelle Document Engine (Bridge)', () => {
 		expect(sec1.title).toBe(mockFragment.title);
 		expect(sec1.blocks.some((b) => b.type === 'callout' && b.variant === 'decision')).toBe(true);
 		expect(sec1.blocks.some((b) => b.type === 'authored-table' && b.caption?.toString().includes('Exigences'))).toBe(true);
-		// Vérification du bloc Figure vectoriel (Architecture Spécifiée)
-		const figureBlock = sec1.blocks.find((b) => b.type === 'figure');
-		expect(figureBlock).toMatchObject({
-			type: 'figure',
-			layerId: 'application',
-			viewRef: 'view-sub-s6a'
-		});
+		// Vérification de la suppression des « grosses boîtes » elkjs (`type: 'figure'`) au profit des vues éditoriales `authored-figure`
+		expect(sec1.blocks.some((b) => b.type === 'figure')).toBe(false);
+		expect(sec1.blocks.some((b) => b.type === 'authored-figure')).toBe(true);
+		expect(sec1.blocks.some((b) => b.type === 'authored-table' && b.caption?.toString().includes('Flux & Interactions'))).toBe(true);
 		// Par défaut, pas de bloc de code Mermaid textuel superflu pour éviter la pollution du document Word
 		expect(sec1.blocks.some((b) => b.type === 'code' && b.language === 'mermaid')).toBe(false);
 
@@ -492,6 +489,8 @@ describe('Passerelle Document Engine (Bridge)', () => {
 
 		expect(payload.authoredFigures).toBeDefined();
 		const figIds = Object.keys(payload.authoredFigures ?? {});
+		expect(figIds.some((id) => id.startsWith('fig-arch-'))).toBe(true);
+		expect(figIds.some((id) => id.startsWith('fig-heatmap-'))).toBe(true);
 		expect(figIds.some((id) => id.startsWith('fig-radar-'))).toBe(true);
 		expect(figIds.some((id) => id.startsWith('fig-trace-'))).toBe(true);
 		expect(figIds.some((id) => id.startsWith('fig-seq-'))).toBe(true);
@@ -507,19 +506,22 @@ describe('Passerelle Document Engine (Bridge)', () => {
 		}
 
 		const fragSection = payload.blueprint.sections.find((s) => s.title === mockFragment.title);
+		expect((fragSection?.blocks ?? []).some((b) => b.type === 'figure')).toBe(false);
 		const authoredBlocks = (fragSection?.blocks ?? []).filter((b) => b.type === 'authored-figure');
-		expect(authoredBlocks.length).toBe(3);
+		expect(authoredBlocks.length).toBe(5);
 		for (const b of authoredBlocks) {
 			expect(Object.keys(b).sort()).toEqual(['figureId', 'type']);
 		}
 
-		// Cas vide : < 3 critères, 0 exigences, pas de séquence -> aucune authoredFigure émise
+		// Cas vide : sans exigences, sans options, sans topologie, sans séquence -> aucune authoredFigure émise
 		const emptyPayload = buildDocumentEnginePayload({
 			...mockDossier,
 			fragments: [
 				{
 					...mockFragment,
+					options: [],
 					requirements: { items: [], unresolvedRefs: [], dossierPresent: true },
+					targetArchitectureMermaid: undefined,
 					deploymentSequenceMermaid: undefined
 				}
 			]

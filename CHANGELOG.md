@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Export HLD (Document Engine)** : Suppression des blocs `type: 'figure'` (boîtes elkjs/Mermaid tronquées) au profit des diagrammes éditoriaux `diagram-design` (`TraceableBlockTree` pour l'architecture fonctionnelle & logicielle par sujet et transverse, `DecisionHeatmap`, `DecisionRadar`, `RequirementTraceability`, `CoverageUnitGrid`, `DeploymentSequenceSvg`) et d'un tableau structuré des flux d'architecture.
+
 - **Réconciliation Nautobot (`reconciliationJob` & `nautobotLivePull`)** : Filtre les équipements transmis à `pullAndEvaluateOobVrfDrift` par `subjectId` (et équipements planifiés de l'EDP) afin qu'un sujet disposant d'une VRF OOB ne soit plus marqué `stale` à cause d'équipements appartenant à d'autres sujets ; réhabilite automatiquement les EDP `stale` lorsqu'aucun écart bloquant ne subsiste après résolution.
 
 - **UI Délibération (`SubjectThreadView`)** : Encapsule `loadArgumentsAndContext` dans `untrack()` et déduplique par clé `projectId:subjectId` dans `$effect` pour éviter toute boucle infinie d'appels `/cascade` et `/workbench` (`net::ERR_INSUFFICIENT_RESOURCES`).

@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **UX Phase 4 & Phase 5 (`Phase4RefinementHub`, `Phase5ConsolidationHub`)** : Ajout d'un indicateur visuel de chargement (`Loader2 animate-spin` + libellé `Hydratation & OPA en cours…`) sur les boutons d'hydratation globale du projet.
+
 ### Correctif de l'erreur lors de l'hydratation globale projet
 - **Hydratation globale (`src/lib/server/edp/projectWideHydration.ts`, `src/routes/api/projects/[projectId]/edp/hydrate-project/+server.ts`)** :
   - Suppression de l'inclusion Prisma invalide `edpSnapshots` sur `Subject` (remplacée par une requête sur `ExecutableDecisionPackage`), alignement des champs sur le schéma Prisma (`maturityLevel`, `problemStatement`, `options` + `decision.rationale` / `complianceRationale`), et correction de l'appel à `evaluateMultiAxisOracle` (passage direct de `catalog` en 3e argument).

@@ -164,20 +164,73 @@ export async function seedDemo(client?: any) {
     }
   });
 
+  const HARDENED_OPTION_ID = 'opt-lulu-89-hardened-dh21';
+  const HARDENED_OPTION_TITLE =
+    'Durcissement PFS DH-21-ECP521 + AES-256-GCM & médiation DEA-Lot1 (ANSSI PPDR)';
+
+  await db.option.upsert({
+    where: { id: HARDENED_OPTION_ID },
+    create: {
+      id: HARDENED_OPTION_ID,
+      subjectId: SUBJECT_ID,
+      title: HARDENED_OPTION_TITLE,
+      summary:
+        'Évolution cryptographique du tunnel S6a (tun-ipsec-esp-lot3-secgw1) vers IKEv2 / AES-256-GCM / PFS DH-21-ECP521 sur SecGW-Lot1 avec médiation DEA-Lot1 et sonde NOC renforcée.',
+      origin: 'human',
+      status: 'proposed',
+      author: 'Architecte Sécurité Lot 1',
+      role: 'security_architect',
+      productionMode: 'human-authored'
+    },
+    update: {
+      title: HARDENED_OPTION_TITLE,
+      summary:
+        'Évolution cryptographique du tunnel S6a (tun-ipsec-esp-lot3-secgw1) vers IKEv2 / AES-256-GCM / PFS DH-21-ECP521 sur SecGW-Lot1 avec médiation DEA-Lot1 et sonde NOC renforcée.',
+      status: 'proposed'
+    }
+  });
+
+  const subjectCriteria = await db.criterion.findMany({ where: { subjectId: SUBJECT_ID } });
+  for (const crit of subjectCriteria) {
+    const evalId = `eval-${HARDENED_OPTION_ID}-${crit.id}`;
+    await db.optionEvaluation.upsert({
+      where: { id: evalId },
+      create: {
+        id: evalId,
+        optionId: HARDENED_OPTION_ID,
+        criterionId: crit.id,
+        score: 2,
+        justification:
+          'Conforme au durcissement ANSSI PPDR (PFS DH-21-ECP521 + AES-256-GCM) sans contournement DEA-Lot1.',
+        author: 'Architecte Sécurité Lot 1',
+        role: 'security_architect',
+        productionMode: 'human-authored'
+      },
+      update: {
+        score: 2,
+        justification:
+          'Conforme au durcissement ANSSI PPDR (PFS DH-21-ECP521 + AES-256-GCM) sans contournement DEA-Lot1.'
+      }
+    });
+  }
+
+  const DECISION_RATIONALE =
+    'Conforme aux exigences ANSSI RGS / NIS2 : terminaison IPsec ESP sur SecGW-Lot1 et médiation applicative DEA-Lot1 obligatoires sans exposition directe du HSS Lot 1.';
+
   const decisionRecord = await db.decision.upsert({
     where: { subjectId: SUBJECT_ID },
     create: {
       id: `dec-${SUBJECT_ID}`,
       subjectId: SUBJECT_ID,
       retainedOptionId: RETAINED_OPTION_ID,
-      rationale: "c'est la bonne",
+      rationale: DECISION_RATIONALE,
       reversibility: 'reversible',
       arbiterId: 'Directeur Programme & Architecte Sécurité Lot 1',
       arbiterRole: 'lead_architect'
     },
     update: {
       retainedOptionId: RETAINED_OPTION_ID,
-      rationale: "c'est la bonne",
+      rationale: DECISION_RATIONALE,
       reversibility: 'reversible',
       arbiterId: 'Directeur Programme & Architecte Sécurité Lot 1',
       arbiterRole: 'lead_architect'

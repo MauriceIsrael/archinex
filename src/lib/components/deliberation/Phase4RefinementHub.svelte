@@ -183,6 +183,55 @@
 		}
 	}
 
+	async function handleHydrateEntireProject() {
+		if (!projectId) return;
+		isActionRunning = true;
+		try {
+			const res = await fetch(
+				`/api/projects/${encodeURIComponent(projectId)}/edp/hydrate-project`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						overrides: { datacentersCount: projectDatacentersCount }
+					})
+				}
+			);
+			const data = await res.json();
+			if (res.ok) {
+				if (data.hydratedInventory) {
+					currentEdp = {
+						...(currentEdp || {}),
+						hydratedInventory: data.hydratedInventory,
+						lastVerdict: data.oracleResult || currentEdp?.lastVerdict
+					};
+				}
+				lastHydrationStatus = {
+					nautobotSynced: Boolean(data.nautobotSynced),
+					baseUrl: data.nautobotSyncSummary?.baseUrl,
+					errors: Array.isArray(data.nautobotSyncSummary?.errors)
+						? data.nautobotSyncSummary.errors
+						: [],
+					message: data.message || ''
+				};
+				const notifType =
+					data.oracleResult?.verdict === 'violated' || data.nautobotSynced === false
+						? 'warning'
+						: 'success';
+				deliberationStore.logNotification(
+					data.message || 'Hydratation & évaluation OPA globale du projet terminées.',
+					notifType
+				);
+			} else {
+				deliberationStore.logNotification(data.error || 'Erreur lors de l’hydratation globale.', 'warning');
+			}
+		} catch (err: any) {
+			deliberationStore.logNotification(err.message || 'Erreur réseau', 'warning');
+		} finally {
+			isActionRunning = false;
+		}
+	}
+
 	async function handleBindLeaf(
 		leafUrn: string,
 		axisUrn?: string,
@@ -869,23 +918,36 @@
 						{/each}
 					</div>
 				</div>
-				<button
-					type="button"
-					disabled={isActionRunning}
-					onclick={() =>
-						triggerEdpAction(
-							{
-								action: 'hydrate',
-								overrides: { datacentersCount: projectDatacentersCount }
-							},
-							`Hydratation SSoT exécutée sur ${projectDatacentersCount} datacenter(s) !`
-						)}
-					data-testid="phase4-hydrate-ssot-btn"
-					class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-				>
-					<Database class="h-3.5 w-3.5" />
-					<span>Hydrater SSoT ({projectDatacentersCount} DC)</span>
-				</button>
+				<div class="flex items-center gap-2 flex-wrap">
+					<button
+						type="button"
+						disabled={isActionRunning}
+						onclick={() =>
+							triggerEdpAction(
+								{
+									action: 'hydrate',
+									overrides: { datacentersCount: projectDatacentersCount }
+								},
+								`Hydratation SSoT exécutée sur ${projectDatacentersCount} datacenter(s) !`
+							)}
+						data-testid="phase4-hydrate-ssot-btn"
+						class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+					>
+						<Database class="h-3.5 w-3.5" />
+						<span>Hydrater sujet ({projectDatacentersCount} DC)</span>
+					</button>
+					<button
+						type="button"
+						disabled={isActionRunning}
+						onclick={handleHydrateEntireProject}
+						data-testid="phase4-hydrate-project-btn"
+						class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+						title="Agrège tous les sujets L3/L4 du projet, exécute l'Oracle OPA global et pousse vers Nautobot & IPFM"
+					>
+						<ShieldCheck class="h-3.5 w-3.5" />
+						<span>Hydrater & OPA tout le projet (L3/L4)</span>
+					</button>
+				</div>
 			</div>
 
 			<!-- BLOC A : Plan Dry-Run Nautobot & Lien unique Nautobot (Issue #405) -->

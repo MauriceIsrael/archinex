@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Amélioration du graphe de dépendances (`DecisionDependencyGraphView`)** : propagation transitive amont/aval sur les dépendances inter-sujets lors du filtrage par sujet (`filterSubjectId`), suppression des `subgraph` Mermaid redondants pour les sujets à nœud unique, calcul exact de `antecedentCount` / `dependentCount` et libellés de maturité lisibles (`L0 Brut` à `L5 Scellé`).
+
 - **Graphe des Dépendances (`decisionDependencyGraph`)** : Prise en compte des champs normalisés `requirement_ids`, `dependent_subject_ids` et `parent_subject_id` de `MaturitySubject` afin de relier effectivement tous les sujets partageant des exigences ou des dépendances structurelles.
 
 - **UI Phase 4 & Phase 5 (`HaRamsFmecaView`)** : Ajout de la vue dédiée d'analyse **RAMS / FMECA (AMDEC) & Haute Disponibilité Multi-Couches** en Phase 5 (`Phase5ConsolidationHub`, matrice complète + réactivité sur le profil Twin) et en résumé compact en Phase 4 (`Phase4RefinementHub`).

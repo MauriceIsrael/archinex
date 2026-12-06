@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Haute Disponibilité & RAMS/FMECA (`haRamsFmeca`, `plannedDcimIpamBuilder`, `ipfmSync`, `nautobotPlannedAxesSync`)** : Ajout du moteur déterministe d'analyse RAMS/FMECA multi-couches (`HW`, `Network`, `MDW`, `SW`) avec détection des SPOF, calcul RPN et disponibilité composite, génération des paires HA (`haproxy`, `firewall`, `glb`, `hot-spare`) vers Nautobot (`Planned`), des `RedundancyGroup`s + VIP/GLB endpoints vers IPFM, et des paramètres HA (`haproxy-ingress`, `pod_disruption_budgets`, `topology_spread_inter_dc`, `hot_spares_per_dc`) dans Sylva GitOps (Epic #510).
+
 - **Documentation (`docs/edp/customization-guide.md`)** : Ajout du guide complet de personnalisation d'Archinex (nomenclature projet, catalogue matériel via `ComponentCatalogEditor`, datacenters/IPAM, granularité `capacity_sizing` vs `lld_allocated`, protection de l'existant `#376` et checklist d'onboarding Infra).
 
 - **IP Flow Manager (`ipfmSync`)** : Enrichissement complet de l'enveloppe ARM 1.6 (`buildArmEnvelopeFromHydrated`) avec la hiérarchie multi-datacenters & racks (`sites`), les équipements réseau & sécurité planifiés (`planned_network_devices` : Spine, Leaf, OOB, Firewall, HSM, Bastion, Storage), les services logiciels transverses (`extended_domains`), les `serviceEndpoints` (`applications` + `access_paths`), et les flux issus de `access_paths`, tout en respectant strictement la clause G2.

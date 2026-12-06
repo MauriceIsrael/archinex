@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **UI Phase 4 & Phase 5 (`HaRamsFmecaView`)** : Ajout de la vue dédiée d'analyse **RAMS / FMECA (AMDEC) & Haute Disponibilité Multi-Couches** en Phase 5 (`Phase5ConsolidationHub`, matrice complète + réactivité sur le profil Twin) et en résumé compact en Phase 4 (`Phase4RefinementHub`).
+
 - **UX Phase 4 (`projectWideHydration`, `Phase4RefinementHub`)** : Ajout de pointeurs cliquables (`🎯 §X · Sujet →` et `Aller à l'axe`) directement dans l'encart rouge des violations OPA pour ouvrir instantanément le sujet et scroller vers l'axe de refinement en conflit.
 
 - **Phase 6 · Build & Réconciliation (`Phase6ReconciliationHub`, `phaseNavigation`, `ProjectEngagementHeader`)** : Séparation claire entre les Phases 1 à 5 (Design, Consolidation & Scellement `architecture.lock` dans `Phase5ConsolidationHub`) et la **Phase 6 · Build & Réconciliation** (`Phase6ReconciliationHub` hébergeant `Phase5RealizationPanel` et `Phase5DriftView`) dédiée au suivi du déploiement réel (`Planned → Active`) et à la détection de dérive terrain.

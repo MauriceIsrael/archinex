@@ -1,0 +1,75 @@
+import { describe, it, expect } from 'vitest';
+import { buildDecisionDependencyGraph } from '$lib/domain/decisionDependencyGraph';
+import type { Statement } from '$lib/types/epistemic';
+import type { MaturitySubject } from '$lib/domain/maturityBoard';
+
+function makeStmt(
+	id: string,
+	subjectId: string,
+	status: Statement['status'],
+	basedOn: string[] = []
+): Statement {
+	return {
+		id,
+		projectId: 'p1',
+		subjectId,
+		section: subjectId,
+		triplet: { subject: `node-${id}`, predicate: 'uses', value: `val-${id}` },
+		justification: { basedOn },
+		authority: { author: 'arch', role: 'lead_architect', productionMode: 'human-authored' },
+		maturity: { confidence: 'verified', subjectLevel: 'L3_decided' },
+		revisability: {},
+		status,
+		version: 1,
+		createdAt: '2026-12-06T00:00:00Z',
+		updatedAt: '2026-12-06T00:00:00Z'
+	};
+}
+
+describe('buildDecisionDependencyGraph', () => {
+	const subjects = [
+		{ id: 'subj-a', section_ref: '§1', name: 'Coeur IP', level: 'L3_decided' },
+		{ id: 'subj-b', section_ref: '§2', name: 'Sécurité', level: 'L3_decided' },
+		{ id: 'subj-c', section_ref: '§3', name: 'Datacentre', level: 'L3_decided' }
+	] as MaturitySubject[];
+
+	it('colore en rouge toute la chaîne de dépendance issue d’une décision réfutée tout en préservant les nœuds sains', () => {
+		const statements = [
+			makeStmt('s1', 'subj-a', 'retracted', []),
+			makeStmt('s2', 'subj-b', 'contested', ['s1']),
+			makeStmt('s3', 'subj-b', 'active', ['s2']),
+			makeStmt('s4', 'subj-c', 'active', [])
+		];
+
+		const graph = buildDecisionDependencyGraph(statements, subjects);
+
+		expect(graph.retractedCount).toBe(1);
+		expect(graph.impactedChainCount).toBe(2);
+		expect(graph.activeCount).toBe(1);
+		expect(graph.edges).toHaveLength(2);
+		expect(graph.edges.every((e) => e.isBrokenChain)).toBe(true);
+
+		expect(graph.mermaidCode).toContain(':::retractedNode');
+		expect(graph.mermaidCode).toContain(':::impactedNode');
+		expect(graph.mermaidCode).toContain(':::activeNode');
+		expect(graph.mermaidCode).toContain('linkStyle 0 stroke:#dc2626,stroke-width:3px');
+		expect(graph.mermaidCode).toContain('linkStyle 1 stroke:#dc2626,stroke-width:3px');
+	});
+
+	it('filtre sur un sujet tout en conservant ses dépendances inter-sujets', () => {
+		const statements = [
+			makeStmt('s1', 'subj-a', 'active', []),
+			makeStmt('s2', 'subj-b', 'active', ['s1']),
+			makeStmt('s4', 'subj-c', 'active', [])
+		];
+
+		const graph = buildDecisionDependencyGraph(statements, subjects, {
+			filterSubjectId: 'subj-a'
+		});
+
+		expect(graph.nodes.map((n) => n.id)).toEqual(['s1', 's2']);
+		expect(graph.edges).toHaveLength(1);
+		expect(graph.edges[0].isBrokenChain).toBe(false);
+		expect(graph.mermaidCode).toContain('linkStyle 0 stroke:#64748b');
+	});
+});

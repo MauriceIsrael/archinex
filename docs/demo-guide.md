@@ -89,9 +89,10 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
 
 1. **Archinex — Phase 2 (`Délibération`) → bloc « Chaîne d'impact des décisions »** :
    - Observer immédiatement la **rétropropagation en cascade** sur le sujet `§14` : `tun-ipsec-esp-lot3-secgw1` passe en **`retracted`** (barré en rouge) et les énoncés dépendants (`secgw-lot1-01` puis `sla-lot3-hosting-s6a`) basculent en **`contested`** (alerte ambre).
+   - Cliquer sur **`Voir le graphe`** dans ce bloc pour afficher le **Graphe des Dépendances entre Décisions** : toute la chaîne issue de la décision réfutée (`tun-ipsec-esp-lot3-secgw1` → `secgw-lot1-01` → `sla-lot3-hosting-s6a`) apparaît **en rouge**, tandis que les sujets sains restent verts.
    - Juste en dessous, le bandeau **`⚡ Propagation détectée`** liste **tous les sujets connexes à retravailler** (notamment *Gouvernance eSIM SM-DP+, HSM FIPS 140-3 L3 & 4-Yeux* et *Démarcation Inter-Lots sur Réseaux MNO Tiers*) avec leurs niveaux rétrogradés et des boutons cliquables pour y accéder directement, tandis que les sujets indépendants (*Datacentres*, *GNSS*) restent intacts.
-2. **Archinex — Phase 2 (`Couverture`) / Phase 5 ([`Phase5DriftView`](../src/lib/components/deliberation/Phase5DriftView.svelte) & `Graphe d'Impact & Décisions`)** :
-   - Montrer l'écart ciblé entre l'intention révisée et l'état précédemment scellé/hydraté.
+2. **Archinex — Phase 5 (`Consolidation & Dérive` → [`Phase5DriftView`](../src/lib/components/deliberation/Phase5DriftView.svelte) & `Dépendances & Cascade`)** :
+   - Montrer la vue globale **Graphe des Dépendances entre Décisions** (avec la chaîne réfutée en rouge sur l'ensemble du programme) ainsi que l'écart ciblé entre l'intention révisée et l'état précédemment scellé/hydraté.
 
 ### Acte 4 — Décision Rapide & Ré-alignement Bout-en-Bout (3 min)
 *Objectif : trancher rapidement sur le seul périmètre impacté et propager la décision de façon déterministe vers le HLD, Nautobot et IPFM.*

@@ -76,14 +76,11 @@ export async function hydrateAndVerifyProject(
 		where: { projectId },
 		include: {
 			decision: true,
-			edpSnapshots: {
-				orderBy: { revision: 'desc' },
-				take: 1
-			}
+			options: true
 		}
 	});
 
-	const decidedSubjects = allSubjects.filter((s) => DECIDED_LEVELS.has(s.level));
+	const decidedSubjects = allSubjects.filter((s) => DECIDED_LEVELS.has(s.maturityLevel));
 	const targetSubjects =
 		decidedSubjects.length > 0
 			? decidedSubjects
@@ -91,12 +88,28 @@ export async function hydrateAndVerifyProject(
 				? allSubjects
 				: [];
 
+	const targetSubjectIds = targetSubjects.map((s) => s.id);
+	const edpPackages =
+		targetSubjectIds.length > 0
+			? await prisma.executableDecisionPackage.findMany({
+					where: { subjectId: { in: targetSubjectIds } },
+					orderBy: { revision: 'desc' }
+				})
+			: [];
+	const latestEdpBySubject = new Map<string, (typeof edpPackages)[number]>();
+	for (const pkg of edpPackages) {
+		const existing = latestEdpBySubject.get(pkg.subjectId);
+		if (!existing || (existing.status === 'retracted' && pkg.status !== 'retracted')) {
+			latestEdpBySubject.set(pkg.subjectId, pkg);
+		}
+	}
+
 	const perSubjectBindings: OntologyBindingItem[][] = [];
 	const aggregatedOverrides: LldHydrationOverrides = {};
 	const requirementRefs = new Set<string>();
 
 	for (const subj of targetSubjects) {
-		const latestSnap = subj.edpSnapshots?.[0];
+		const latestSnap = latestEdpBySubject.get(subj.id);
 		let parsedSnap: Record<string, any> | null = null;
 		if (latestSnap?.content) {
 			try {
@@ -110,8 +123,10 @@ export async function hydrateAndVerifyProject(
 			Object.assign(aggregatedOverrides, parsedSnap.lldOverrides);
 		}
 
-		const explicitBindings: OntologyBindingItem[] = Array.isArray(parsedSnap?.explicitBindings)
-			? parsedSnap.explicitBindings
+		const rawExplicitBindings =
+			parsedSnap?.explicitBindings ?? parsedSnap?.decision_context?.ontology_bindings;
+		const explicitBindings: OntologyBindingItem[] = Array.isArray(rawExplicitBindings)
+			? rawExplicitBindings
 			: [];
 		const excludedLeafUrns: string[] = Array.isArray(parsedSnap?.excludedLeafUrns)
 			? parsedSnap.excludedLeafUrns
@@ -120,12 +135,22 @@ export async function hydrateAndVerifyProject(
 			? parsedSnap.excludedAxisUrns
 			: [];
 
-		const decisionText = subj.decision?.decisionText || subj.decision?.rationale || '';
+		const retainedOption = subj.options?.find(
+			(o) => o.id === subj.decision?.retainedOptionId || o.status === 'retained'
+		);
+		const decisionParts = [
+			retainedOption?.title,
+			retainedOption?.summary,
+			subj.decision?.rationale,
+			subj.decision?.complianceRationale
+		].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+		const decisionText = decisionParts.join('. ');
+
 		const cov = computeRefinementCoverage(
 			{
 				subjectId: subj.id,
 				title: subj.name,
-				problem: subj.problem || '',
+				problem: subj.problemStatement || '',
 				decisionText,
 				explicitBindings,
 				excludedLeafUrns,
@@ -158,17 +183,18 @@ export async function hydrateAndVerifyProject(
 		effectiveOverrides
 	);
 
-	const oracleResult = await evaluateMultiAxisOracle(consolidatedHydration, mergedBindings, {
-		projectId,
+	const oracleResult = await evaluateMultiAxisOracle(
+		consolidatedHydration,
+		mergedBindings,
 		catalog
-	});
+	);
 
 	const nautobotOpts = await loadProjectNautobotOptions(projectId);
 	const syncSummary = await syncHydratedInventoryToNautobot(consolidatedHydration, {
 		...nautobotOpts,
 		trace: {
 			projectId,
-			subjectId: null,
+			subjectId: undefined,
 			decisionId: `PROJECT-${projectId}`
 		},
 		dryRun: options.dryRun === true

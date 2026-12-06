@@ -16,10 +16,19 @@ export const POST: RequestHandler = async (event) => {
 		body = {};
 	}
 
-	const result = await hydrateAndVerifyProject(projectId, {
-		overrides: (body.overrides as LldHydrationOverrides | undefined) || undefined,
-		dryRun: body.dryRun === true
-	});
+	try {
+		const result = await hydrateAndVerifyProject(projectId, {
+			overrides: (body.overrides as LldHydrationOverrides | undefined) || undefined,
+			dryRun: body.dryRun === true
+		});
 
-	return json(result, { status: 200 });
+		return json(result, { status: 200 });
+	} catch (err) {
+		console.error('[edp/hydrate-project] Erreur lors de l’hydratation globale :', err);
+		const message =
+			err instanceof Error && err.message
+				? err.message
+				: 'Erreur interne lors de l’hydratation globale.';
+		return json({ success: false, error: message }, { status: 500 });
+	}
 };

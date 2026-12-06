@@ -186,6 +186,18 @@
 		}
 	}
 
+	async function jumpToConflictingRefinement(axisUrn?: string, targetSubjectId?: string) {
+		if (targetSubjectId && targetSubjectId !== subjectId) {
+			deliberationStore.selectSubject(targetSubjectId);
+		}
+		if (axisUrn && typeof document !== 'undefined') {
+			setTimeout(() => {
+				const el = document.querySelector(`[data-axis-urn="${CSS.escape(axisUrn)}"]`);
+				el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			}, targetSubjectId && targetSubjectId !== subjectId ? 250 : 50);
+		}
+	}
+
 	async function handleHydrateEntireProject() {
 		if (!projectId) return;
 		isActionRunning = true;
@@ -592,6 +604,7 @@
 											? 'bg-amber-500/5 border-amber-500/30'
 											: 'bg-rose-500/5 border-rose-500/30'}"
 								data-testid="phase4-axis-card"
+								data-axis-urn={axis.axisUrn}
 							>
 								<div class="flex items-start justify-between gap-2 flex-wrap">
 									<div class="space-y-1">
@@ -1089,6 +1102,28 @@
 														>
 															{v.violated_requirement_id}
 														</span>
+													{/if}
+													{#if Array.isArray(v.sourceSubjects) && v.sourceSubjects.length > 0}
+														{#each v.sourceSubjects as src (src.subjectId)}
+															<button
+																type="button"
+																onclick={() => jumpToConflictingRefinement(v.axis, src.subjectId)}
+																data-testid="violated-subject-pointer-btn"
+																class="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-800 dark:text-rose-200 bg-rose-100/80 dark:bg-rose-950/60 hover:bg-rose-200 dark:hover:bg-rose-900/60 px-1.5 py-0.5 rounded border border-rose-300 dark:border-rose-700 cursor-pointer transition-colors"
+																title="Ouvrir ce sujet et scroller vers l'axe en conflit"
+															>
+																<span>🎯 {src.sectionRef} · {src.name} →</span>
+															</button>
+														{/each}
+													{:else if v.axis && v.axis !== 'system'}
+														<button
+															type="button"
+															onclick={() => jumpToConflictingRefinement(v.axis)}
+															data-testid="violated-axis-pointer-btn"
+															class="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-800 dark:text-rose-200 bg-rose-100/80 dark:bg-rose-950/60 hover:bg-rose-200 dark:hover:bg-rose-900/60 px-1.5 py-0.5 rounded border border-rose-300 dark:border-rose-700 cursor-pointer transition-colors"
+														>
+															<span>🎯 Aller à l'axe ({v.axis.split(':').pop()}) →</span>
+														</button>
 													{/if}
 												</div>
 											{/if}

@@ -494,6 +494,11 @@ export interface MultiAxisOracleViolation {
   message: string;
   violated_clause_urn?: string;
   violated_requirement_id?: string;
+  sourceSubjects?: Array<{
+    subjectId: string;
+    sectionRef: string;
+    name: string;
+  }>;
 }
 
 export type OracleVerdictSource = 'defaults' | 'catalogue' | 'inventaire_reel';

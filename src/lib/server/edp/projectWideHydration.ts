@@ -91,6 +91,10 @@ export async function hydrateAndVerifyProject(
 	const perSubjectBindings: OntologyBindingItem[][] = [];
 	const aggregatedOverrides: LldHydrationOverrides = {};
 	const requirementRefs = new Set<string>();
+	const subjectsByAxis = new Map<
+		string,
+		Array<{ subjectId: string; sectionRef: string; name: string }>
+	>();
 
 	for (const subj of targetSubjects) {
 		const snapshot = await loadPersistedEdpSnapshot(subj.id);
@@ -140,6 +144,19 @@ export async function hydrateAndVerifyProject(
 		for (const cl of cov.clauses || []) {
 			if (cl.clauseId) requirementRefs.add(cl.clauseId);
 		}
+		for (const ax of cov.axes || []) {
+			if (ax.boundLeaves && ax.boundLeaves.length > 0) {
+				const arr = subjectsByAxis.get(ax.axisUrn) || [];
+				if (!arr.some((s) => s.subjectId === subj.id)) {
+					arr.push({
+						subjectId: subj.id,
+						sectionRef: subj.sectionRef || '§',
+						name: subj.name
+					});
+				}
+				subjectsByAxis.set(ax.axisUrn, arr);
+			}
+		}
 	}
 
 	const mergedBindings = mergeProjectSubjectBindings(perSubjectBindings);
@@ -163,6 +180,18 @@ export async function hydrateAndVerifyProject(
 		mergedBindings,
 		catalog
 	);
+
+	// Attacher les sujets source responsables de chaque axe en violation pour navigation directe dans l'UI
+	if (Array.isArray(oracleResult.violations)) {
+		for (const v of oracleResult.violations) {
+			if (v && typeof v === 'object' && v.axis) {
+				const srcs = subjectsByAxis.get(v.axis);
+				if (srcs && srcs.length > 0) {
+					v.sourceSubjects = srcs;
+				}
+			}
+		}
+	}
 
 	const nautobotOpts = await loadProjectNautobotOptions(projectId);
 	const syncSummary = await syncHydratedInventoryToNautobot(consolidatedHydration, {

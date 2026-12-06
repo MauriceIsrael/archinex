@@ -31,6 +31,8 @@ describe('projectWideHydration — Agrégation multi-sujets L3/L4', () => {
 			'utf-8'
 		);
 		expect(p4).toContain('data-testid="phase4-hydrate-project-btn"');
+		expect(p4).toContain('data-testid="violated-subject-pointer-btn"');
+		expect(p4).toContain('data-axis-urn={axis.axisUrn}');
 		expect(p4).toContain('/edp/hydrate-project');
 		expect(p5).toContain('data-testid="phase5-hydrate-project-btn"');
 		expect(p5).toContain('/edp/hydrate-project');

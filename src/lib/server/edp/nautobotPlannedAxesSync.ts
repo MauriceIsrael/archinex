@@ -53,7 +53,7 @@ export async function syncPlannedRacksToNautobot(ctx: PlannedRacksSyncCtx): Prom
 
       const rackObj = await getOrCreateByQuery(
         '/api/dcim/racks/',
-        `name=${encodeURIComponent(scopedRackName)}&location_id=${encodeURIComponent(targetLocationId)}`,
+        `name=${encodeURIComponent(scopedRackName)}&location=${encodeURIComponent(targetLocationId)}`,
         rackPayload,
         true,
         clientOpts
@@ -270,10 +270,12 @@ export async function syncPlannedNetworkCablesAndIpam(
 
     const rawLabel = cable.label || `${cable.a_device}:${cable.a_interface}--${cable.b_device}:${cable.b_interface}`;
     const scopedLabel = scopedNautobotName(rawLabel, scope, 100);
+    const rawType = String(cable.type || 'cat6a');
+    const normalizedCableType = rawType === 'smf-single-mode' ? 'smf' : rawType;
     try {
       const cablePayload: Record<string, unknown> = {
         label: scopedLabel,
-        type: cable.type || 'cat6a',
+        type: normalizedCableType,
         status: statusPlanned,
         a_terminations: [{ object_type: 'dcim.interface', object_id: aIfaceId }],
         b_terminations: [{ object_type: 'dcim.interface', object_id: bIfaceId }]
@@ -339,7 +341,11 @@ export async function syncPlannedNetworkCablesAndIpam(
           summary.asnsSynced = (summary.asnsSynced ?? 0) + 1;
         }
       } catch (e: any) {
-        summary.errors.push(`ASN ${asnSpec.asn}: ${e.message}`);
+        // Nautobot 3.x core n'expose pas /api/ipam/asns/ sans le plugin nautobot-bgp-models (404 attendu)
+        const msg = String(e?.message || '');
+        if (!msg.includes('404')) {
+          summary.errors.push(`ASN ${asnSpec.asn}: ${msg}`);
+        }
       }
     }
 

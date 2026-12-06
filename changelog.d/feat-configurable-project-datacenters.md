@@ -1,0 +1,1 @@
+- **Refinement & UI Phase 4 (`refinementMultiAxisHydration`, `Phase4RefinementHub`)** : Paramétrage du nombre de datacenters (`datacentersCount` / `datacenters`) par projet via `LldHydrationOverrides`, sélecteur `1 | 2 | 3 | 4` DCs + bouton `Hydrater SSoT` directement en Phase 4, propageant dynamiquement les DCs vers Racks, Équipements HA, IPAM, Sylva et IPFM.

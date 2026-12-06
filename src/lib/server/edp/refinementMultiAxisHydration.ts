@@ -553,6 +553,26 @@ export function composeMultiAxisHydration(
   const satisfiedClauses = Array.from(satisfiedClausesSet).sort();
   const evaluatedTriplets = Array.from(evaluatedTripletsSet).sort();
 
+  const baseOverlay = DEFAULT_ENVIRONMENT_OVERLAYS[0];
+  const resolvedDatacenters =
+    Array.isArray(overrides.datacenters) && overrides.datacenters.length > 0
+      ? overrides.datacenters.map((d) => String(d).trim()).filter(Boolean)
+      : typeof overrides.datacentersCount === 'number' && overrides.datacentersCount >= 1
+        ? Array.from(
+            { length: Math.min(12, Math.floor(overrides.datacentersCount)) },
+            (_, i) => `dc${i + 1}`
+          )
+        : baseOverlay.spec.datacenters;
+  const activeDatacenters = resolvedDatacenters.length > 0 ? resolvedDatacenters : ['dc1'];
+  const prodOverlay = {
+    ...baseOverlay,
+    spec: {
+      ...baseOverlay.spec,
+      datacenters: activeDatacenters
+    }
+  };
+  const primaryDc = activeDatacenters[0] || 'dc1';
+
   const sylvaWorkloadClusterValues: Record<string, unknown> = {
     apiVersion: 'workloadclusteroperator.sylva/v1alpha1',
     kind: 'SylvaWorkloadCluster',
@@ -587,7 +607,7 @@ export function composeMultiAxisHydration(
       },
       ha_resilience: {
         pod_disruption_budgets: true,
-        topology_spread_inter_dc: DEFAULT_ENVIRONMENT_OVERLAYS[0].spec.datacenters.length >= 2,
+        topology_spread_inter_dc: activeDatacenters.length >= 2,
         hot_spares_per_dc: nautobotDevices.length > 0 ? 1 : 0
       },
       capi_providers: {
@@ -622,8 +642,6 @@ export function composeMultiAxisHydration(
     instances: overrides.reconciliationInstances
   });
 
-  const prodOverlay = DEFAULT_ENVIRONMENT_OVERLAYS[0];
-  const primaryDc = prodOverlay.spec.datacenters[0] || 'dc1';
   const componentUrnMap: Record<string, string> = { ...DEFAULT_URN_TO_COMPONENT };
   for (const t of catalog.triplets || []) {
     if (t.predicate === 'instantiates_component') {

@@ -8,7 +8,7 @@
 	import ComponentCatalogEditor from '$lib/components/edp/ComponentCatalogEditor.svelte';
 	import Phase5RealizationPanel, { type RealizationDriftItem } from './Phase5RealizationPanel.svelte';
 	import type { ProjectDriftOverview } from '$lib/server/edp/driftOverviewService';
-	import { Layers, ShieldCheck, Lock, GitBranch, Network, FileCode2, Table2, Activity } from 'lucide-svelte';
+	import { Layers, ShieldCheck, Lock, GitBranch, Network, FileCode2, Table2, Activity, Loader2 } from 'lucide-svelte';
 
 	const projectId = $derived(
 		deliberationStore.activeEngagement?.id || deliberationStore.activeEngagementId || 'default'
@@ -362,8 +362,13 @@
 				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
 				title="Agrège tous les sujets L3/L4, exécute OPA/FMECA global et synchronise Nautobot & IPFM"
 			>
-				<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
-				<span>{isProjectHydrating ? 'Hydratation…' : 'Hydrater & OPA Projet'}</span>
+				{#if isProjectHydrating}
+					<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
+					<span>Hydratation & OPA en cours…</span>
+				{:else}
+					<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+					<span>Hydrater & OPA Projet</span>
+				{/if}
 			</button>
 			<button
 				type="button"

@@ -1,0 +1,1 @@
+- **UX Phase 4 & Phase 5 (`Phase4RefinementHub`, `Phase5ConsolidationHub`)** : Ajout d'un indicateur visuel de chargement (`Loader2 animate-spin` + libellé `Hydratation & OPA en cours…`) sur les boutons d'hydratation globale du projet.

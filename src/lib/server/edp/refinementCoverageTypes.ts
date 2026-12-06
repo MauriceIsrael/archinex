@@ -271,6 +271,70 @@ export interface HydratedCapacitySummary {
   datacenters_count: number;
   pools_breakdown: Record<string, number>;
   security_zones_count: number;
+  planned_racks_count?: number;
+  planned_network_devices_count?: number;
+  planned_cables_count?: number;
+  planned_ipam_prefixes_count?: number;
+}
+
+export interface PlannedRackSpec {
+  name: string;
+  datacenter: string;
+  u_height: number;
+  role: string;
+  power_feeds: string[];
+  status: 'Planned';
+}
+
+export interface PlannedNetworkDeviceInterfaceSpec {
+  name: string;
+  type: string;
+  ip?: string;
+  vrf?: string;
+}
+
+export interface PlannedNetworkDeviceSpec {
+  name: string;
+  role: 'leaf' | 'spine' | 'oob-switch' | 'firewall' | 'pe-router' | 'hsm' | 'bastion' | 'storage';
+  manufacturer: string;
+  model: string;
+  datacenter: string;
+  rack?: string;
+  status: 'Planned';
+  security_zones?: string[];
+  asn?: number;
+  interfaces: PlannedNetworkDeviceInterfaceSpec[];
+}
+
+export interface PlannedCableSpec {
+  a_device: string;
+  a_interface: string;
+  b_device: string;
+  b_interface: string;
+  type: string;
+  label?: string;
+  status: 'Planned';
+}
+
+export interface PlannedIpamAsnSpec {
+  asn: number;
+  datacenter: string;
+  description: string;
+}
+
+export interface PlannedIpamPrefixSpec {
+  prefix: string;
+  role: string;
+  datacenter: string;
+  vrf?: string;
+  security_zone?: string;
+  description: string;
+}
+
+export interface PlannedIpamPlanSpec {
+  rir_name: string;
+  asns: PlannedIpamAsnSpec[];
+  prefixes: PlannedIpamPrefixSpec[];
 }
 
 export type {
@@ -313,6 +377,10 @@ export interface MultiAxisHydratedInventory {
   planning_stage_label?: PlanningStageLabel;
   capacity_summary?: HydratedCapacitySummary;
   nautobot_planned_devices: Array<Record<string, unknown>>;
+  planned_racks?: PlannedRackSpec[];
+  planned_network_devices?: PlannedNetworkDeviceSpec[];
+  planned_cables?: PlannedCableSpec[];
+  planned_ipam_plan?: PlannedIpamPlanSpec;
   k8s_manifests: Array<Record<string, unknown>>;
   sylva_workload_cluster_values?: Record<string, unknown>;
   security_zones: Array<Record<string, unknown>>;

@@ -36,6 +36,7 @@ import type {
   PlanningGranularity,
   PlanningStageLabel
 } from './refinementCoverageTypes.js';
+import { buildPlannedDcimAndIpamAxes } from './plannedDcimIpamBuilder.js';
 
 /**
  * Compose dynamiquement les objets LLD "Planned" (Nautobot, Sylva CAPI, Zones Sécurité, Environnements, Alimentations 2N)
@@ -799,6 +800,19 @@ export function composeMultiAxisHydration(
     const poolKey = String(dev.cluster_pool || 'sylva-default-pool');
     poolsBreakdown[poolKey] = (poolsBreakdown[poolKey] ?? 0) + 1;
   }
+
+  const plannedAxes = buildPlannedDcimAndIpamAxes({
+    datacenters: prodOverlay.spec.datacenters,
+    powerFeeds,
+    nautobotDevices,
+    resolvedComponentsByDc,
+    securityZones,
+    torUplinksPerRack: extendedDomains.network_fabric?.tor_uplinks_per_rack ?? 2,
+    underlayProtocol: extendedDomains.network_fabric?.underlay_protocol ?? 'ebgp',
+    overlayProtocol: extendedDomains.network_fabric?.overlay_protocol ?? 'evpn-vxlan',
+    isCapacitySizing
+  });
+
   const capacitySummary: HydratedCapacitySummary = {
     planning_granularity: planningGranularity,
     planning_stage_label: planningStageLabel,
@@ -807,7 +821,11 @@ export function composeMultiAxisHydration(
     total_logical_components: resolvedComponents.length,
     datacenters_count: prodOverlay.spec.datacenters.length,
     pools_breakdown: poolsBreakdown,
-    security_zones_count: securityZones.length
+    security_zones_count: securityZones.length,
+    planned_racks_count: plannedAxes.planned_racks.length,
+    planned_network_devices_count: plannedAxes.planned_network_devices.length,
+    planned_cables_count: plannedAxes.planned_cables.length,
+    planned_ipam_prefixes_count: plannedAxes.planned_ipam_plan.prefixes.length
   };
 
   return {
@@ -815,6 +833,10 @@ export function composeMultiAxisHydration(
     planning_stage_label: planningStageLabel,
     capacity_summary: capacitySummary,
     nautobot_planned_devices: nautobotDevices,
+    planned_racks: plannedAxes.planned_racks,
+    planned_network_devices: plannedAxes.planned_network_devices,
+    planned_cables: plannedAxes.planned_cables,
+    planned_ipam_plan: plannedAxes.planned_ipam_plan,
     oob_segments: oobSegments,
     k8s_manifests: k8sManifests,
     sylva_workload_cluster_values: sylvaWorkloadClusterValues,

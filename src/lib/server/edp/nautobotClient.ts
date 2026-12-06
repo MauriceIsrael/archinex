@@ -42,6 +42,10 @@ export interface NautobotSyncSummary {
   vlansSynced: number;
   devicesSynced: number;
   locationsSynced?: number;
+  racksSynced?: number;
+  networkDevicesSynced?: number;
+  cablesSynced?: number;
+  asnsSynced?: number;
   vpnTunnelsSynced: number;
   tagsSynced: number;
   vrfsSynced: number;

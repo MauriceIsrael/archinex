@@ -1,1 +1,0 @@
-- **Synchronisation Nautobot 3.x (`nautobotPlannedAxesSync`, `plannedDcimIpamBuilder`)** : Correction du filtre GET `/api/dcim/racks/` (`location=` au lieu de `location_id=`), du type fibre de câble (`/api/dcim/cables/` `smf` au lieu de `smf-single-mode`) et tolérance du `404` sur `/api/ipam/asns/` lorsque le plugin `nautobot-bgp-models` n'est pas installé.

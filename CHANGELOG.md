@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Phase 2 & Phase 5 (`DecisionDependencyGraphView`)** : Ajout d'une vue visuelle interactive du **Graphe des Dépendances entre Décisions** (`src/lib/domain/decisionDependencyGraph.ts` + `DecisionDependencyGraphView.svelte`) en Phase 5 (`Phase5ConsolidationHub`, bouton `Dépendances & Cascade`) et en modale depuis la Phase 2 (`SubjectDiscussionPane`, bouton `Voir le graphe`), avec mise en évidence **en rouge** de toute la chaîne de dépendance issue d'une décision réfutée.
+
 - **UI & Documentation (`SubjectDiscussionPane`, `docs/demo-guide.md`)** : Remplacement des termes « graphe causal épistémique » / « Chaîne causale épistémique » / « énoncés épistémiques » par des formulations plus simples (« graphe des dépendances entre décisions », « Chaîne d'impact des décisions », « décisions tracées »).
 
 - **Documentation (`docs/demo-guide.md`)** : Enrichissement du pitch exécutif (comparaison Archinex vs génération HLD directe par IA, chirurgie d'impact sans régression via le graphe causal épistémique, présentation du méta-modèle issu du Refinement Phase 4).

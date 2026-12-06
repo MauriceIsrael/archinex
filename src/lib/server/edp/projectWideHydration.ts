@@ -15,7 +15,7 @@ import {
 	type ArmEnvelope,
 	type IpfmSyncSummary
 } from './ipfmSync';
-import { loadProjectNautobotOptions } from './actions/context';
+import { loadPersistedEdpSnapshot, loadProjectNautobotOptions } from './actions/context';
 
 const DECIDED_LEVELS = new Set(['L3_decided', 'L4_specified', 'L5_archived']);
 
@@ -88,51 +88,26 @@ export async function hydrateAndVerifyProject(
 				? allSubjects
 				: [];
 
-	const targetSubjectIds = targetSubjects.map((s) => s.id);
-	const edpPackages =
-		targetSubjectIds.length > 0
-			? await prisma.executableDecisionPackage.findMany({
-					where: { subjectId: { in: targetSubjectIds } },
-					orderBy: { revision: 'desc' }
-				})
-			: [];
-	const latestEdpBySubject = new Map<string, (typeof edpPackages)[number]>();
-	for (const pkg of edpPackages) {
-		const existing = latestEdpBySubject.get(pkg.subjectId);
-		if (!existing || (existing.status === 'retracted' && pkg.status !== 'retracted')) {
-			latestEdpBySubject.set(pkg.subjectId, pkg);
-		}
-	}
-
 	const perSubjectBindings: OntologyBindingItem[][] = [];
 	const aggregatedOverrides: LldHydrationOverrides = {};
 	const requirementRefs = new Set<string>();
 
 	for (const subj of targetSubjects) {
-		const latestSnap = latestEdpBySubject.get(subj.id);
-		let parsedSnap: Record<string, any> | null = null;
-		if (latestSnap?.content) {
-			try {
-				parsedSnap = JSON.parse(latestSnap.content);
-			} catch {
-				parsedSnap = null;
-			}
-		}
+		const snapshot = await loadPersistedEdpSnapshot(subj.id);
+		const parsedSnap = (snapshot.parsedDb as Record<string, any> | null) ?? null;
 
 		if (parsedSnap?.lldOverrides && typeof parsedSnap.lldOverrides === 'object') {
 			Object.assign(aggregatedOverrides, parsedSnap.lldOverrides);
 		}
 
-		const rawExplicitBindings =
-			parsedSnap?.explicitBindings ?? parsedSnap?.decision_context?.ontology_bindings;
-		const explicitBindings: OntologyBindingItem[] = Array.isArray(rawExplicitBindings)
-			? rawExplicitBindings
+		const explicitBindings: OntologyBindingItem[] = Array.isArray(snapshot.explicitBindings)
+			? snapshot.explicitBindings
 			: [];
-		const excludedLeafUrns: string[] = Array.isArray(parsedSnap?.excludedLeafUrns)
-			? parsedSnap.excludedLeafUrns
+		const excludedLeafUrns: string[] = Array.isArray(snapshot.excludedLeafUrns)
+			? snapshot.excludedLeafUrns
 			: [];
-		const excludedAxisUrns: string[] = Array.isArray(parsedSnap?.excludedAxisUrns)
-			? parsedSnap.excludedAxisUrns
+		const excludedAxisUrns: string[] = Array.isArray(snapshot.excludedAxisUrns)
+			? snapshot.excludedAxisUrns
 			: [];
 
 		const retainedOption = subj.options?.find(

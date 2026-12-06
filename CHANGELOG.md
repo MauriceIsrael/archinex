@@ -8,6 +8,12 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Hydratation globale projet (`projectWideHydration`)** : Correction de l'erreur Prisma 500 (`Unknown field edpSnapshots on model Subject`) en utilisant `loadPersistedEdpSnapshot(subj.id)` au lieu d'un `include: { edpSnapshots }` inexistant.
+
+- **Performance Docker (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`)** : Découplage du stage `prod-deps` avant `COPY . .` pour mettre en cache `npm ci` et `npm prune`, exclusion de `docs/`, `changelog.d/`, `*.md` et `.worktrees/` dans `.dockerignore`, et invocation directe de `./node_modules/.bin/prisma` / `./node_modules/.bin/tsx` au démarrage.
+
+- **Graphe des Dépendances (`decisionDependencyGraph`, `DecisionDependencyGraphView`)** : Enrichissement du graphe avec les dépendances structurelles inter-sujets (`depends_on_subject_ids`) et les exigences partagées (`requirementRefs`), avec propagation visuelle en rouge sur toute la chaîne des sujets impactés et navigation directe au clic.
+
 - **Hydratation & Évaluation OPA Globale Projet (`projectWideHydration`, `POST /api/projects/[projectId]/edp/hydrate-project`)** : Agrégation de tous les sujets décidés (`L3_decided` / `L4_specified` / `L5_archived`) du projet, hydratation multi-axes + FMECA + évaluation OPA/Rego consolidée sur l'ensemble du programme, et synchronisation unique vers Nautobot & IPFM depuis la Phase 4 (`Phase4RefinementHub`) et la Phase 5 (`Phase5ConsolidationHub`).
 
 - **Synchronisation Nautobot (`nautobotSync`, `oobVrfReconciliation`)** : Remplacement des Route Distinguishers (`rd`) indexés (`65001:100+zIdx`) par un RD déterministe dérivé du nom de VRF (`deterministicVrfRd`) afin d'éviter les collisions d'unicité `(namespace, rd)` dans Nautobot 3.x entre zones ou projets.

@@ -72,4 +72,39 @@ describe('buildDecisionDependencyGraph', () => {
 		expect(graph.edges[0].isBrokenChain).toBe(false);
 		expect(graph.mermaidCode).toContain('linkStyle 0 stroke:#64748b');
 	});
+
+	it('relie les sujets via depends_on_subject_ids et exigences partagées, et propage le rouge aux sujets dépendants sans énoncé', () => {
+		const linkedSubjects = [
+			{
+				id: 'subj-a',
+				section_ref: '§1',
+				name: 'Socle Sécurité',
+				level: 'L3_decided',
+				requirementRefs: ['REQ-01']
+			},
+			{
+				id: 'subj-b',
+				section_ref: '§2',
+				name: 'Interco Lot 3',
+				level: 'L3_decided',
+				depends_on_subject_ids: ['subj-a']
+			},
+			{
+				id: 'subj-c',
+				section_ref: '§3',
+				name: 'Audit & Conformité',
+				level: 'L2_decomposed',
+				requirementRefs: ['REQ-01']
+			}
+		] as unknown as MaturitySubject[];
+
+		const statements = [makeStmt('s1', 'subj-a', 'retracted', [])];
+
+		const graph = buildDecisionDependencyGraph(statements, linkedSubjects);
+
+		expect(graph.nodes.some((n) => n.id === 'subj:subj-b' && n.isInRetractedChain)).toBe(true);
+		expect(graph.edges.some((e) => e.edgeKind === 'subject' && e.isBrokenChain)).toBe(true);
+		expect(graph.edges.some((e) => e.edgeKind === 'shared_requirement')).toBe(true);
+		expect(graph.mermaidCode).toContain('exigence commune');
+	});
 });

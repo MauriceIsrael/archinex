@@ -27,6 +27,8 @@ WORKDIR /app
 
 RUN apk add --no-cache dumb-init libstdc++ chromium nss freetype harfbuzz ttf-freefont
 
+COPY --from=openpolicyagent/opa:1.4.2-static /opa /usr/local/bin/opa
+
 ENV NODE_ENV=production
 ENV PORT=8080
 ENV HOST=0.0.0.0
@@ -40,6 +42,7 @@ COPY --from=builder /app/prisma.config.ts ./
 COPY --from=builder /app/src/generated ./src/generated
 COPY --from=builder /app/src/lib/server/dbUrl.ts /app/src/lib/server/prismaFactory.ts ./src/lib/server/
 COPY --from=builder /app/build ./build
+COPY --from=builder /app/edp/policies ./edp/policies
 COPY docker-entrypoint.sh ./
 
 RUN chmod +x docker-entrypoint.sh

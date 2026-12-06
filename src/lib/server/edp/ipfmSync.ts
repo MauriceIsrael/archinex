@@ -526,7 +526,7 @@ export function buildArmEnvelopeFromHydrated(
       name: `${ap.source}-to-${ap.target_zone}`,
       kind: 'admin-endpoint',
       protocol: ap.protocol || 'ssh',
-      viaBastion: Boolean(ap.via_bastion),
+      mediationMode: ap.via_bastion ? 'bastion' : 'direct',
       lifecycle: 'planned'
     });
   }

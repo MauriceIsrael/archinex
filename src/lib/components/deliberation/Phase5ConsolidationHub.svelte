@@ -30,6 +30,7 @@
 	let slotActionError = $state<string | null>(null);
 	let emergentComponentInput = $state('');
 	let lockViewNonce = $state(0);
+	let isProjectHydrating = $state(false);
 	let driftOverview = $state<ProjectDriftOverview | null>(null);
 	const realizationPanelItems = $derived.by((): RealizationDriftItem[] => {
 		const ov = driftOverview;
@@ -48,6 +49,35 @@
 		pillarFilter?: 'security' | 'observability' | 'configuration' | null;
 		nonce: number;
 	} | null>(null);
+
+	async function handleHydrateProjectFromPhase5() {
+		if (!projectId || isProjectHydrating) return;
+		isProjectHydrating = true;
+		try {
+			const res = await fetch(
+				`/api/projects/${encodeURIComponent(projectId)}/edp/hydrate-project`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ overrides: { datacentersCount: whatIfDcCount } })
+				}
+			);
+			const data = await res.json();
+			if (res.ok) {
+				deliberationStore.logNotification(
+					data.message || 'Hydratation & évaluation OPA globale terminées.',
+					data.success ? 'success' : 'warning'
+				);
+				await loadProjectCatalogViews();
+			} else {
+				deliberationStore.logNotification(data.error || 'Erreur lors de l’hydratation globale.', 'warning');
+			}
+		} catch (err: any) {
+			deliberationStore.logNotification(err?.message || 'Erreur réseau', 'warning');
+		} finally {
+			isProjectHydrating = false;
+		}
+	}
 
 	function focusLockCockpit(
 		tab: 'cartography' | 'slots' | 'manifest' | 'mermaid',
@@ -324,6 +354,17 @@
 			</p>
 		</div>
 		<div class="flex items-center gap-2 shrink-0 flex-wrap">
+			<button
+				type="button"
+				disabled={isProjectHydrating}
+				onclick={handleHydrateProjectFromPhase5}
+				data-testid="phase5-hydrate-project-btn"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+				title="Agrège tous les sujets L3/L4, exécute OPA/FMECA global et synchronise Nautobot & IPFM"
+			>
+				<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+				<span>{isProjectHydrating ? 'Hydratation…' : 'Hydrater & OPA Projet'}</span>
+			</button>
 			<button
 				type="button"
 				onclick={focusDriftView}

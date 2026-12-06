@@ -3,6 +3,7 @@
 	import Phase3SubjectSelector from './Phase3SubjectSelector.svelte';
 	import Phase4NautobotPlanPreview from './Phase4NautobotPlanPreview.svelte';
 	import Phase4DriftDemoDrawer from './Phase4DriftDemoDrawer.svelte';
+	import HaRamsFmecaView from './HaRamsFmecaView.svelte';
 	import {
 		Cpu,
 		ShieldCheck,
@@ -982,6 +983,10 @@
 				bind:showAllResolvedComponents
 				edpStatus={currentEdp?.metadata?.status || 'proposed'}
 			/>
+
+			{#if hydrated?.ha_rams}
+				<HaRamsFmecaView report={hydrated.ha_rams} compact={true} />
+			{/if}
 
 			{#if lastHydrationStatus}
 				{#if !lastHydrationStatus.nautobotSynced}

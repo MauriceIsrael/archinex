@@ -1,0 +1,1 @@
+- **UI Phase 4 & Phase 5 (`HaRamsFmecaView`)** : Ajout de la vue dédiée d'analyse **RAMS / FMECA (AMDEC) & Haute Disponibilité Multi-Couches** en Phase 5 (`Phase5ConsolidationHub`, matrice complète + réactivité sur le profil Twin) et en résumé compact en Phase 4 (`Phase4RefinementHub`).

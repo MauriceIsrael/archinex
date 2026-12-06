@@ -41,6 +41,7 @@ export interface NautobotSyncSummary {
   prefixesSynced: number;
   vlansSynced: number;
   devicesSynced: number;
+  locationsSynced?: number;
   vpnTunnelsSynced: number;
   tagsSynced: number;
   vrfsSynced: number;
@@ -56,6 +57,7 @@ export interface NautobotSyncSummary {
     circuits: string;
     tenants: string;
     devices: string;
+    locations?: string;
     prefixes: string;
     vpnTunnels: string;
     vrfs: string;

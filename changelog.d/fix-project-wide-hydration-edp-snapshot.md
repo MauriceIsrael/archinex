@@ -1,0 +1,1 @@
+- **Hydratation globale projet (`projectWideHydration`)** : Correction de l'erreur Prisma 500 (`Unknown field edpSnapshots on model Subject`) en utilisant `loadPersistedEdpSnapshot(subj.id)` au lieu d'un `include: { edpSnapshots }` inexistant.

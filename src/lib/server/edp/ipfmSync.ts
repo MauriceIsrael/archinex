@@ -126,12 +126,13 @@ function mapEnvironmentType(code: string): string {
 
 function inferEquipmentKind(name: string, role: string): string {
   const text = `${name} ${role}`.toLowerCase();
+  if (text.includes('glb') || text.includes('gslb')) return 'global-load-balancer';
+  if (text.includes('haproxy') || text.includes('lb') || text.includes('load')) return 'load-balancer';
   if (text.includes('secgw') || text.includes('fw') || text.includes('firewall')) return 'firewall';
   if (text.includes('hsm')) return 'security-module';
   if (text.includes('bastion')) return 'bastion';
   if (text.includes('storage') || text.includes('ceph')) return 'storage-array';
   if (text.includes('dea') || text.includes('dra') || text.includes('router')) return 'routing-function';
-  if (text.includes('lb') || text.includes('load')) return 'load-balancer';
   if (text.includes('sw') || text.includes('switch') || text.includes('tor') || text.includes('leaf') || text.includes('spine')) return 'switch';
   return 'server';
 }
@@ -586,8 +587,55 @@ export function buildArmEnvelopeFromHydrated(
     }
   }
 
-  // 8. RedundancyGroups
+  // 8. RedundancyGroups (global + paires HA locales / géo-redondantes) & Endpoints VIP/GLB
   const redundancyGroups: Array<Record<string, unknown>> = [];
+  const haPairBuckets = new Map<string, string[]>();
+  const glbMemberRefs: string[] = [];
+
+  for (const netDev of hydrated.planned_network_devices || []) {
+    const eqRef = equipmentRefByName.get(netDev.name);
+    if (!eqRef) continue;
+    if (netDev.role === 'firewall' || netDev.role === 'haproxy' || netDev.role === 'leaf') {
+      const bucketKey = `${netDev.role}-${toSlug(netDev.datacenter)}`;
+      const arr = haPairBuckets.get(bucketKey) || [];
+      arr.push(eqRef);
+      haPairBuckets.set(bucketKey, arr);
+    } else if (netDev.role === 'glb') {
+      glbMemberRefs.push(eqRef);
+    }
+  }
+
+  for (const [pairKey, members] of haPairBuckets.entries()) {
+    if (members.length < 2) continue;
+    redundancyGroups.push({
+      architectureRef: claimRef(`item:rg-${pairKey}`),
+      mode: pairKey.startsWith('firewall-') ? 'active-standby' : 'active-active',
+      memberRefs: members
+    });
+    if (pairKey.startsWith('haproxy-')) {
+      serviceEndpoints.push({
+        architectureRef: claimRef(`item:ep-vip-${pairKey}`),
+        name: `vip-${pairKey}`,
+        kind: 'vip-load-balancer',
+        lifecycle: 'planned'
+      });
+    }
+  }
+
+  if (glbMemberRefs.length >= 2) {
+    redundancyGroups.push({
+      architectureRef: claimRef(`item:rg-glb-${subjectSlug}`),
+      mode: 'active-active',
+      memberRefs: glbMemberRefs
+    });
+    serviceEndpoints.push({
+      architectureRef: claimRef(`item:ep-glb-${subjectSlug}`),
+      name: `glb-geo-endpoint-${subjectSlug}`,
+      kind: 'geo-load-balancer',
+      lifecycle: 'planned'
+    });
+  }
+
   const deviceRefs = Array.from(equipmentRefByName.values());
   if (deviceRefs.length >= 2) {
     redundancyGroups.push({

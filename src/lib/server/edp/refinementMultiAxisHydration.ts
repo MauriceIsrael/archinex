@@ -37,6 +37,7 @@ import type {
   PlanningStageLabel
 } from './refinementCoverageTypes.js';
 import { buildPlannedDcimAndIpamAxes } from './plannedDcimIpamBuilder.js';
+import { evaluateHaRamsFmeca } from '../../domain/edp/haRamsFmeca.js';
 
 /**
  * Compose dynamiquement les objets LLD "Planned" (Nautobot, Sylva CAPI, Zones Sécurité, Environnements, Alimentations 2N)
@@ -579,9 +580,15 @@ export function composeMultiAxisHydration(
         sriov: hasSriovPool,
         'sriov-resources': hasSriovPool,
         metallb: true,
+        'haproxy-ingress': true,
         vault: true,
         kyverno: true,
         monitoring: true
+      },
+      ha_resilience: {
+        pod_disruption_budgets: true,
+        topology_spread_inter_dc: DEFAULT_ENVIRONMENT_OVERLAYS[0].spec.datacenters.length >= 2,
+        hot_spares_per_dc: nautobotDevices.length > 0 ? 1 : 0
       },
       capi_providers: {
         infra_provider: 'capm3',
@@ -813,6 +820,17 @@ export function composeMultiAxisHydration(
     isCapacitySizing
   });
 
+  const haRamsReport = evaluateHaRamsFmeca({
+    datacenters: prodOverlay.spec.datacenters,
+    powerFeeds,
+    torUplinksPerRack: extendedDomains.network_fabric?.tor_uplinks_per_rack ?? 2,
+    plannedNetworkDevices: plannedAxes.planned_network_devices,
+    computeDevicesCount: nautobotDevices.length,
+    securityZonesCount: securityZones.length,
+    storageReplicationFactor: extendedDomains.storage_csi?.replication_factor ?? 3,
+    drpWitnessSitePresent: extendedDomains.drp?.witness_site_present ?? true
+  });
+
   const capacitySummary: HydratedCapacitySummary = {
     planning_granularity: planningGranularity,
     planning_stage_label: planningStageLabel,
@@ -837,6 +855,7 @@ export function composeMultiAxisHydration(
     planned_network_devices: plannedAxes.planned_network_devices,
     planned_cables: plannedAxes.planned_cables,
     planned_ipam_plan: plannedAxes.planned_ipam_plan,
+    ha_rams: haRamsReport,
     oob_segments: oobSegments,
     k8s_manifests: k8sManifests,
     sylva_workload_cluster_values: sylvaWorkloadClusterValues,

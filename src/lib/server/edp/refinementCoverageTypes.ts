@@ -8,6 +8,7 @@ import type {
 import type { EmergentCapabilityDetection, TogafDomainId } from '../../domain/edp/togafTaxonomy.js';
 import type { SylvaTopologyProfileId, SylvaTwinArbitrationReport, TwinArbitrationMode } from '../../domain/edp/sylvaTwin.js';
 import type { ReconciliationInstancesInput, ReconciliationObjectGraph } from './reconciliationGraph.js';
+import type { HaRamsReport } from '../../domain/edp/haRamsFmeca.js';
 
 export type AxisCoverageStatus = 'covered_executable' | 'covered_no_oracle' | 'missing_refinement';
 export type BindingOrigin = 'explicit' | 'strong_link' | 'default_proposed' | 'none';
@@ -295,7 +296,18 @@ export interface PlannedNetworkDeviceInterfaceSpec {
 
 export interface PlannedNetworkDeviceSpec {
   name: string;
-  role: 'leaf' | 'spine' | 'oob-switch' | 'firewall' | 'pe-router' | 'hsm' | 'bastion' | 'storage';
+  role:
+    | 'leaf'
+    | 'spine'
+    | 'oob-switch'
+    | 'firewall'
+    | 'haproxy'
+    | 'glb'
+    | 'hot-spare'
+    | 'pe-router'
+    | 'hsm'
+    | 'bastion'
+    | 'storage';
   manufacturer: string;
   model: string;
   datacenter: string;
@@ -381,6 +393,7 @@ export interface MultiAxisHydratedInventory {
   planned_network_devices?: PlannedNetworkDeviceSpec[];
   planned_cables?: PlannedCableSpec[];
   planned_ipam_plan?: PlannedIpamPlanSpec;
+  ha_rams?: HaRamsReport;
   k8s_manifests: Array<Record<string, unknown>>;
   sylva_workload_cluster_values?: Record<string, unknown>;
   security_zones: Array<Record<string, unknown>>;

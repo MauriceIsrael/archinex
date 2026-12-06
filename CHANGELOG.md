@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Refinement & Synchronisation Nautobot (`plannedDcimIpamBuilder`, `nautobotPlannedAxesSync`)** : Ajout complet des 3 axes manquants dans l'inventaire hydraté (`planned_racks`, `planned_network_devices`, `planned_cables`, `planned_ipam_plan`) et synchronisation idempotente vers Nautobot 3.x (`dcim.rack`, `dcim.device` Spine/Leaf/OOB/Firewall/HSM/Bastion/Storage, `dcim.cable`, `ipam.rir`, `ipam.asn`, `ipam.prefix`) avec `status: Planned`.
+
 - **Synchronisation Nautobot (`nautobotSync`)** : Synchronisation idempotente des Datacenters (`dcim.location` et `dcim.location-type` `Site`) issus de `resolved_components_by_dc` et `nautobot_planned_devices`, et rattachement de chaque serveur planifié à son datacenter cible (fonctionnel y compris sur une instance Nautobot vierge sans Location préalable).
 
 - **Phase 2 & Phase 5 (`DecisionDependencyGraphView`)** : Ajout d'une vue visuelle interactive du **Graphe des Dépendances entre Décisions** (`src/lib/domain/decisionDependencyGraph.ts` + `DecisionDependencyGraphView.svelte`) en Phase 5 (`Phase5ConsolidationHub`, bouton `Dépendances & Cascade`) et en modale depuis la Phase 2 (`SubjectDiscussionPane`, bouton `Voir le graphe`), avec mise en évidence **en rouge** de toute la chaîne de dépendance issue d'une décision réfutée.

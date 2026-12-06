@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Refinement & UI Phase 4 (`refinementMultiAxisHydration`, `Phase4RefinementHub`)** : Paramétrage du nombre de datacenters (`datacentersCount` / `datacenters`) par projet via `LldHydrationOverrides`, sélecteur `1 | 2 | 3 | 4` DCs + bouton `Hydrater SSoT` directement en Phase 4, propageant dynamiquement les DCs vers Racks, Équipements HA, IPAM, Sylva et IPFM.
+
 - **Haute Disponibilité & RAMS/FMECA (`haRamsFmeca`, `plannedDcimIpamBuilder`, `ipfmSync`, `nautobotPlannedAxesSync`)** : Ajout du moteur déterministe d'analyse RAMS/FMECA multi-couches (`HW`, `Network`, `MDW`, `SW`) avec détection des SPOF, calcul RPN et disponibilité composite, génération des paires HA (`haproxy`, `firewall`, `glb`, `hot-spare`) vers Nautobot (`Planned`), des `RedundancyGroup`s + VIP/GLB endpoints vers IPFM, et des paramètres HA (`haproxy-ingress`, `pod_disruption_budgets`, `topology_spread_inter_dc`, `hot_spares_per_dc`) dans Sylva GitOps (Epic #510).
 
 - **Documentation (`docs/edp/customization-guide.md`)** : Ajout du guide complet de personnalisation d'Archinex (nomenclature projet, catalogue matériel via `ComponentCatalogEditor`, datacenters/IPAM, granularité `capacity_sizing` vs `lld_allocated`, protection de l'existant `#376` et checklist d'onboarding Infra).

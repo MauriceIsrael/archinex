@@ -10,6 +10,10 @@ import {
   resolvePlannedInterfaceVrfId
 } from './oobVrfReconciliation.js';
 import {
+  syncPlannedNetworkCablesAndIpam,
+  syncPlannedRacksToNautobot
+} from './nautobotPlannedAxesSync.js';
+import {
   DEFAULT_NAUTOBOT_URL,
   belongsToProjectScope,
   cidrToNetworkPrefix,
@@ -96,6 +100,10 @@ export async function syncHydratedInventoryToNautobot(
     vlansSynced: 0,
     devicesSynced: 0,
     locationsSynced: 0,
+    racksSynced: 0,
+    networkDevicesSynced: 0,
+    cablesSynced: 0,
+    asnsSynced: 0,
     vpnTunnelsSynced: 0,
     tagsSynced: 0,
     vrfsSynced: 0,
@@ -188,6 +196,8 @@ export async function syncHydratedInventoryToNautobot(
         : [];
       const requiredStatusTypes = [
         'dcim.location',
+        'dcim.rack',
+        'dcim.cable',
         'dcim.device',
         'dcim.interface',
         'circuits.circuit',
@@ -309,6 +319,8 @@ export async function syncHydratedInventoryToNautobot(
             color: '3f51b5',
             content_types: [
               'dcim.location',
+              'dcim.rack',
+              'dcim.cable',
               'dcim.device',
               'ipam.prefix',
               'ipam.vrf',
@@ -342,6 +354,9 @@ export async function syncHydratedInventoryToNautobot(
     for (const dev of hydrated.nautobot_planned_devices || []) {
       const dcRef = String((dev as any).datacenter || (dev as any).site || '').trim();
       if (dcRef) dcCandidates.add(dcRef);
+    }
+    for (const rack of hydrated.planned_racks || []) {
+      if (rack.datacenter?.trim()) dcCandidates.add(rack.datacenter.trim());
     }
 
     if (dcCandidates.size > 0) {
@@ -406,6 +421,19 @@ export async function syncHydratedInventoryToNautobot(
         }
       }
     }
+
+    const rackIdMap = new Map<string, string>();
+    await syncPlannedRacksToNautobot({
+      hydrated,
+      clientOpts,
+      summary,
+      scope,
+      statusPlanned,
+      defaultLocationId,
+      locationIdByDc,
+      rackIdMap,
+      withProjectTags
+    });
 
     const rg = hydrated.reconciliation_graph;
     const tenantIdMap = new Map<string, string>();
@@ -753,6 +781,7 @@ export async function syncHydratedInventoryToNautobot(
     //    - Nœuds Externes Fictifs 3GPP NRM (ext-mme-lot3-01, ext-ran-cell-mobile-01)
     //    - Nœuds Internes de Médiation & Cœur Lot 1 (secgw-lot1-01, dea-lot1-01, hss-lot1-01)
     const deviceIdMap = new Map<string, string>();
+    const interfaceIdMap = new Map<string, string>();
     if (defaultLocationId) {
       const mfrDell = await getOrCreateByQuery(
         '/api/dcim/manufacturers/',
@@ -876,7 +905,8 @@ export async function syncHydratedInventoryToNautobot(
         deviceName: string,
         ifaces: Array<{ name: string; type: string; ip?: string; vrf?: string }>,
         zoneHints: string[],
-        profileLabel: string
+        profileLabel: string,
+        logicalDeviceName?: string
       ): Promise<void> => {
         let primaryIp4Id: string | null = null;
         const matchedZoneSlug = zoneHints[0]?.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
@@ -923,6 +953,10 @@ export async function syncHydratedInventoryToNautobot(
             );
             if (ifaceObj?.id) {
               summary.interfacesSynced++;
+              interfaceIdMap.set(`${deviceName}::${ifaceName}`, String(ifaceObj.id));
+              if (logicalDeviceName) {
+                interfaceIdMap.set(`${logicalDeviceName}::${ifaceName}`, String(ifaceObj.id));
+              }
             }
 
             if (iface.ip && isCapacitySizing) {
@@ -1049,11 +1083,14 @@ export async function syncHydratedInventoryToNautobot(
           const scopedDevName = scopedNautobotName(String(dev.name), scope, 64);
           const devDc = String((dev as any).datacenter || (dev as any).site || '').trim();
           const targetLocationId = (devDc && locationIdByDc.get(devDc)) || defaultLocationId;
+          const devRack = String((dev as any).rack || '').trim();
+          const targetRackId = devRack ? rackIdMap.get(devRack) : undefined;
           const devPayload: Record<string, unknown> = {
             name: scopedDevName,
             device_type: isHpe ? dtDl380.id : dtR750.id,
             role: roleWorker.id,
             location: targetLocationId,
+            ...(targetRackId ? { rack: targetRackId } : {}),
             status: statusPlanned,
             comments: isCapacitySizing
               ? `Stade : Planned-Capacity (Dimensionnement RFP — IP/MAC différées au LLD) | Pool Sylva : ${dev.cluster_pool || 'sylva-default'} | Profil : ${dev.dataplane_profile || 'Standard'} | PDU : ${(dev.power_feeds as string[] || []).join(' + ')}`
@@ -1092,7 +1129,8 @@ export async function syncHydratedInventoryToNautobot(
               scopedDevName,
               ifacesToSync,
               devZoneIds,
-              String(dev.dataplane_profile || 'Sylva')
+              String(dev.dataplane_profile || 'Sylva'),
+              String(dev.name)
             );
           }
         } catch (e: any) {
@@ -1207,6 +1245,29 @@ export async function syncHydratedInventoryToNautobot(
           summary.errors.push(`Mediation node ${node.id}: ${e.message}`);
         }
       }
+
+      // 4d. Équipements réseau actifs & sécurité planifiés, câblage physique & plan IPAM/BGP
+      await syncPlannedNetworkCablesAndIpam({
+        hydrated,
+        clientOpts,
+        summary,
+        scope,
+        statusPlanned,
+        defaultNamespaceId,
+        pivotTenantUuid,
+        defaultLocationId,
+        locationIdByDc,
+        rackIdMap,
+        deviceIdMap,
+        interfaceIdMap,
+        vrfIdMap,
+        syncedPrefixes,
+        clauseTags,
+        withProjectTags,
+        ensureZoneTag,
+        ensurePlatform,
+        syncDeviceInterfacesAndIps
+      });
     }
 
     // 5. Module VPN Natif Nautobot 3.x (`nautobot.vpn`, #240, #454) :

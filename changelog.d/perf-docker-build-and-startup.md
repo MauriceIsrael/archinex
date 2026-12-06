@@ -1,1 +1,0 @@
-- **Performance Docker (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`)** : Découplage du stage `prod-deps` avant `COPY . .` pour mettre en cache `npm ci` et `npm prune`, exclusion de `docs/`, `changelog.d/`, `*.md` et `.worktrees/` dans `.dockerignore`, et invocation directe de `./node_modules/.bin/prisma` / `./node_modules/.bin/tsx` au démarrage.

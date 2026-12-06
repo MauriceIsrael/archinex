@@ -101,6 +101,6 @@ describe('buildArmEnvelopeFromHydrated â€” Enrichissement complet IPFM (Sites, Ã
 		// Applications & ServiceEndpoints
 		expect(data.applications.length).toBeGreaterThanOrEqual(3);
 		expect(data.serviceEndpoints.length).toBeGreaterThanOrEqual(4);
-		expect(data.serviceEndpoints.some((ep: any) => ep.kind === 'admin-endpoint' && ep.viaBastion === true)).toBe(true);
+		expect(data.serviceEndpoints.some((ep: any) => ep.kind === 'admin-endpoint' && ep.mediationMode === 'bastion')).toBe(true);
 	});
 });

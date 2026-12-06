@@ -1,0 +1,1 @@
+- **Documentation (`docs/demo-guide.md`)** : Enrichissement du pitch exécutif (comparaison Archinex vs génération HLD directe par IA, chirurgie d'impact sans régression via le graphe causal épistémique, présentation du méta-modèle issu du Refinement Phase 4).

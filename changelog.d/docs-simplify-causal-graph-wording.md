@@ -1,1 +1,0 @@
-- **UI & Documentation (`SubjectDiscussionPane`, `docs/demo-guide.md`)** : Remplacement des termes « graphe causal épistémique » / « Chaîne causale épistémique » / « énoncés épistémiques » par des formulations plus simples (« graphe des dépendances entre décisions », « Chaîne d'impact des décisions », « décisions tracées »).

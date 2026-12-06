@@ -185,26 +185,95 @@ export function buildPlannedDcimAndIpamAxes(
       interfaces: oobIfaces
     });
 
-    // Pare-feu périmétrique si des zones de sécurité sont définies
+    // Pare-feu périmétrique en paire HA si des zones de sécurité sont définies
     if (zoneIds.length > 0) {
+      for (const idx of [1, 2]) {
+        plannedNetworkDevices.push({
+          name: `fw-${dcSlug}-0${idx}`,
+          role: 'firewall',
+          manufacturer: 'Fortinet',
+          model: 'FortiGate-1800F',
+          datacenter: dc,
+          rack: rackName,
+          status: 'Planned',
+          security_zones: zoneIds,
+          interfaces: [
+            {
+              name: 'mgmt1',
+              type: 'management',
+              vrf: 'vrf-oob-mgmt',
+              ...(input.isCapacitySizing ? {} : { ip: `10.${octetBase}.10.${2 + idx}/24` })
+            },
+            { name: 'port1', type: 'data' },
+            { name: 'port2', type: 'data' }
+          ]
+        });
+      }
+    }
+
+    // Paire HAProxy locale (VIP / répartiteur de charge intra-DC)
+    for (const idx of [1, 2]) {
       plannedNetworkDevices.push({
-        name: `fw-${dcSlug}-01`,
-        role: 'firewall',
-        manufacturer: 'Fortinet',
-        model: 'FortiGate-1800F',
+        name: `lb-${dcSlug}-0${idx}`,
+        role: 'haproxy',
+        manufacturer: 'HAProxy-Technologies',
+        model: 'ALOHA-ALB-VA',
         datacenter: dc,
         rack: rackName,
         status: 'Planned',
-        security_zones: zoneIds,
+        ...(zoneIds.length > 0 ? { security_zones: [zoneIds[0]] } : {}),
         interfaces: [
           {
-            name: 'mgmt1',
+            name: 'mgmt0',
             type: 'management',
             vrf: 'vrf-oob-mgmt',
-            ...(input.isCapacitySizing ? {} : { ip: `10.${octetBase}.10.3/24` })
+            ...(input.isCapacitySizing ? {} : { ip: `10.${octetBase}.10.${10 + idx}/24` })
           },
-          { name: 'port1', type: 'data' },
-          { name: 'port2', type: 'data' }
+          { name: 'eth0', type: 'data' }
+        ]
+      });
+    }
+
+    // Contrôleur GLB / GSLB pour bascule géo-redondante inter-DC
+    if (dcs.length >= 2) {
+      plannedNetworkDevices.push({
+        name: `glb-${dcSlug}-01`,
+        role: 'glb',
+        manufacturer: 'F5-GSLB',
+        model: 'BIG-IP-DNS-VE',
+        datacenter: dc,
+        rack: rackName,
+        status: 'Planned',
+        interfaces: [
+          {
+            name: 'mgmt0',
+            type: 'management',
+            vrf: 'vrf-oob-mgmt',
+            ...(input.isCapacitySizing ? {} : { ip: `10.${octetBase}.10.20/24` })
+          },
+          { name: 'eth0', type: 'data' }
+        ]
+      });
+    }
+
+    // Nœud Hot-Spare bare-metal (N+1) si le DC héberge des serveurs compute
+    if (input.nautobotDevices.length > 0) {
+      plannedNetworkDevices.push({
+        name: `spare-${dcSlug}-01`,
+        role: 'hot-spare',
+        manufacturer: 'Dell',
+        model: 'PowerEdge R750',
+        datacenter: dc,
+        rack: rackName,
+        status: 'Planned',
+        interfaces: [
+          {
+            name: 'oob0',
+            type: 'management',
+            vrf: 'vrf-oob-mgmt',
+            ...(input.isCapacitySizing ? {} : { ip: `10.${octetBase}.10.30/24` })
+          },
+          { name: 'eth0', type: 'data' }
         ]
       });
     }

@@ -183,7 +183,14 @@ export async function syncPlannedNetworkCablesAndIpam(
         `name=${encodeURIComponent(roleName)}`,
         {
           name: roleName,
-          color: roleName === 'firewall' ? 'e91e63' : '0288d1',
+          color:
+            roleName === 'firewall'
+              ? 'e91e63'
+              : roleName === 'haproxy' || roleName === 'glb'
+                ? '7b1fa2'
+                : roleName === 'hot-spare'
+                  ? 'ff9800'
+                  : '0288d1',
           content_types: ['dcim.device']
         },
         true,

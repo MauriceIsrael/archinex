@@ -28,8 +28,12 @@
 		})
 	);
 
-	function openStatementInspector(statementId: string) {
-		const stmt = deliberationStore.statements.find((s) => s.id === statementId);
+	function openStatementInspector(node: { id: string; subjectId: string; isSubjectNode?: boolean }) {
+		if (node.isSubjectNode) {
+			deliberationStore.selectSubject(node.subjectId);
+			return;
+		}
+		const stmt = deliberationStore.statements.find((s) => s.id === node.id);
 		if (stmt) {
 			deliberationStore.openWhyInspector(stmt);
 		}
@@ -138,7 +142,7 @@
 				{#each sortedNodes as node (node.id)}
 					<button
 						type="button"
-						onclick={() => openStatementInspector(node.id)}
+						onclick={() => openStatementInspector(node)}
 						data-testid="dep-graph-node-btn-{node.id}"
 						class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors cursor-pointer {node.isRetracted
 							? 'border-rose-500/50 bg-rose-500/15 text-rose-900 dark:text-rose-100 line-through font-semibold'

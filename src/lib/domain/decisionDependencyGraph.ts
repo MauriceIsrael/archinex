@@ -15,6 +15,7 @@ export interface DecisionDependencyNode {
 	isInRetractedChain: boolean;
 	antecedentCount: number;
 	dependentCount: number;
+	isSubjectNode?: boolean;
 }
 
 export interface DecisionDependencyEdge {
@@ -22,6 +23,7 @@ export interface DecisionDependencyEdge {
 	toId: string;
 	linkIndex: number;
 	isBrokenChain: boolean;
+	edgeKind?: 'statement' | 'subject' | 'shared_requirement';
 }
 
 export interface DecisionDependencyGraphModel {
@@ -43,9 +45,22 @@ function sanitizeMermaidLabel(raw: string, maxLen = 46): string {
 	return `${cleaned.slice(0, maxLen - 1)}…`;
 }
 
+function extractRequirementRefs(subj: MaturitySubject): string[] {
+	const raw =
+		(subj as any).requirementRefs ??
+		(subj as any).requirement_refs ??
+		(subj as any).coveredRequirementIds ??
+		[];
+	if (!Array.isArray(raw)) return [];
+	return raw.map((r) => String(r).trim()).filter(Boolean);
+}
+
 /**
- * Construit le modèle complet du graphe des dépendances entre décisions
- * et génère le code Mermaid avec coloration rouge sur toute chaîne issue d'une décision réfutée.
+ * Construit le modèle complet du graphe des dépendances entre décisions ET entre sujets :
+ * 1. Liens fins entre énoncés (`Statement.basedOn` / `revisability.antecedents`)
+ * 2. Liens structurels inter-sujets (`depends_on_subject_ids`)
+ * 3. Liens d'exigences partagées (`requirementRefs` communes)
+ * Toute chaîne issue d'une décision réfutée passe automatiquement en rouge.
  */
 export function buildDecisionDependencyGraph(
 	statements: Statement[],
@@ -59,7 +74,7 @@ export function buildDecisionDependencyGraph(
 
 	const { dependentsOf, antecedentsOf } = buildCausalDAG(statements);
 
-	// 1. Calculer l'ensemble des nœuds réfutés et de tous leurs descendants impactés
+	// 1. Calculer les nœuds réfutés et leurs descendants directs/transitifs (niveau Statement)
 	const retractedIds = new Set<string>();
 	for (const stmt of statements) {
 		if (stmt.status === 'retracted') {
@@ -69,32 +84,100 @@ export function buildDecisionDependencyGraph(
 
 	const impactedChainIds = new Set<string>(retractedIds);
 	for (const rId of retractedIds) {
-		const descendants = findTransitiveDependents(rId, dependentsOf);
-		for (const dId of descendants) {
+		for (const dId of findTransitiveDependents(rId, dependentsOf)) {
 			impactedChainIds.add(dId);
 		}
 	}
 
-	// 2. Filtrage optionnel sur un sujet + son voisinage causal direct/transitif
+	// Sujets touchés par une rétractation (soit directement, soit par cascade d'énoncés)
+	const retractedSubjectIds = new Set<string>();
+	for (const stmt of statements) {
+		if (impactedChainIds.has(stmt.id)) {
+			retractedSubjectIds.add(stmt.subjectId);
+		}
+	}
+
+	// 2. Calculer les arêtes inter-sujets (depends_on_subject_ids + exigences partagées)
+	const subjectPairs: Array<{ fromSubj: string; toSubj: string; kind: 'subject' | 'shared_requirement' }> = [];
+	const seenPairKey = new Set<string>();
+
+	for (const subj of subjects) {
+		for (const depId of subj.depends_on_subject_ids || []) {
+			if (!subjectMap.has(depId) || depId === subj.id) continue;
+			const key = `${depId}->${subj.id}`;
+			if (!seenPairKey.has(key)) {
+				seenPairKey.add(key);
+				subjectPairs.push({ fromSubj: depId, toSubj: subj.id, kind: 'subject' });
+			}
+		}
+	}
+
+	// Exigences partagées entre sujets
+	const subjectsByReq = new Map<string, string[]>();
+	for (const subj of subjects) {
+		for (const req of extractRequirementRefs(subj)) {
+			const arr = subjectsByReq.get(req) || [];
+			if (!arr.includes(subj.id)) arr.push(subj.id);
+			subjectsByReq.set(req, arr);
+		}
+	}
+	for (const [, subjIds] of subjectsByReq.entries()) {
+		if (subjIds.length < 2) continue;
+		const anchor = subjIds[0];
+		for (let i = 1; i < subjIds.length; i++) {
+			const target = subjIds[i];
+			const fwdKey = `${anchor}->${target}`;
+			const revKey = `${target}->${anchor}`;
+			if (!seenPairKey.has(fwdKey) && !seenPairKey.has(revKey)) {
+				seenPairKey.add(fwdKey);
+				subjectPairs.push({ fromSubj: anchor, toSubj: target, kind: 'shared_requirement' });
+			}
+		}
+	}
+
+	// Propager l'état impacté aux sujets aval via depends_on_subject_ids
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const pair of subjectPairs) {
+			if (pair.kind === 'subject' && retractedSubjectIds.has(pair.fromSubj) && !retractedSubjectIds.has(pair.toSubj)) {
+				retractedSubjectIds.add(pair.toSubj);
+				changed = true;
+			}
+		}
+	}
+
+	// 3. Filtrage optionnel sur un sujet + son voisinage causal (énoncés + sujets reliés)
 	let visibleStatements = statements;
+	let visibleSubjects = new Set<string>();
 	if (options?.filterSubjectId) {
 		const seedIds = new Set(
 			statements.filter((s) => s.subjectId === options.filterSubjectId).map((s) => s.id)
 		);
 		const relatedIds = new Set<string>(seedIds);
 		for (const id of seedIds) {
-			for (const dep of findTransitiveDependents(id, dependentsOf)) {
-				relatedIds.add(dep);
-			}
-			for (const ante of antecedentsOf.get(id) || []) {
-				relatedIds.add(ante);
-			}
+			for (const dep of findTransitiveDependents(id, dependentsOf)) relatedIds.add(dep);
+			for (const ante of antecedentsOf.get(id) || []) relatedIds.add(ante);
 		}
 		visibleStatements = statements.filter((s) => relatedIds.has(s.id));
+		for (const s of visibleStatements) visibleSubjects.add(s.subjectId);
+		for (const pair of subjectPairs) {
+			if (pair.fromSubj === options.filterSubjectId || pair.toSubj === options.filterSubjectId) {
+				visibleSubjects.add(pair.fromSubj);
+				visibleSubjects.add(pair.toSubj);
+			}
+		}
+	} else {
+		for (const s of statements) visibleSubjects.add(s.subjectId);
+		for (const pair of subjectPairs) {
+			visibleSubjects.add(pair.fromSubj);
+			visibleSubjects.add(pair.toSubj);
+		}
 	}
 
-	// 3. Construire les nœuds
+	// 4. Construire les nœuds (Statement + ancres Sujet pour les sujets connectés sans énoncé)
 	const nodeById = new Map<string, DecisionDependencyNode>();
+	const representativeBySubject = new Map<string, string>();
 	const nodes: DecisionDependencyNode[] = visibleStatements.map((stmt, idx) => {
 		const subj = subjectMap.get(stmt.subjectId);
 		const subjectLabel = subj
@@ -118,13 +201,47 @@ export function buildDecisionDependencyGraph(
 			dependentCount: (dependentsOf.get(stmt.id) || new Set()).size
 		};
 		nodeById.set(stmt.id, node);
+		if (!representativeBySubject.has(stmt.subjectId)) {
+			representativeBySubject.set(stmt.subjectId, stmt.id);
+		}
 		return node;
 	});
 
-	// 4. Construire les arêtes (antécédent -> dépendant)
+	let subjNodeIdx = 0;
+	for (const subjId of visibleSubjects) {
+		if (representativeBySubject.has(subjId)) continue;
+		const subj = subjectMap.get(subjId);
+		if (!subj) continue;
+		const nodeId = `subj:${subj.id}`;
+		const subjectLabel = `${subj.section_ref ? `${subj.section_ref} · ` : ''}${subj.name}`;
+		const isImpacted = retractedSubjectIds.has(subj.id);
+		const subjNode: DecisionDependencyNode = {
+			id: nodeId,
+			mermaidId: `s_${subjNodeIdx++}`,
+			label: subj.section_ref ? `${subj.section_ref} · ${subj.name}` : subj.name,
+			predicate: 'maturité',
+			value: subj.level,
+			subjectId: subj.id,
+			subjectLabel,
+			status: isImpacted ? 'contested' : 'active',
+			isRetracted: false,
+			isInRetractedChain: isImpacted,
+			antecedentCount: (subj.depends_on_subject_ids || []).length,
+			dependentCount: 0,
+			isSubjectNode: true
+		};
+		nodes.push(subjNode);
+		nodeById.set(nodeId, subjNode);
+		representativeBySubject.set(subj.id, nodeId);
+	}
+
+	// 5. Construire les arêtes (niveau Statement + niveau Sujet)
 	const edges: DecisionDependencyEdge[] = [];
+	const connectedSubjectEdges = new Set<string>();
 	let linkIndex = 0;
+
 	for (const node of nodes) {
+		if (node.isSubjectNode) continue;
 		const antes = antecedentsOf.get(node.id);
 		if (!antes) continue;
 		for (const anteId of antes) {
@@ -135,20 +252,42 @@ export function buildDecisionDependencyGraph(
 				fromId: anteId,
 				toId: node.id,
 				linkIndex,
-				isBrokenChain
+				isBrokenChain,
+				edgeKind: 'statement'
 			});
+			connectedSubjectEdges.add(`${anteNode.subjectId}->${node.subjectId}`);
 			linkIndex += 1;
 		}
 	}
 
-	// 5. Génération Mermaid
+	for (const pair of subjectPairs) {
+		if (connectedSubjectEdges.has(`${pair.fromSubj}->${pair.toSubj}`)) continue;
+		const fromNodeId = representativeBySubject.get(pair.fromSubj);
+		const toNodeId = representativeBySubject.get(pair.toSubj);
+		if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) continue;
+		const fromNode = nodeById.get(fromNodeId);
+		const toNode = nodeById.get(toNodeId);
+		if (!fromNode || !toNode) continue;
+
+		const isBrokenChain =
+			pair.kind === 'subject' && (fromNode.isInRetractedChain || toNode.isInRetractedChain);
+		edges.push({
+			fromId: fromNodeId,
+			toId: toNodeId,
+			linkIndex,
+			isBrokenChain,
+			edgeKind: pair.kind
+		});
+		linkIndex += 1;
+	}
+
+	// 6. Génération Mermaid
 	const lines: string[] = ['flowchart LR'];
 	lines.push('  classDef activeNode fill:#ecfdf5,stroke:#059669,stroke-width:1.5px,color:#064e3b');
 	lines.push('  classDef contestedNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f');
 	lines.push('  classDef impactedNode fill:#fee2e2,stroke:#dc2626,stroke-width:2.5px,color:#7f1d1d');
 	lines.push('  classDef retractedNode fill:#ffe4e6,stroke:#be123c,stroke-width:3px,color:#881337');
 
-	// Regrouper par sujet si plusieurs sujets sont présents
 	const bySubject = new Map<string, DecisionDependencyNode[]>();
 	for (const n of nodes) {
 		const arr = bySubject.get(n.subjectId) || [];
@@ -163,9 +302,11 @@ export function buildDecisionDependencyGraph(
 				? '⚡ IMPACTÉE'
 				: n.status === 'contested' || n.status === 'under_review'
 					? '⚠ CONTESTÉE'
-					: '✓ ACTIVE';
+					: n.isSubjectNode
+						? `📌 ${n.value}`
+						: '✓ ACTIVE';
 		const title = sanitizeMermaidLabel(n.label, 38);
-		const val = sanitizeMermaidLabel(n.value, 34);
+		const val = n.isSubjectNode ? '' : sanitizeMermaidLabel(n.value, 34);
 		const body = val ? `${title}<br/>${val}<br/><i>${statusTag}</i>` : `${title}<br/><i>${statusTag}</i>`;
 		const cls = n.isRetracted
 			? 'retractedNode'
@@ -197,7 +338,13 @@ export function buildDecisionDependencyGraph(
 	for (const e of edges) {
 		const from = nodeById.get(e.fromId)!;
 		const to = nodeById.get(e.toId)!;
-		const arrow = e.isBrokenChain ? '==>|"impact"|' : '-->|"dépend"|';
+		const arrow = e.isBrokenChain
+			? '==>|"impact"|'
+			: e.edgeKind === 'shared_requirement'
+				? '-.->|"exigence commune"|'
+				: e.edgeKind === 'subject'
+					? '-->|"dépend (sujet)"|'
+					: '-->|"dépend"|';
 		lines.push(`  ${from.mermaidId} ${arrow} ${to.mermaidId}`);
 	}
 

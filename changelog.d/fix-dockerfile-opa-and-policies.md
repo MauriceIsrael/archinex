@@ -1,0 +1,1 @@
+- **Docker (`Dockerfile`)** : Embarquement du binaire statique officiel **OPA** (`openpolicyagent/opa:1.4.2-static` → `/usr/local/bin/opa`) et copie des politiques Rego (`edp/policies/*.rego`) dans l'image de production `runner` afin de rendre l'Oracle OPA multi-axes opérationnel dans les conteneurs.

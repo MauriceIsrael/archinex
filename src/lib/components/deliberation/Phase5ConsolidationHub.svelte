@@ -3,6 +3,7 @@
 	import MermaidViewer from './MermaidViewer.svelte';
 	import LiveArchitectureLockView from './LiveArchitectureLockView.svelte';
 	import ImpactGraphExplorer from './ImpactGraphExplorer.svelte';
+	import DecisionDependencyGraphView from './DecisionDependencyGraphView.svelte';
 	import Phase5DriftView from './Phase5DriftView.svelte';
 	import ComponentCatalogEditor from '$lib/components/edp/ComponentCatalogEditor.svelte';
 	import Phase5RealizationPanel, { type RealizationDriftItem } from './Phase5RealizationPanel.svelte';
@@ -71,6 +72,14 @@
 		if (typeof document !== 'undefined') {
 			document
 				.getElementById('phase5-logical-views')
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		}
+	}
+
+	function focusDecisionGraph() {
+		if (typeof document !== 'undefined') {
+			document
+				.getElementById('phase5-decision-graph')
 				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		}
 	}
@@ -323,6 +332,15 @@
 			>
 				<Activity class="h-3.5 w-3.5 shrink-0" />
 				<span>Vue Dérive</span>
+			</button>
+			<button
+				type="button"
+				onclick={focusDecisionGraph}
+				data-testid="phase5-jump-decision-graph-btn"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-800 dark:text-rose-200 text-xs font-semibold transition-colors cursor-pointer"
+			>
+				<GitBranch class="h-3.5 w-3.5 shrink-0" />
+				<span>Dépendances & Cascade</span>
 			</button>
 			<button
 				type="button"
@@ -827,6 +845,11 @@
 			<p class="text-xs text-muted-foreground">Aucune topologie logique disponible pour ce projet.</p>
 		{/if}
 	</div>
+
+	<!-- Graphe des Dépendances entre Décisions (Chaîne d'impact en rouge si réfutation) -->
+	<section id="phase5-decision-graph" class="space-y-3" data-testid="phase5-decision-graph-section">
+		<DecisionDependencyGraphView />
+	</section>
 
 	<!-- Graphe d'Impact & Décisions (Simulateur What-If) -->
 	<section id="phase5-impact-graph" class="space-y-3" data-testid="phase5-impact-graph-section">

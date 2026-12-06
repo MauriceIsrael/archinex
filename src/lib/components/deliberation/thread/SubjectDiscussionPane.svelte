@@ -7,6 +7,7 @@
 	import PinnedObjections from '../PinnedObjections.svelte';
 	import StructuredComposer from '../StructuredComposer.svelte';
 	import SubjectProblemCard from '../SubjectProblemCard.svelte';
+	import DecisionDependencyGraphView from '../DecisionDependencyGraphView.svelte';
 	import SubjectRequirementsDrawer, {
 		type SubjectRequirementItem
 	} from '../SubjectRequirementsDrawer.svelte';
@@ -24,9 +25,12 @@
 		Database,
 		Gavel,
 		GitBranch,
+		Network,
 		Sparkles,
 		X
 	} from 'lucide-svelte';
+
+	let isDependencyGraphModalOpen = $state(false);
 
 	let {
 		projectId,
@@ -187,6 +191,33 @@
 			</button>
 		</div>
 
+		{#if isDependencyGraphModalOpen}
+			<div
+				class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Graphe des dépendances entre décisions"
+			>
+				<div class="relative w-full max-w-5xl max-h-[88vh] overflow-y-auto rounded-xl border bg-card p-5 shadow-2xl space-y-3">
+					<div class="flex items-center justify-end">
+						<button
+							type="button"
+							onclick={() => (isDependencyGraphModalOpen = false)}
+							class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+							aria-label="Fermer le graphe"
+						>
+							<X class="h-4 w-4" />
+							<span>Fermer</span>
+						</button>
+					</div>
+					<DecisionDependencyGraphView
+						initialFilterSubjectId={activeSubject?.id}
+						title="Graphe des Dépendances & Chaîne d'Impact"
+					/>
+				</div>
+			</div>
+		{/if}
+
 		{#if openObjections.length > 0}
 			<button
 				type="button"
@@ -303,9 +334,20 @@
 						<GitBranch class="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
 						<span>Chaîne d'impact des décisions ({subjectStatements.length} énoncé(s))</span>
 					</div>
-					<span class="text-[11px] text-muted-foreground">
-						Cliquez sur un énoncé pour inspecter ses dépendances et simuler / déclencher une rétractation en cascade
-					</span>
+					<div class="flex items-center gap-2 flex-wrap">
+						<span class="text-[11px] text-muted-foreground">
+							Cliquez sur un énoncé pour inspecter ses dépendances et simuler / déclencher une rétractation en cascade
+						</span>
+						<button
+							type="button"
+							onclick={() => (isDependencyGraphModalOpen = true)}
+							data-testid="open-subject-dependency-graph-btn"
+							class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-indigo-500/35 bg-indigo-500/10 hover:bg-indigo-500/20 text-[11px] font-semibold text-indigo-800 dark:text-indigo-200 cursor-pointer"
+						>
+							<Network class="h-3 w-3" />
+							<span>Voir le graphe</span>
+						</button>
+					</div>
 				</div>
 				<div class="flex flex-wrap gap-2">
 					{#each subjectStatements as stmt (stmt.id)}
@@ -355,6 +397,33 @@
 						</div>
 					</div>
 				{/if}
+			</div>
+		{/if}
+
+		{#if isDependencyGraphModalOpen}
+			<div
+				class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Graphe des dépendances entre décisions"
+			>
+				<div class="relative w-full max-w-5xl max-h-[88vh] overflow-y-auto rounded-xl border bg-card p-5 shadow-2xl space-y-3">
+					<div class="flex items-center justify-end">
+						<button
+							type="button"
+							onclick={() => (isDependencyGraphModalOpen = false)}
+							class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+							aria-label="Fermer le graphe"
+						>
+							<X class="h-4 w-4" />
+							<span>Fermer</span>
+						</button>
+					</div>
+					<DecisionDependencyGraphView
+						initialFilterSubjectId={activeSubject?.id}
+						title="Graphe des Dépendances & Chaîne d'Impact"
+					/>
+				</div>
 			</div>
 		{/if}
 

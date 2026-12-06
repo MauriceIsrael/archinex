@@ -301,7 +301,7 @@
 				<div class="flex items-center justify-between gap-2 flex-wrap">
 					<div class="flex items-center gap-1.5 font-bold text-foreground">
 						<GitBranch class="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-						<span>Chaîne causale épistémique ({subjectStatements.length} énoncé(s))</span>
+						<span>Chaîne d'impact des décisions ({subjectStatements.length} énoncé(s))</span>
 					</div>
 					<span class="text-[11px] text-muted-foreground">
 						Cliquez sur un énoncé pour inspecter ses dépendances et simuler / déclencher une rétractation en cascade

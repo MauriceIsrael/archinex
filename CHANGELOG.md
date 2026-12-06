@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Hydratation globale projet (`projectWideHydration`)** : Correction de l'erreur Prisma 500 (`Unknown field edpSnapshots on model Subject`) en utilisant `loadPersistedEdpSnapshot(subj.id)` au lieu d'un `include: { edpSnapshots }` inexistant.
+
 - **Performance Docker (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`)** : Découplage du stage `prod-deps` avant `COPY . .` pour mettre en cache `npm ci` et `npm prune`, exclusion de `docs/`, `changelog.d/`, `*.md` et `.worktrees/` dans `.dockerignore`, et invocation directe de `./node_modules/.bin/prisma` / `./node_modules/.bin/tsx` au démarrage.
 
 - **Graphe des Dépendances (`decisionDependencyGraph`, `DecisionDependencyGraphView`)** : Enrichissement du graphe avec les dépendances structurelles inter-sujets (`depends_on_subject_ids`) et les exigences partagées (`requirementRefs`), avec propagation visuelle en rouge sur toute la chaîne des sujets impactés et navigation directe au clic.

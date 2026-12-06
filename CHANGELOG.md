@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Graphe des Dépendances (`decisionDependencyGraph`)** : Prise en compte des champs normalisés `requirement_ids`, `dependent_subject_ids` et `parent_subject_id` de `MaturitySubject` afin de relier effectivement tous les sujets partageant des exigences ou des dépendances structurelles.
+
 - **UI Phase 4 & Phase 5 (`HaRamsFmecaView`)** : Ajout de la vue dédiée d'analyse **RAMS / FMECA (AMDEC) & Haute Disponibilité Multi-Couches** en Phase 5 (`Phase5ConsolidationHub`, matrice complète + réactivité sur le profil Twin) et en résumé compact en Phase 4 (`Phase4RefinementHub`).
 
 - **UX Phase 4 (`projectWideHydration`, `Phase4RefinementHub`)** : Ajout de pointeurs cliquables (`🎯 §X · Sujet →` et `Aller à l'axe`) directement dans l'encart rouge des violations OPA pour ouvrir instantanément le sujet et scroller vers l'axe de refinement en conflit.

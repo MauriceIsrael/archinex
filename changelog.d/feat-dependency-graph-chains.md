@@ -1,0 +1,1 @@
+- **Amélioration du graphe de dépendances (`DecisionDependencyGraphView`)** : propagation transitive amont/aval sur les dépendances inter-sujets lors du filtrage par sujet (`filterSubjectId`), suppression des `subgraph` Mermaid redondants pour les sujets à nœud unique, calcul exact de `antecedentCount` / `dependentCount` et libellés de maturité lisibles (`L0 Brut` à `L5 Scellé`).

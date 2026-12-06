@@ -163,9 +163,9 @@ export function buildDecisionDependencyGraph(
 		}
 	}
 
-	// 3. Filtrage optionnel sur un sujet + son voisinage causal (énoncés + sujets reliés)
+	// 3. Filtrage optionnel sur un sujet + son voisinage causal transitif (énoncés + sujets reliés)
 	let visibleStatements = statements;
-	let visibleSubjects = new Set<string>();
+	const visibleSubjects = new Set<string>();
 	if (options?.filterSubjectId) {
 		const seedIds = new Set(
 			statements.filter((s) => s.subjectId === options.filterSubjectId).map((s) => s.id)
@@ -177,10 +177,52 @@ export function buildDecisionDependencyGraph(
 		}
 		visibleStatements = statements.filter((s) => relatedIds.has(s.id));
 		for (const s of visibleStatements) visibleSubjects.add(s.subjectId);
+
+		// Propagation transitive sur les dépendances structurelles inter-sujets (amont + aval)
+		const subjUpstream = new Map<string, string[]>();
+		const subjDownstream = new Map<string, string[]>();
 		for (const pair of subjectPairs) {
-			if (pair.fromSubj === options.filterSubjectId || pair.toSubj === options.filterSubjectId) {
+			if (pair.kind !== 'subject') continue;
+			const up = subjUpstream.get(pair.toSubj) || [];
+			up.push(pair.fromSubj);
+			subjUpstream.set(pair.toSubj, up);
+			const down = subjDownstream.get(pair.fromSubj) || [];
+			down.push(pair.toSubj);
+			subjDownstream.set(pair.fromSubj, down);
+		}
+		const walkSubjects = (adj: Map<string, string[]>, startId: string) => {
+			const queue = [startId];
+			while (queue.length > 0) {
+				const cur = queue.shift()!;
+				visibleSubjects.add(cur);
+				for (const nxt of adj.get(cur) || []) {
+					if (!visibleSubjects.has(nxt)) {
+						visibleSubjects.add(nxt);
+						queue.push(nxt);
+					}
+				}
+			}
+		};
+		walkSubjects(subjUpstream, options.filterSubjectId);
+		walkSubjects(subjDownstream, options.filterSubjectId);
+		// Inclure aussi les sujets partageant une exigence directe avec le sujet filtré
+		for (const pair of subjectPairs) {
+			if (
+				pair.kind === 'shared_requirement' &&
+				(pair.fromSubj === options.filterSubjectId || pair.toSubj === options.filterSubjectId)
+			) {
 				visibleSubjects.add(pair.fromSubj);
 				visibleSubjects.add(pair.toSubj);
+			}
+		}
+		// Inclure les énoncés des sujets visibles découverts par la chaîne inter-sujets
+		if (visibleSubjects.size > 0) {
+			const expandedStmtIds = new Set(visibleStatements.map((s) => s.id));
+			for (const s of statements) {
+				if (visibleSubjects.has(s.subjectId) && !expandedStmtIds.has(s.id)) {
+					expandedStmtIds.add(s.id);
+					visibleStatements.push(s);
+				}
 			}
 		}
 	} else {
@@ -231,6 +273,8 @@ export function buildDecisionDependencyGraph(
 		const nodeId = `subj:${subj.id}`;
 		const subjectLabel = `${subj.section_ref ? `${subj.section_ref} · ` : ''}${subj.name}`;
 		const isImpacted = retractedSubjectIds.has(subj.id);
+		const upstreamCount = subjectPairs.filter((p) => p.kind === 'subject' && p.toSubj === subj.id).length;
+		const downstreamCount = subjectPairs.filter((p) => p.kind === 'subject' && p.fromSubj === subj.id).length;
 		const subjNode: DecisionDependencyNode = {
 			id: nodeId,
 			mermaidId: `s_${subjNodeIdx++}`,
@@ -242,8 +286,8 @@ export function buildDecisionDependencyGraph(
 			status: isImpacted ? 'contested' : 'active',
 			isRetracted: false,
 			isInRetractedChain: isImpacted,
-			antecedentCount: (subj.depends_on_subject_ids || []).length,
-			dependentCount: 0,
+			antecedentCount: upstreamCount,
+			dependentCount: downstreamCount,
 			isSubjectNode: true
 		};
 		nodes.push(subjNode);
@@ -311,6 +355,25 @@ export function buildDecisionDependencyGraph(
 		bySubject.set(n.subjectId, arr);
 	}
 
+	const maturityLabel = (level: string): string => {
+		switch (level) {
+			case 'L0_raw':
+				return 'L0 Brut';
+			case 'L1_identified':
+				return 'L1 Identifié';
+			case 'L2_decomposed':
+				return 'L2 Décomposé';
+			case 'L3_decided':
+				return 'L3 Tranché';
+			case 'L4_specified':
+				return 'L4 Spécifié';
+			case 'L5_archived':
+				return 'L5 Scellé';
+			default:
+				return level;
+		}
+	};
+
 	const formatNodeLine = (n: DecisionDependencyNode): string => {
 		const statusTag = n.isRetracted
 			? '❌ RÉFUTÉE'
@@ -319,7 +382,7 @@ export function buildDecisionDependencyGraph(
 				: n.status === 'contested' || n.status === 'under_review'
 					? '⚠ CONTESTÉE'
 					: n.isSubjectNode
-						? `📌 ${n.value}`
+						? `📌 ${maturityLabel(n.value)}`
 						: '✓ ACTIVE';
 		const title = sanitizeMermaidLabel(n.label, 38);
 		const val = n.isSubjectNode ? '' : sanitizeMermaidLabel(n.value, 34);
@@ -337,13 +400,17 @@ export function buildDecisionDependencyGraph(
 	if (bySubject.size > 1) {
 		let sgIdx = 0;
 		for (const [, groupNodes] of bySubject) {
-			const sgTitle = sanitizeMermaidLabel(groupNodes[0].subjectLabel, 44);
-			lines.push(`  subgraph sg_${sgIdx}["${sgTitle}"]`);
-			for (const n of groupNodes) {
-				lines.push(formatNodeLine(n));
+			if (groupNodes.length > 1) {
+				const sgTitle = sanitizeMermaidLabel(groupNodes[0].subjectLabel, 44);
+				lines.push(`  subgraph sg_${sgIdx}["${sgTitle}"]`);
+				for (const n of groupNodes) {
+					lines.push(formatNodeLine(n));
+				}
+				lines.push('  end');
+				sgIdx += 1;
+			} else {
+				lines.push(formatNodeLine(groupNodes[0]));
 			}
-			lines.push('  end');
-			sgIdx += 1;
 		}
 	} else {
 		for (const n of nodes) {

@@ -75,7 +75,7 @@ Tout engagement dans Archinex suit un **modèle unique en 6 phases** (5 phases d
 2. **Phase 2 · Délibération** *(Sujet, via Board)* : cadrage, critères/options, débat multi-agents borné, maturité calculée, arbitrage humain opposable (**Porte G3 → `L3_decided`**) et capitalisation vers le Knowledge Hub (**Porte G4**).
 3. **Phase 3 · Rendu HLD** *(Sujet)* : spécification HLD, barrière d'homologation, scellement SHA-256 et projections déterministes (Mermaid, C4X, Structurizr DSL, SysML v2, JSON, Petites Briques, Document Engine).
 4. **Phase 4 · Intention & planification** *(Sujet)* : ontologie KAOS multi-axes, prévisualisation `dry-run` Nautobot *Planned*, EDP, oracles OPA/Rego (avec pointeurs directs vers le sujet/axe en conflit) et analyse RAMS/FMECA.
-5. **Phase 5 · Consolidation & Récap** *(Projet · Design)* : 4 piliers transverses, cartographie 2D Sylva, registre d'emplacements TOGAF, catalogue logique `Base × Overlay × DC`, analyse RAMS / FMECA & HA multi-couches, chaîne de dépendances transitive et manifeste `architecture.lock`.
+5. **Phase 5 · Consolidation & Récap** *(Projet · Design)* : 4 piliers transverses, cartographie 2D Sylva, registre d'emplacements TOGAF (53 axes dont 8 dédiés Dédale v0.73), catalogue logique `Base × Composition × Overlay × DC`, analyse RAMS / FMECA & HA multi-couches, chaîne de dépendances transitive et manifeste `architecture.lock`.
 6. **Phase 6 · Build & Réconciliation** *(Projet · Build/Run)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), détection d'écarts (`DriftFinding`) et résolution humaine tracée (**Remédier**, **Amender**, **Déroger**).
 
 ### Sorties d'Exécution & Documentaires d'Archinex
@@ -223,7 +223,7 @@ npm run verify
 ## 📚 Documentation
 
 - **[Concepts, Parcours 5 Phases & Glossaire (`docs/concepts.md`)](docs/concepts.md)** — point d'entrée recommandé pour un nouveau lecteur.
-- **[Architecture Système (`ARCHITECTURE.md`)](ARCHITECTURE.md)** & **[Contrats Détaillés (`docs/architecture-contracts.md`)](docs/architecture-contracts.md)**.
+- **[Architecture Système (`ARCHITECTURE.md`)](ARCHITECTURE.md)**, **[Contrats Détaillés (`docs/architecture-contracts.md`)](docs/architecture-contracts.md)** & **[Parité Métamodèle Dédale v0.73 (`docs/dedale-v073-model-parity.md`)](docs/dedale-v073-model-parity.md)**.
 - **[Décisions d'Architecture (`docs/adr/README.md`)](docs/adr/README.md)** — ADR-016 à ADR-020.
 - **[Feuille de Route (`docs/roadmap.md`)](docs/roadmap.md)** & **[Métriques Générées (`docs/metrics.md`)](docs/metrics.md)**.
 - **[Guide Utilisateur (`docs/user-guide.md`)](docs/user-guide.md)** & **[Guide Développeur (`docs/developer-guide.md`)](docs/developer-guide.md)**.

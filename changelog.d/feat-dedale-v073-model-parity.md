@@ -6,3 +6,4 @@
   - Ajout de 8 nouveaux axes de refinement orthogonaux dans `TOGAF_REFERENCE_BUILDING_BLOCKS` couvrant tous les nouveaux objets Dédale v0.73.
 - **Tests & Documentation** :
   - Ajout de `tests/unit/dedaleV073Model.test.ts` et de `docs/dedale-v073-model-parity.md`.
+  - Mise à jour de la documentation cœur Archinex (`README.md`, `ARCHITECTURE.md`, `docs/architecture-contracts.md`, `docs/concepts.md`, `docs/user-guide.md`).

@@ -1,0 +1,1 @@
+- **Documentation (`docs/demo-guide.md`)** : Mise à jour complète du guide de démonstration Demolulu Lot 3 (services avec Knowledge Hub, export HLD PDF avec Mermaid headless & vues `diagram-design`, cascade épistémique inter-sujets, ré-arbitrage `DH-21-ECP521` en 1 clic) et ajout d'un **Pitch Exécutif** structuré pour démontrer l'ensemble des 5 phases d'Archinex.

@@ -26,7 +26,7 @@ docker compose logs -f archinex-turbo-init
 Pour réinitialiser l'environnement à l'état initial avant une nouvelle session :
 
 ```bash
-docker compose down -v && docker compose up -d
+docker compose down -v && docker compose up -d --build --remove-orphans
 ```
 
 ### Services démarrés par la stack `archinex-demo-lot3` :
@@ -36,7 +36,8 @@ docker compose down -v && docker compose up -d
 | **IP Flow Manager (UI)** | `http://localhost:15174` | Visualisation des zones de sécurité, politiques et matrice de flux |
 | **IP Flow Manager (API)** | `http://localhost:8001` | Backend FastAPI (`IPFLOW_DEMO_MODE=1`), import ARM 1.6 & synchro Nautobot |
 | **Nautobot 3.x** | `http://localhost:18080` | SSoT réseau (`admin` / `adminpassword`), pré-peuplé par `seed-nautobot.py` |
-| **Document Engine** | `http://localhost:13001` | Compilation des dossiers HLD (DOCX / PDF / HTML) |
+| **LLMOps (Le Hub)** | `http://localhost:18000` | Base de connaissances réglementaire & catalogue d'ontologie |
+| **Document Engine** | `http://localhost:13001` | Compilation des dossiers HLD (DOCX / PDF / Markdown) |
 
 ### Ce qui est pré-chargé automatiquement par `archinex-turbo-init` :
 Le conteneur d'initialisation exécute `prisma db push`, [`scripts/seed-demo.ts`](../scripts/seed-demo.ts) puis `npx tsx scripts/turbo-agent.ts --project-id lulu-avec-options-et-criteres-proposes` :
@@ -63,6 +64,7 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
 
 1. **Archinex — Phase 3 (`rendu`, vue [`HldFragmentView`](../src/lib/components/deliberation/HldFragmentView.svelte))** :
    - Afficher le **fragment HLD complet** du sujet `§14` : chaîne de médiation `ext-mme-lot3-01` → `secgw-lot1-01` → `dea-lot1-01` → `hss-lot1-01`, paramètres cryptographiques du tunnel `tun-ipsec-esp-lot3-secgw1` (`IPsec-ESP-IKEv2` / `AES-256-GCM` / `DH-20-ECP384`), sonde NOC (`probe-noc-s6a-lot3`, `REQ-Lot1-1274`) et contrat SLA (`sla-lot3-hosting-s6a`, `REQ-Lot1-1343`).
+   - Cliquer sur **Exporter HLD (PDF)** pour montrer le livrable compilé par Document Engine avec les diagrammes Mermaid natifs (architecture cible et séquence) et les vues éditoriales `diagram-design` (`TraceableBlockTree`, `DecisionHeatmap`, `DecisionRadar`, `RequirementTraceability`, `CoverageUnitGrid`, `DeploymentSequenceSvg`), sans aucune boîte tronquée.
    - Basculer brièvement sur la vue **Couverture** (`coverage` en Phase 2) pour montrer la traçabilité complète des exigences Lot 1/Lot 3 vers les objets cibles.
 2. **Nautobot (`http://localhost:18080`)** :
    - Montrer le tenant `org-lot3-mno`, le circuit `link-ip-lot3-secgw1` (`100.64.14.0/30`, VLAN `1403`), les équipements avec leurs tags `zone-*` et les propositions IKE/IPsec du tunnel `tun-ipsec-esp-lot3-secgw1`.
@@ -86,7 +88,8 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
 *Objectif : prouver qu'Archinex calcule immédiatement les dépendances impactées et préserve ce qui reste valide.*
 
 1. **Archinex — Phase 2 (`Délibération`) → bloc « Chaîne causale épistémique »** :
-   - Observer immédiatement la **rétropropagation en cascade** sur le sujet `§14` : `tun-ipsec-esp-lot3-secgw1` passe en **`retracted`** (barré en rouge) et les énoncés dépendants (`secgw-lot1-01` puis `sla-lot3-hosting-s6a`) basculent en **`contested`** (alerte ambre), tandis que le reste du cœur 5G Lot 1 reste sain et non invalidé.
+   - Observer immédiatement la **rétropropagation en cascade** sur le sujet `§14` : `tun-ipsec-esp-lot3-secgw1` passe en **`retracted`** (barré en rouge) et les énoncés dépendants (`secgw-lot1-01` puis `sla-lot3-hosting-s6a`) basculent en **`contested`** (alerte ambre).
+   - Juste en dessous, le bandeau **`⚡ Propagation détectée`** liste **tous les sujets connexes à retravailler** (notamment *Gouvernance eSIM SM-DP+, HSM FIPS 140-3 L3 & 4-Yeux* et *Démarcation Inter-Lots sur Réseaux MNO Tiers*) avec leurs niveaux rétrogradés et des boutons cliquables pour y accéder directement, tandis que les sujets indépendants (*Datacentres*, *GNSS*) restent intacts.
 2. **Archinex — Phase 2 (`Couverture`) / Phase 5 ([`Phase5DriftView`](../src/lib/components/deliberation/Phase5DriftView.svelte) & `Graphe d'Impact & Décisions`)** :
    - Montrer l'écart ciblé entre l'intention révisée et l'état précédemment scellé/hydraté.
 
@@ -109,3 +112,27 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
 1. **Zéro dérive documentaire** : le HLD et les diagrammes ([`artifactProjections.ts`](../src/lib/domain/artifactProjections.ts)) sont projetés de manière déterministe depuis les décisions scellées, puis compilés par **Document Engine**.
 2. **Rétropropagation causale & chirurgie d'architecture** : la réfutation d'un énoncé cible uniquement ses dépendants sans invalider les décisions saines du programme.
 3. **Point unique de réconciliation SSoT** : **Nautobot 3.x** porte le réalisé réseau et **IP Flow Manager** vérifie la matrice de flux et les politiques de zones à partir de l'enveloppe ARM 1.6.
+
+---
+
+## 4. Pitch Exécutif : Démontrer Tout Archinex (5–10 min)
+
+### 1. L'accroche (30 s) — Le problème et la promesse
+> *« Dans tout grand programme critique, l'architecture meurt par désynchronisation : les décisions vivent dans des comptes-rendus, l'architecture dans des fichiers Word/Visio figés, et le terrain dans des outils réseau (Nautobot, pare-feu, IPFM). Dès qu'une exigence de sécurité change, personne ne sait exactement ce qui est cassé ni quel document mettre à jour. Archinex remplace ce cycle manuel par un **atelier d'ingénierie de décision exécutable** : de la clause du RFP jusqu'à la SSoT réseau, tout est relié par un graphe causal et compilé sans dérive. »*
+
+### 2. Parcours guidé des 5 Phases d'Archinex (3–4 min)
+| Phase | Ce qu'on montre à l'écran | Message clé pour l'auditoire |
+| :--- | :--- | :--- |
+| **Phase 1 · Appropriation** | Référentiels réglementaires (ANSSI, NIS2, 3GPP) et corpus RFP connectés au **Knowledge Hub (`LLMOps`)**. | Chaque contrainte métier ou réglementaire devient une exigence traçable, jamais un PDF oublié. |
+| **Phase 2 · Délibération** | Tableau de maturité, **Délibération & Cadrage** (arguments, objections `@challenger`, **Chaîne causale épistémique**), **Matrice & Arbitrage**, **Couverture**. | On ne vote pas une solution au hasard : chaque option est scorée, challengée et reliée aux énoncés qui la fondent. |
+| **Phase 3 · Rendu HLD** | Vue fragment HLD + export **Document Engine (PDF/DOCX)** avec schémas Mermaid natifs et vues éditoriales `diagram-design` (`TraceableBlockTree`, `DecisionRadar`, `RequirementTraceability`). | **Zéro dérive documentaire** : le HLD n'est plus rédigé à la main, il est compilé à la demande depuis les décisions arbitrées. |
+| **Phase 4 · Raffinement & Exécution** | Raffinement ontologique multi-axes, validation déterministe par **Oracle OPA/Rego**, scellement `architecture.lock` (SHA-256) et synchronisation vers **Nautobot 3.x** & **IPFM**. | Un contrat d'architecture opposable et vérifiable automatiquement avant même de toucher à la production. |
+| **Phase 5 · Consolidation & Dérive** | Réconciliation continue contre Nautobot (`Phase5DriftView`) : détection d'écarts, dérogations bornées dans le temps ou amendement ciblé. | La boucle est fermée : si le terrain dérive ou si la règle évolue, Archinex le détecte et réaligne l'EDP et le HLD. |
+
+### 3. Le « moment waouh » en direct (3 min — Actes 2 à 4)
+1. **Choc ciblé** : sur `§14`, ouvrir **`tun-ipsec-esp-lot3-secgw1`** dans *Chaîne causale épistémique* → cliquer sur **`Contester et Rétracter l'Énoncé`**.
+2. **Chirurgie d'impact** : montrer le bandeau **`⚡ Propagation détectée`** qui isole uniquement `§14` et les 2 sujets connexes à retravailler (*HSM/PKI* et *Démarcation Lot 3*) sans invalider le reste du cœur 5G.
+3. **Ré-alignement bout-en-bout** : retenir en 1 clic l'option durcie **`DH-21-ECP521`** dans *Matrice & Arbitrage* → ré-exporter le **HLD PDF** mis à jour → ré-hydrater **Nautobot** et **IPFM** sans aucune édition manuelle.
+
+### 4. Phrase de conclusion (30 s)
+> *« Avec Archinex, un changement de politique crypto qui prenait trois semaines d'ateliers et de reprises Word se traite en trois minutes, avec preuve réglementaire OPA, traçabilité complète et synchronisation SSoT garantie. »*

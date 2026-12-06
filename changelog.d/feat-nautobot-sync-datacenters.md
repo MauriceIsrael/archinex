@@ -1,0 +1,1 @@
+- **Synchronisation Nautobot (`nautobotSync`)** : Synchronisation idempotente des Datacenters (`dcim.location` et `dcim.location-type` `Site`) issus de `resolved_components_by_dc` et `nautobot_planned_devices`, et rattachement de chaque serveur planifié à son datacenter cible (fonctionnel y compris sur une instance Nautobot vierge sans Location préalable).

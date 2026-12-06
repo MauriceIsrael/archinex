@@ -95,6 +95,7 @@ export async function syncHydratedInventoryToNautobot(
     prefixesSynced: 0,
     vlansSynced: 0,
     devicesSynced: 0,
+    locationsSynced: 0,
     vpnTunnelsSynced: 0,
     tagsSynced: 0,
     vrfsSynced: 0,
@@ -104,6 +105,7 @@ export async function syncHydratedInventoryToNautobot(
       circuits: `${baseUrl}/circuits/circuits/`,
       tenants: `${baseUrl}/tenancy/tenants/`,
       devices: `${baseUrl}/dcim/devices/`,
+      locations: `${baseUrl}/dcim/locations/`,
       prefixes: `${baseUrl}/ipam/prefixes/`,
       vpnTunnels: `${baseUrl}/vpn/vpn-tunnels/`,
       vrfs: `${baseUrl}/ipam/vrfs/`,
@@ -185,6 +187,7 @@ export async function syncHydratedInventoryToNautobot(
         ? statusPlannedObj.content_types
         : [];
       const requiredStatusTypes = [
+        'dcim.location',
         'dcim.device',
         'dcim.interface',
         'circuits.circuit',
@@ -212,7 +215,7 @@ export async function syncHydratedInventoryToNautobot(
 
     const locationsRes = await nbFetch('/api/dcim/locations/?limit=10', {}, clientOpts);
     const defaultLocation = locationsRes.results?.[0];
-    const defaultLocationId = defaultLocation?.id;
+    let defaultLocationId: string | undefined = defaultLocation?.id ? String(defaultLocation.id) : undefined;
 
     // S'assurer que le LocationType "Site" autorise bien l'attachement des Devices, Terminaisons de Circuits, VLANs et Préfixes
     if (defaultLocation?.location_type?.id) {
@@ -305,6 +308,7 @@ export async function syncHydratedInventoryToNautobot(
             name: pTagName,
             color: '3f51b5',
             content_types: [
+              'dcim.location',
               'dcim.device',
               'ipam.prefix',
               'ipam.vrf',
@@ -328,6 +332,80 @@ export async function syncHydratedInventoryToNautobot(
 
     const withProjectTags = (tags: Array<{ name: string }> = []): Array<{ name: string }> =>
       projectTag ? [...tags, projectTag] : tags;
+
+    // 0bis. Synchronisation idempotente des Datacenters planifiés (dcim.location)
+    const locationIdByDc = new Map<string, string>();
+    const dcCandidates = new Set<string>();
+    for (const dc of Object.keys((hydrated as any).resolved_components_by_dc || {})) {
+      if (dc.trim()) dcCandidates.add(dc.trim());
+    }
+    for (const dev of hydrated.nautobot_planned_devices || []) {
+      const dcRef = String((dev as any).datacenter || (dev as any).site || '').trim();
+      if (dcRef) dcCandidates.add(dcRef);
+    }
+
+    if (dcCandidates.size > 0) {
+      let siteLocationTypeId: string | undefined = defaultLocation?.location_type?.id
+        ? String(defaultLocation.location_type.id)
+        : undefined;
+      if (!siteLocationTypeId) {
+        try {
+          const ltObj = await getOrCreateByQuery(
+            '/api/dcim/location-types/',
+            `name=${encodeURIComponent('Site')}`,
+            {
+              name: 'Site',
+              content_types: [
+                'dcim.device',
+                'circuits.circuittermination',
+                'ipam.vlan',
+                'ipam.prefix',
+                'dcim.rack'
+              ],
+              description: 'Datacenter / Site Archinex'
+            },
+            true,
+            clientOpts
+          );
+          siteLocationTypeId = ltObj?.id ? String(ltObj.id) : undefined;
+        } catch (e: any) {
+          summary.errors.push(`LocationType Site: ${e.message}`);
+        }
+      }
+
+      for (const dcName of dcCandidates) {
+        try {
+          const scopedLocName = scopedNautobotName(dcName, scope, 100);
+          const locPayload: Record<string, unknown> = {
+            name: scopedLocName,
+            status: statusPlanned,
+            description: `Datacenter planifié Archinex (${dcName})`
+          };
+          if (siteLocationTypeId) locPayload.location_type = siteLocationTypeId;
+          const locTags = withProjectTags([]);
+          if (locTags.length > 0) locPayload.tags = locTags;
+
+          const locObj = await getOrCreateByQuery(
+            '/api/dcim/locations/',
+            `name=${encodeURIComponent(scopedLocName)}`,
+            locPayload,
+            true,
+            clientOpts
+          );
+          if (locObj?.id) {
+            const locId = String(locObj.id);
+            locationIdByDc.set(dcName, locId);
+            locationIdByDc.set(scopedLocName, locId);
+            summary.locationsSynced = (summary.locationsSynced ?? 0) + 1;
+            if (!defaultLocationId) {
+              defaultLocationId = locId;
+            }
+          }
+        } catch (e: any) {
+          summary.errors.push(`Location ${dcName}: ${e.message}`);
+        }
+      }
+    }
 
     const rg = hydrated.reconciliation_graph;
     const tenantIdMap = new Map<string, string>();
@@ -969,11 +1047,13 @@ export async function syncHydratedInventoryToNautobot(
           }
 
           const scopedDevName = scopedNautobotName(String(dev.name), scope, 64);
+          const devDc = String((dev as any).datacenter || (dev as any).site || '').trim();
+          const targetLocationId = (devDc && locationIdByDc.get(devDc)) || defaultLocationId;
           const devPayload: Record<string, unknown> = {
             name: scopedDevName,
             device_type: isHpe ? dtDl380.id : dtR750.id,
             role: roleWorker.id,
-            location: defaultLocationId,
+            location: targetLocationId,
             status: statusPlanned,
             comments: isCapacitySizing
               ? `Stade : Planned-Capacity (Dimensionnement RFP — IP/MAC différées au LLD) | Pool Sylva : ${dev.cluster_pool || 'sylva-default'} | Profil : ${dev.dataplane_profile || 'Standard'} | PDU : ${(dev.power_feeds as string[] || []).join(' + ')}`

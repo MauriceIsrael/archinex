@@ -104,7 +104,7 @@ export async function handleHydrateEdp(
 			? `Nautobot injoignable (${nautobotUrl}) — synchronisation SSoT non effectuée (objets planned générés localement uniquement)${ipfmSuffix}.`
 			: syncSummary.errors.length > 0
 				? `Hydratation SSoT partielle dans Nautobot (${syncSummary.devicesSynced} équipement(s), ${syncSummary.errors.length} erreur(s)) : ${syncSummary.errors[0]}${ipfmSuffix}`
-				: `Hydratation SSoT poussée dans Nautobot (${syncSummary.circuitsSynced} circuit(s), ${syncSummary.vpnTunnelsSynced} tunnel(s) VPN, ${syncSummary.tenantsSynced} tenant(s), ${syncSummary.devicesSynced} équipement(s), ${syncSummary.interfacesSynced} interface(s), ${syncSummary.vrfsSynced} VRF(s), ${syncSummary.prefixesSynced} préfixe(s), ${syncSummary.ipAddressesSynced} IP(s), ${syncSummary.tagsSynced} tag(s) zone)${ipfmSuffix} !`;
+				: `Hydratation SSoT poussée dans Nautobot (${syncSummary.locationsSynced ?? 0} datacenter(s), ${syncSummary.circuitsSynced} circuit(s), ${syncSummary.vpnTunnelsSynced} tunnel(s) VPN, ${syncSummary.tenantsSynced} tenant(s), ${syncSummary.devicesSynced} équipement(s), ${syncSummary.interfacesSynced} interface(s), ${syncSummary.vrfsSynced} VRF(s), ${syncSummary.prefixesSynced} préfixe(s), ${syncSummary.ipAddressesSynced} IP(s), ${syncSummary.tagsSynced} tag(s) zone)${ipfmSuffix} !`;
 
 		return {
 			body: {

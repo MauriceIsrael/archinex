@@ -15,7 +15,8 @@
 		FileCode,
 		RefreshCw,
 		ExternalLink,
-		Zap
+		Zap,
+		Loader2
 	} from 'lucide-svelte';
 
 	let {
@@ -41,6 +42,7 @@
 	let activeDriftScenario = $state<string>('reset_clean');
 	let selectedConceptUrn = $state<string>('AUTO');
 	let projectDatacentersCount = $state<number>(2);
+	let isHydratingProject = $state(false);
 	let lastHydrationStatus = $state<{
 		nautobotSynced: boolean;
 		baseUrl?: string;
@@ -179,6 +181,7 @@
 		} catch (err: any) {
 			deliberationStore.logNotification(err.message || 'Erreur réseau', 'warning');
 		} finally {
+			isHydratingProject = false;
 			isActionRunning = false;
 		}
 	}
@@ -186,6 +189,7 @@
 	async function handleHydrateEntireProject() {
 		if (!projectId) return;
 		isActionRunning = true;
+		isHydratingProject = true;
 		try {
 			const res = await fetch(
 				`/api/projects/${encodeURIComponent(projectId)}/edp/hydrate-project`,
@@ -228,6 +232,7 @@
 		} catch (err: any) {
 			deliberationStore.logNotification(err.message || 'Erreur réseau', 'warning');
 		} finally {
+			isHydratingProject = false;
 			isActionRunning = false;
 		}
 	}
@@ -941,11 +946,16 @@
 						disabled={isActionRunning}
 						onclick={handleHydrateEntireProject}
 						data-testid="phase4-hydrate-project-btn"
-						class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+						class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
 						title="Agrège tous les sujets L3/L4 du projet, exécute l'Oracle OPA global et pousse vers Nautobot & IPFM"
 					>
-						<ShieldCheck class="h-3.5 w-3.5" />
-						<span>Hydrater & OPA tout le projet (L3/L4)</span>
+						{#if isHydratingProject}
+							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+							<span>Hydratation & OPA en cours…</span>
+						{:else}
+							<ShieldCheck class="h-3.5 w-3.5" />
+							<span>Hydrater & OPA tout le projet (L3/L4)</span>
+						{/if}
 					</button>
 				</div>
 			</div>

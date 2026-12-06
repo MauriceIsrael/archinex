@@ -222,5 +222,6 @@ describe('syncHydratedInventoryToNautobot — Datacenters (dcim.location)', () =
 		const prefixPost = createdObjects.find((c) => c.url.endsWith('/api/ipam/prefixes/'));
 		expect(prefixPost?.body.status).toBe('status-planned');
 		expect(prefixPost?.body.prefix).toBe('10.16.20.0/24');
+		expect(summary.errors).toEqual([]);
 	});
 });

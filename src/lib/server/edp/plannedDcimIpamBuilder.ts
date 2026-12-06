@@ -156,7 +156,7 @@ export function buildPlannedDcimAndIpamAxes(
         a_interface: 'Ethernet1/49',
         b_device: spineName,
         b_interface: `Ethernet1/${u}`,
-        type: 'smf-single-mode',
+        type: 'smf',
         label: `uplink-${leafName}-to-${spineName}`,
         status: 'Planned'
       });

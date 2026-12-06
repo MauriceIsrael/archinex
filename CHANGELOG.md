@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Graphe des Dépendances (`decisionDependencyGraph`, `DecisionDependencyGraphView`)** : Enrichissement du graphe avec les dépendances structurelles inter-sujets (`depends_on_subject_ids`) et les exigences partagées (`requirementRefs`), avec propagation visuelle en rouge sur toute la chaîne des sujets impactés et navigation directe au clic.
+
 - **Hydratation & Évaluation OPA Globale Projet (`projectWideHydration`, `POST /api/projects/[projectId]/edp/hydrate-project`)** : Agrégation de tous les sujets décidés (`L3_decided` / `L4_specified` / `L5_archived`) du projet, hydratation multi-axes + FMECA + évaluation OPA/Rego consolidée sur l'ensemble du programme, et synchronisation unique vers Nautobot & IPFM depuis la Phase 4 (`Phase4RefinementHub`) et la Phase 5 (`Phase5ConsolidationHub`).
 
 - **Synchronisation Nautobot (`nautobotSync`, `oobVrfReconciliation`)** : Remplacement des Route Distinguishers (`rd`) indexés (`65001:100+zIdx`) par un RD déterministe dérivé du nom de VRF (`deterministicVrfRd`) afin d'éviter les collisions d'unicité `(namespace, rd)` dans Nautobot 3.x entre zones ou projets.

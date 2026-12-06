@@ -1,1 +1,0 @@
-- **Graphe des Dépendances (`decisionDependencyGraph`, `DecisionDependencyGraphView`)** : Enrichissement du graphe avec les dépendances structurelles inter-sujets (`depends_on_subject_ids`) et les exigences partagées (`requirementRefs`), avec propagation visuelle en rouge sur toute la chaîne des sujets impactés et navigation directe au clic.

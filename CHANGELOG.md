@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Documentation (`docs/edp/customization-guide.md`)** : Ajout du guide complet de personnalisation d'Archinex (nomenclature projet, catalogue matériel via `ComponentCatalogEditor`, datacenters/IPAM, granularité `capacity_sizing` vs `lld_allocated`, protection de l'existant `#376` et checklist d'onboarding Infra).
+
 - **IP Flow Manager (`ipfmSync`)** : Enrichissement complet de l'enveloppe ARM 1.6 (`buildArmEnvelopeFromHydrated`) avec la hiérarchie multi-datacenters & racks (`sites`), les équipements réseau & sécurité planifiés (`planned_network_devices` : Spine, Leaf, OOB, Firewall, HSM, Bastion, Storage), les services logiciels transverses (`extended_domains`), les `serviceEndpoints` (`applications` + `access_paths`), et les flux issus de `access_paths`, tout en respectant strictement la clause G2.
 
 - **Refinement & Synchronisation Nautobot (`plannedDcimIpamBuilder`, `nautobotPlannedAxesSync`)** : Ajout complet des 3 axes manquants dans l'inventaire hydraté (`planned_racks`, `planned_network_devices`, `planned_cables`, `planned_ipam_plan`) et synchronisation idempotente vers Nautobot 3.x (`dcim.rack`, `dcim.device` Spine/Leaf/OOB/Firewall/HSM/Bastion/Storage, `dcim.cable`, `ipam.rir`, `ipam.asn`, `ipam.prefix`) avec `status: Planned`.

@@ -1,1 +1,0 @@
-- **Documentation (`docs/edp/customization-guide.md`)** : Ajout du guide complet de personnalisation d'Archinex (nomenclature projet, catalogue matériel via `ComponentCatalogEditor`, datacenters/IPAM, granularité `capacity_sizing` vs `lld_allocated`, protection de l'existant `#376` et checklist d'onboarding Infra).

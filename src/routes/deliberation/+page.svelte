@@ -31,6 +31,8 @@
 		import('$lib/components/deliberation/Phase4RefinementHub.svelte');
 	const loadPhase5ConsolidationHub = () =>
 		import('$lib/components/deliberation/Phase5ConsolidationHub.svelte');
+	const loadPhase6ReconciliationHub = () =>
+		import('$lib/components/deliberation/Phase6ReconciliationHub.svelte');
 	const loadWhyInspector = () =>
 		import('$lib/components/deliberation/WhyInspector.svelte');
 	const loadFreezeSectionDialog = () =>
@@ -78,7 +80,8 @@
 			queryPosture === 'deliberation' ||
 			queryPosture === 'rendu' ||
 			queryPosture === 'refinement' ||
-			queryPosture === 'consolidation'
+			queryPosture === 'consolidation' ||
+			queryPosture === 'reconciliation'
 		) {
 			deliberationStore.setPosture(queryPosture);
 		}
@@ -202,6 +205,16 @@
 		<div class="space-y-4 animate-in fade-in duration-150">
 			{#await loadPhase5ConsolidationHub() then { default: Phase5ConsolidationHub }}
 				<Phase5ConsolidationHub />
+			{/await}
+		</div>
+
+	<!-- ═════════════════════════════════════════════════════════════════════════ -->
+	<!-- PHASE 6 : BUILD, RUN & RÉCONCILIATION TERRAIN (POST-DESIGN)               -->
+	<!-- ═════════════════════════════════════════════════════════════════════════ -->
+	{:else if deliberationStore.activePosture === 'reconciliation'}
+		<div class="space-y-4 animate-in fade-in duration-150">
+			{#await loadPhase6ReconciliationHub() then { default: Phase6ReconciliationHub }}
+				<Phase6ReconciliationHub />
 			{/await}
 		</div>
 	{/if}

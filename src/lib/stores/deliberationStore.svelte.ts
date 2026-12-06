@@ -78,7 +78,8 @@ export type DeliberationPosture =
 	| 'deliberation'
 	| 'rendu'
 	| 'refinement'
-	| 'consolidation';
+	| 'consolidation'
+	| 'reconciliation';
 export type DeliberationViewMode = 'board' | 'conversation' | 'graph' | 'coverage';
 
 class DeliberationStore {

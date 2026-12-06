@@ -6,7 +6,8 @@ export type PhaseId =
 	| 'deliberation'
 	| 'rendu'
 	| 'refinement'
-	| 'consolidation';
+	| 'consolidation'
+	| 'reconciliation';
 
 export type PhaseStatus = 'not_started' | 'in_progress' | 'ready' | 'blocked';
 
@@ -287,13 +288,22 @@ export function computePhaseNavigation(input: PhaseNavigationInput): PhaseNaviga
 		};
 	}
 
+	const reconciliation = makeState(
+		'reconciliation',
+		sealedCount > 0 ? 'ready' : decidedCount > 0 ? 'in_progress' : 'not_started',
+		sealedCount > 0
+			? `Contrat scellé (${sealedCount} sujet(s)) : prêt pour suivi du Build & réconciliation terrain.`
+			: 'Phase post-Design (Build/Run) : pertinente une fois le déploiement engagé et les objets promus Active dans Nautobot.'
+	);
+
 	return {
 		phases: {
 			appropriation,
 			deliberation,
 			rendu,
 			refinement,
-			consolidation
+			consolidation,
+			reconciliation
 		},
 		nextAction
 	};

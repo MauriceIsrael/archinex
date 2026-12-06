@@ -8,6 +8,13 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Correctif de l'erreur lors de l'hydratation globale projet
+- **Hydratation globale (`src/lib/server/edp/projectWideHydration.ts`, `src/routes/api/projects/[projectId]/edp/hydrate-project/+server.ts`)** :
+  - Suppression de l'inclusion Prisma invalide `edpSnapshots` sur `Subject` (remplacée par une requête sur `ExecutableDecisionPackage`), alignement des champs sur le schéma Prisma (`maturityLevel`, `problemStatement`, `options` + `decision.rationale` / `complianceRationale`), et correction de l'appel à `evaluateMultiAxisOracle` (passage direct de `catalog` en 3e argument).
+  - Ajout d'un bloc `try/catch` sur `POST /api/projects/[projectId]/edp/hydrate-project` retournant le message d'erreur explicite en JSON `{ success: false, error }`.
+- **Tests** :
+  - Ajout du test d'intégration `tests/integration/project-wide-hydration.test.ts` couvrant `hydrateAndVerifyProject` sur base SQLite/Prisma réelle.
+
 - **Hydratation globale projet (`projectWideHydration`)** : Correction de l'erreur Prisma 500 (`Unknown field edpSnapshots on model Subject`) en utilisant `loadPersistedEdpSnapshot(subj.id)` au lieu d'un `include: { edpSnapshots }` inexistant.
 
 - **Performance Docker (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`)** : Découplage du stage `prod-deps` avant `COPY . .` pour mettre en cache `npm ci` et `npm prune`, exclusion de `docs/`, `changelog.d/`, `*.md` et `.worktrees/` dans `.dockerignore`, et invocation directe de `./node_modules/.bin/prisma` / `./node_modules/.bin/tsx` au démarrage.

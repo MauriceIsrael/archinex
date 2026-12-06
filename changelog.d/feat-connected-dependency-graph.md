@@ -1,0 +1,1 @@
+- **Graphe des Dépendances (`decisionDependencyGraph`)** : Prise en compte des champs normalisés `requirement_ids`, `dependent_subject_ids` et `parent_subject_id` de `MaturitySubject` afin de relier effectivement tous les sujets partageant des exigences ou des dépendances structurelles.

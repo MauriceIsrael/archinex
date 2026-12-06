@@ -224,4 +224,14 @@ describe('syncHydratedInventoryToNautobot — Datacenters (dcim.location)', () =
 		expect(prefixPost?.body.prefix).toBe('10.16.20.0/24');
 		expect(summary.errors).toEqual([]);
 	});
+
+	it('attribue un RD déterministe et distinct par VRF de zone pour éviter les collisions (namespace, rd) dans Nautobot', async () => {
+		const { deterministicVrfRd } = await import('$lib/server/edp/oobVrfReconciliation');
+		const rd1 = deterministicVrfRd(65001, 'proj-a--vrf-wallix_pam');
+		const rd2 = deterministicVrfRd(65001, 'proj-a--vrf-core');
+		expect(rd1).toMatch(/^65001:\d+$/);
+		expect(rd2).toMatch(/^65001:\d+$/);
+		expect(rd1).not.toBe(rd2);
+		expect(deterministicVrfRd(65001, 'proj-a--vrf-wallix_pam')).toBe(rd1);
+	});
 });

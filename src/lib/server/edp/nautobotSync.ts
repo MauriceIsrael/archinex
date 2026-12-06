@@ -6,6 +6,7 @@ import {
 import type { MultiAxisHydratedInventory } from './refinementCoverage.js';
 import {
   buildOobVrfPayload,
+  deterministicVrfRd,
   planOobVrfEntries,
   resolvePlannedInterfaceVrfId
 } from './oobVrfReconciliation.js';
@@ -530,7 +531,7 @@ export async function syncHydratedInventoryToNautobot(
       try {
         const vrfPayload: Record<string, unknown> = {
           name: vrfName,
-          rd: `65001:${100 + zIdx}`,
+          rd: deterministicVrfRd(65001, vrfName),
           description: `VRF Zone ${zoneId} | Isolation : ${zone.isolation_level || 'strict'} | Bastion : ${zone.bastion_required ? 'requis' : 'direct'}`
         };
         if (defaultNamespaceId) vrfPayload.namespace = defaultNamespaceId;

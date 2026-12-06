@@ -1,0 +1,1 @@
+- **Synchronisation Nautobot (`nautobotSync`, `oobVrfReconciliation`)** : Remplacement des Route Distinguishers (`rd`) indexés (`65001:100+zIdx`) par un RD déterministe dérivé du nom de VRF (`deterministicVrfRd`) afin d'éviter les collisions d'unicité `(namespace, rd)` dans Nautobot 3.x entre zones ou projets.

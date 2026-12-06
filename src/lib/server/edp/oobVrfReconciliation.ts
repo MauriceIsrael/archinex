@@ -150,6 +150,16 @@ function extractRefName(raw: unknown, scope?: string): string {
 /**
  * Dérive les spécifications de VRF OOB planifiées à partir de `hydrated.oob_segments`.
  */
+export function deterministicVrfRd(asnPrefix: number, uniqueKey: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < uniqueKey.length; i++) {
+    hash ^= uniqueKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const nn = 1000 + (hash % 64000);
+  return `${asnPrefix}:${nn}`;
+}
+
 export function planOobVrfEntries(hydrated: MultiAxisHydratedInventory): PlannedOobVrfSpec[] {
   const segments = Array.isArray(hydrated.oob_segments) ? hydrated.oob_segments : [];
   const seen = new Set<string>();
@@ -163,7 +173,7 @@ export function planOobVrfEntries(hydrated: MultiAxisHydratedInventory): Planned
     specs.push({
       logicalName: vrfName,
       description: `VRF OOB dédiée (${String(seg.name || vrfName)}) | DHCP isolé : ${seg.dhcp_isolated ? 'oui' : 'non'}`,
-      rd: `65002:${100 + idx}`,
+      rd: deterministicVrfRd(65002, vrfName),
       isPrimary: idx === 0
     });
   }
@@ -216,7 +226,7 @@ export function resolvePlannedInterfaceVrfId(
     if (declaredVrf && oobVrfIdMap.has(declaredVrf)) {
       return oobVrfIdMap.get(declaredVrf);
     }
-    if (!declaredVrf && oobVrfIdMap.size > 0) {
+    if (oobVrfIdMap.size > 0) {
       return oobVrfIdMap.values().next().value;
     }
     return undefined;

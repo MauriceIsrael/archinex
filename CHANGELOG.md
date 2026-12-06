@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Hydratation & Évaluation OPA Globale Projet (`projectWideHydration`, `POST /api/projects/[projectId]/edp/hydrate-project`)** : Agrégation de tous les sujets décidés (`L3_decided` / `L4_specified` / `L5_archived`) du projet, hydratation multi-axes + FMECA + évaluation OPA/Rego consolidée sur l'ensemble du programme, et synchronisation unique vers Nautobot & IPFM depuis la Phase 4 (`Phase4RefinementHub`) et la Phase 5 (`Phase5ConsolidationHub`).
+
 - **Synchronisation Nautobot (`nautobotSync`, `oobVrfReconciliation`)** : Remplacement des Route Distinguishers (`rd`) indexés (`65001:100+zIdx`) par un RD déterministe dérivé du nom de VRF (`deterministicVrfRd`) afin d'éviter les collisions d'unicité `(namespace, rd)` dans Nautobot 3.x entre zones ou projets.
 
 - **Docker (`Dockerfile`)** : Embarquement du binaire statique officiel **OPA** (`openpolicyagent/opa:1.4.2-static` → `/usr/local/bin/opa`) et copie des politiques Rego (`edp/policies/*.rego`) dans l'image de production `runner` afin de rendre l'Oracle OPA multi-axes opérationnel dans les conteneurs.

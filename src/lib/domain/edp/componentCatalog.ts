@@ -1,12 +1,53 @@
 /**
- * Catalogue de Composants Logiques & Modèle Terrain (Lot 1 — Issue #283).
+ * Catalogue de Composants Logiques & Modèle Terrain (Lot 1 — Issue #283, parité Dédale v0.73 — Epic #529).
  *
  * Sépare strictement :
  * - L'Ontologie Archinex (connaissance normative, clauses, règles OPA),
- * - Les Catalogues de Valeurs admises (environments, datacenters, zones, nic-classes, tiers, functional-domains),
+ * - Les Catalogues de Valeurs admises (environments, datacenters, zones, nic-classes, tiers, functional-domains, network-domains, locations),
  * - Les Composants Logiques (Base agnostique de l'environnement : Component -> Module -> Instance),
- * - Les Overlays d'Environnement & Datacenter (substitutions param.* permettant le What-If 2 vs 3 DCs).
+ * - Les Overlays d'Environnement & Datacenter (Composition Map `EnvironmentComposition` + Bindings `EnvironmentOverlay`).
  */
+
+import type {
+	AppDeploymentSpec,
+	ApplianceClusterSpec,
+	AvailabilityGroupSpec,
+	AvailabilityZoneSpec,
+	BreakGlassWindowSpec,
+	CableLinkSpec,
+	ChaosExperimentSpec,
+	ClusterTopologySpec,
+	ComponentBlueprint,
+	ComponentRamsSpec,
+	ComponentSynthesisConfig,
+	DocumentationSpec,
+	EnvironmentComposition,
+	HardwareAssetSpec,
+	HeadroomMetricSpec,
+	HopDeviceSpec,
+	HsmPartitionSpec,
+	LicenseSpec,
+	LocationSiteCatalogEntry,
+	ManagementZoneSpec,
+	ManifestIncludeSpec,
+	MixedFleetSpec,
+	NatPatEntrySpec,
+	NetworkDomainCatalogEntry,
+	NetworkDomainName,
+	NpbDeviceSpec,
+	PamSessionPolicySpec,
+	PhysicalSlotSpec,
+	PlanBatchSpec,
+	ProcedureVerificationSpec,
+	ServiceOfferSpec,
+	SrlgSpec,
+	SynthesisRuleSpec,
+	TapDeviceSpec,
+	TrustAnchorSpec,
+	WdmGridSpec
+} from './dedaleV073Model.js';
+
+export * from './dedaleV073Model.js';
 
 export type EntityLifecycleStatus = 'planned' | 'active' | 'staged' | 'inactive';
 export type ComponentClass = 'infrastructure' | 'business' | 'external' | 'domain-functional' | 'domain-technical';
@@ -114,6 +155,14 @@ export interface ValueCatalogs {
   firewalls?: FirewallCatalogEntry[];
   certificateProfiles?: CertificateProfileCatalogEntry[];
   drivers?: DriverCatalogEntry[];
+  /** Catalogues Dédale v0.73 (§3.2.3, §3.2.9, §3.3.4, §3.22, §4.10) */
+  networkDomains?: NetworkDomainCatalogEntry[];
+  locations?: LocationSiteCatalogEntry[];
+  availabilityZones?: AvailabilityZoneSpec[];
+  wdmGrids?: WdmGridSpec[];
+  synthesisRules?: SynthesisRuleSpec[];
+  serviceOffers?: ServiceOfferSpec[];
+  managementZone?: ManagementZoneSpec;
 }
 
 export interface IpAllocationSpec {
@@ -156,6 +205,12 @@ export interface VrfSpec {
   domain: string;
   tenantRef?: string;
   fabric?: VrfFabricSpec;
+  /** Dédale v0.73 : VRF standard ou transit (aucun workload autorisé, §3.2.3 rule 6) */
+  type?: 'standard' | 'transit';
+  /** Domaine réseau fonctionnel (`catalogs/network-domains.yaml`, §3.2.3 rule 5) */
+  networkDomain?: NetworkDomainName;
+  /** Domaine DNS bijectif (1 VRF = 1 domaine DNS, §3.2.3 rule 9) */
+  dnsDomain?: string;
 }
 
 export interface ExplicitRouteSpec {
@@ -271,6 +326,9 @@ export interface ModulePlacementSpec {
   requiredDataplane: 'sriov-dpdk' | 'standard-nis2' | 'dmz-isolated';
   zone: string;
   pool?: string;
+  /** Dédale v0.73 : groupe de disponibilité & flotte mixte (§3.3 rule 8, §3.3.0) */
+  availabilityGroup?: AvailabilityGroupSpec;
+  mixedFleet?: MixedFleetSpec;
 }
 
 export interface ModuleStorageMountSpec {
@@ -540,6 +598,11 @@ export interface FirewallRuleSpec {
   category?: 'explicit' | 'auto-generated';
   generatedBy?: string;
   generatedFrom?: string;
+  /** Dédale v0.73 : invariant #4 — origines autorisées, traversées `via` et provenance de synthèse (§3.5 / §4.10) */
+  acceptedOrigins?: string[];
+  via?: string[];
+  derived?: boolean;
+  provenance?: string;
 }
 
 export interface LogicalFlowSegment {
@@ -580,6 +643,8 @@ export interface LogicalComponent {
     name: string;
     displayName: string;
     tenant: string;
+    /** Alias canonique Dédale v0.73 pour l'isolation par composant (§5) */
+    componentTenant?: string;
     external: boolean;
     functionalDomain: string;
     editor: string;
@@ -653,6 +718,26 @@ export interface LogicalComponent {
     lifecycle?: LifecycleSpec;
     logicalInterfaces?: LogicalInterfaceSpec[];
     useCases?: UseCaseSpec[];
+    /** Extensions Dédale v0.73 (§3.5–§4.10, §8.11–§8.14, §10.1) */
+    include?: ManifestIncludeSpec[];
+    synthesis?: ComponentSynthesisConfig;
+    rams?: ComponentRamsSpec;
+    procedures?: ProcedureVerificationSpec[];
+    appDeployments?: AppDeploymentSpec[];
+    serviceOffers?: ServiceOfferSpec[];
+    licenses?: LicenseSpec[];
+    planBatches?: PlanBatchSpec[];
+    applianceClusters?: ApplianceClusterSpec[];
+    clusterTopologies?: ClusterTopologySpec[];
+    hopDevices?: HopDeviceSpec[];
+    natEntries?: NatPatEntrySpec[];
+    trustAnchors?: TrustAnchorSpec[];
+    hsmPartitions?: HsmPartitionSpec[];
+    pamPolicy?: PamSessionPolicySpec;
+    breakGlassWindows?: BreakGlassWindowSpec[];
+    chaosExperiments?: ChaosExperimentSpec[];
+    physicalSlots?: PhysicalSlotSpec[];
+    headroom?: HeadroomMetricSpec[];
   };
 }
 
@@ -680,6 +765,15 @@ export interface ComponentCatalogBundle {
   catalogs: ValueCatalogs;
   components: LogicalComponent[];
   overlays: EnvironmentOverlay[];
+  /** Extensions Dédale v0.73 : compositions par environnement, blueprints, inventaire matériel/transport, synthèse & docs */
+  compositions?: EnvironmentComposition[];
+  blueprints?: ComponentBlueprint[];
+  hardwareAssets?: HardwareAssetSpec[];
+  srlgs?: SrlgSpec[];
+  transportLinks?: CableLinkSpec[];
+  taps?: TapDeviceSpec[];
+  npbs?: NpbDeviceSpec[];
+  documentations?: DocumentationSpec[];
 }
 
 export interface BaseLintIssue {
@@ -737,6 +831,19 @@ export const DEFAULT_VALUE_CATALOGS: ValueCatalogs = {
     { name: 'dc3', region: 'eu-west-2', failureDomain: 'az-lyon-est', drRole: 'tertiary' }
   ],
   zones: ['dmz', 'app', 'data', 'admin', 'events'],
+  networkDomains: [
+    { name: 'user', description: 'Accès et trafic usagers / terminaux', subdomains: ['user-access', 'user-apn'] },
+    { name: 'application', description: 'Services métier et APIs applicatives', subdomains: ['app-core', 'app-api'] },
+    { name: 'infrastructure', description: 'Socle réseau, stockage, compute et transport', subdomains: ['infra-fabric', 'infra-storage'] },
+    { name: 'devsecops', description: 'Chaîne CI/CD, registres, SAS et dépôts globaux', subdomains: ['cicd', 'supply-chain'] },
+    { name: 'supervision', description: 'Télémétrie, SIEM, sondes et supervision', subdomains: ['monitoring', 'siem'] },
+    { name: 'admin', description: 'Administration dédiée, bastion PAM et OOB', subdomains: ['oam-bastion', 'oob-hardware'] }
+  ],
+  locations: [
+    { name: 'dc1', label: 'Paris Nord', region: 'eu-west-1', rooms: ['room-a', 'room-b'] },
+    { name: 'dc2', label: 'Paris Sud', region: 'eu-west-1', rooms: ['room-a', 'room-b'] },
+    { name: 'dc3', label: 'Lyon Est', region: 'eu-west-2', rooms: ['room-a'] }
+  ],
   nicClasses: ['admin', 'business', 'events', 'internal', 'storage', 'backup', 'oob'],
   nicSubClasses: ['trusted', 'untrusted', 'sync'],
   storageTiers: [

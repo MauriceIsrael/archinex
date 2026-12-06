@@ -658,6 +658,103 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		logicalComponentName: 'mdm-emm',
 		rationale: 'Garantit le déploiement contrôlé par vagues des correctifs OS/applicatifs avec signature cryptographique et retour arrière A/B.',
 		keywords: ['ota', 'mise a jour ota', 'fota', 'patch management', 'rollback', 'a/b partition', 'fenetre de maintenance', 'conformite terminal', 'posture terminal']
+	},
+	// --- 8. Parité Dédale / IMP v0.73 (Epic #529) — 8 nouveaux axes de refinement ---
+	{
+		id: 'environment-composition',
+		title: 'Composition d’Environnement, Split Bindings & Blueprints Paramétrés',
+		togafDomain: 'platform-compute',
+		documentEngineLayer: 'infrastructure',
+		defaultDecisionType: 'type1_deliberate',
+		axisUrn: 'urn:archinex:ontology:axis:environment_composition',
+		defaultLeafUrn: 'urn:archinex:ontology:platform:composition:split_map_bindings',
+		logicalComponentName: 'rancher-platform',
+		rationale: 'Sépare strictement le WHAT (EnvironmentComposition : composants, instances, contrats actifs, statut) des VALUES (EnvironmentOverlay bindings) et formalise les ComponentBlueprints.',
+		keywords: ['environmentcomposition', 'composition map', 'bindings', 'componentblueprint', 'blueprint', 'promotion-diff', 'staged', 'componenttenant']
+	},
+	{
+		id: 'synthesis-governance',
+		title: 'Synthèse de Manifestes Dérivés (HESTIA) & Variances Déclarées',
+		togafDomain: 'security-trust',
+		documentEngineLayer: 'component',
+		defaultDecisionType: 'type2_default_ratify',
+		axisUrn: 'urn:archinex:ontology:axis:synthesis_governance',
+		defaultLeafUrn: 'urn:archinex:ontology:security:synthesis:hestia_declared_variance',
+		logicalComponentName: 'platform-policy-engine',
+		rationale: 'Génère de façon traçable les obligations universelles (NTP, DNS, SIEM, AV, backup) via SynthesisRule et encadre toute dérogation par une variance motivée, approuvée et expirante.',
+		keywords: ['synthesisrule', 'hestia', 'derived manifest', 'manifeste derive', 'declared variance', 'variance declaree', 'desengagement', 'override forbidden']
+	},
+	{
+		id: 'site-hardware-inventory',
+		title: 'Inventaire Matériel de Site (HardwareAsset, Racks, AZs, Claims/Slices)',
+		togafDomain: 'facilities-sovereignty',
+		documentEngineLayer: 'iaas',
+		defaultDecisionType: 'type2_default_ratify',
+		axisUrn: 'urn:archinex:ontology:axis:site_hardware_inventory',
+		defaultLeafUrn: 'urn:archinex:ontology:facilities:hardware:site_asset_claims_az',
+		logicalComponentName: 'nautobot-cmdb',
+		rationale: 'Dissocie l’inventaire physique de site (HardwareAsset, Rack, LocationCatalog, power.feeds A/B, AvailabilityZone control/data) des revendications d’environnements (Claim/Slice) et de l’anti-affinité de racks.',
+		keywords: ['hardwareasset', 'rack', 'location catalog', 'availability zone', 'availabilitygroup', 'claim', 'slice', 'power feeds', 'rack anti-affinity', 'participation environments']
+	},
+	{
+		id: 'physical-transport-optical',
+		title: 'Couche Transport Physique, Optique WDM, SRLG & Visibilité (TAP/NPB)',
+		togafDomain: 'network-connectivity',
+		documentEngineLayer: 'iaas',
+		defaultDecisionType: 'type1_deliberate',
+		axisUrn: 'urn:archinex:ontology:axis:physical_transport_optical',
+		defaultLeafUrn: 'urn:archinex:ontology:network:transport:wdm_srlg_tap_npb',
+		logicalComponentName: 'ip-fabric',
+		rationale: 'Modélise les risques partagés physiques (SRLG), les grilles optiques WDM, la protection de câbles (backupOf), l’index inverse carriedBy, et la chaîne de sondes inline TAP / Network Packet Broker.',
+		keywords: ['srlg', 'wdm', 'lambda', 'backupof', 'carriedby', 'tap', 'npb', 'network packet broker', 'fibre', 'cablage', 'transport optique']
+	},
+	{
+		id: 'cluster-ha-topology',
+		title: 'Topologies HA de Clusters (ApplianceCluster, Stretched, Twin & Mixed Fleet)',
+		togafDomain: 'platform-compute',
+		documentEngineLayer: 'infrastructure',
+		defaultDecisionType: 'type1_deliberate',
+		axisUrn: 'urn:archinex:ontology:axis:cluster_ha_topology',
+		defaultLeafUrn: 'urn:archinex:ontology:platform:cluster:ha_topologies',
+		logicalComponentName: 'rancher-platform',
+		rationale: 'Unifie la redondance matérielle stateful (ApplianceCluster HSM/FW/MC-LAG/Storage), les clusters étendus à quorum validé (stretched), les clusters jumeaux (siblingOf) et les flottes mixtes (mixedReplicas).',
+		keywords: ['appliancecluster', 'appliance cluster', 'stretched cluster', 'twin cluster', 'siblingof', 'mixed fleet', 'mixedreplicas', 'mc-lag', 'quorum etcd']
+	},
+	{
+		id: 'network-domains-crossing',
+		title: 'Domaines Réseau, Transit VRF, Hop Devices, Landing Zone & NAT/PAT',
+		togafDomain: 'network-connectivity',
+		documentEngineLayer: 'infrastructure',
+		defaultDecisionType: 'type1_deliberate',
+		axisUrn: 'urn:archinex:ontology:axis:network_domains_crossing',
+		defaultLeafUrn: 'urn:archinex:ontology:network:domains:transit_hop_nat_accepted_origins',
+		logicalComponentName: 'fw-interzone',
+		rationale: 'Impose les 6 domaines réseau fonctionnels, la bijection 1 VRF = 1 domaine DNS, les Transit VRFs vides de workloads, les Hop Devices (via), la Landing Zone transverse, le NAT/PAT détenu et les acceptedOrigins.',
+		keywords: ['networkdomain', 'network domain', 'transit vrf', 'hop device', 'landing zone', 'management zone', 'global repository', 'acceptedorigins', 'nat', 'pat', 'dnat']
+	},
+	{
+		id: 'capacity-licensing-batch',
+		title: 'Offres de Service, Licences, Headroom N+1, Plan Batch & Contrats de Valeurs',
+		togafDomain: 'operations-observability',
+		documentEngineLayer: 'component',
+		defaultDecisionType: 'type2_default_ratify',
+		axisUrn: 'urn:archinex:ontology:axis:capacity_licensing_batch',
+		defaultLeafUrn: 'urn:archinex:ontology:ops:governance:service_offer_license_headroom_batch',
+		logicalComponentName: 'platform-governance',
+		rationale: 'Gouverne les contrats consommateurs (ServiceOffer), l’inventaire unifié d’expiration (License), les réserves de capacité bloquantes (Headroom N+1), la planification récurrente (PlanBatch) et AppDeployment/ValuesContract.',
+		keywords: ['serviceoffer', 'service offer', 'license', 'licence', 'headroom', 'plan batch', 'planbatch', 'blackout', 'appdeployment', 'values contract', 'modelvalues']
+	},
+	{
+		id: 'procedure-e2e-verification',
+		title: 'Vérification de Procédures E2E, Ancres de Confiance, Partitions HSM & Break-Glass',
+		togafDomain: 'security-trust',
+		documentEngineLayer: 'component',
+		defaultDecisionType: 'type2_default_ratify',
+		axisUrn: 'urn:archinex:ontology:axis:procedure_e2e_verification',
+		defaultLeafUrn: 'urn:archinex:ontology:security:verification:procedure_trust_hsm_breakglass',
+		logicalComponentName: 'hsm-appliance',
+		rationale: 'Formalise les chaînes de flux E2E vérifiées (ProcedureVerification), les TrustAnchors, la topologie HSM à 3 partitions (Identity/Secrets/Execution), les fenêtres Break-Glass auditées et les fenêtres soak/wait-status.',
+		keywords: ['procedureverification', 'procedure verification', 'trustanchor', 'trust anchor', 'hsm partition', 'break-glass', 'breakglass', 'soak', 'wait-status', 'availabilityclass', 'redundancymode']
 	}
 ];
 

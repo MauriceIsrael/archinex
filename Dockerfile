@@ -1,26 +1,23 @@
-# ── Stage 1: Build ────────────────────────────────────────────────────────────
-FROM node:22-alpine AS builder
-
+# ── Stage 1a: Dependencies (cached unless package*.json changes) ─────────────
+FROM node:22-alpine AS deps
 WORKDIR /app
-
-# Install build dependencies for native modules (better-sqlite3)
 RUN apk add --no-cache python3 make g++
-
 COPY package*.json ./
 COPY scripts/patch-adapter-node.mjs ./scripts/
 RUN npm ci --legacy-peer-deps
 
-COPY . .
+# ── Stage 1b: Production Dependencies (cached independently of src/) ─────────
+FROM deps AS prod-deps
+RUN npm prune --omit=dev --legacy-peer-deps
 
-# Generate Prisma Client & Build SvelteKit application
+# ── Stage 1c: Build ───────────────────────────────────────────────────────────
+FROM deps AS builder
+COPY . .
 ENV DATABASE_URL="file:/app/prisma/dev.db"
-RUN npx svelte-kit sync && npx prisma generate
+RUN ./node_modules/.bin/svelte-kit sync && ./node_modules/.bin/prisma generate
 RUN npm run build
 
-FROM builder AS prod-deps
-RUN npm prune --production --legacy-peer-deps
-
-# ── Stage 2: Production Runner ─────────────────────────────────────────────────
+# ── Stage 2: Production Runner ────────────────────────────────────────────────
 FROM node:22-alpine AS runner
 
 WORKDIR /app

@@ -1,1 +1,0 @@
-- **UX Phase 4 (`projectWideHydration`, `Phase4RefinementHub`)** : Ajout de pointeurs cliquables (`🎯 §X · Sujet →` et `Aller à l'axe`) directement dans l'encart rouge des violations OPA pour ouvrir instantanément le sujet et scroller vers l'axe de refinement en conflit.

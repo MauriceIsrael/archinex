@@ -107,4 +107,37 @@ describe('buildDecisionDependencyGraph', () => {
 		expect(graph.edges.some((e) => e.edgeKind === 'shared_requirement')).toBe(true);
 		expect(graph.mermaidCode).toContain('exigence commune');
 	});
+
+	it('lit requirement_ids, dependent_subject_ids et parent_subject_id normalisés par maturityBoard', () => {
+		const subjectsFromStore = [
+			{
+				id: 'subj-1',
+				section_ref: '§1',
+				name: 'Socle',
+				level: 'L3_decided',
+				requirement_ids: ['REQ-99'],
+				dependent_subject_ids: ['subj-2']
+			},
+			{
+				id: 'subj-2',
+				section_ref: '§2',
+				name: 'Réseau',
+				level: 'L3_decided',
+				dependent_subject_ids: []
+			},
+			{
+				id: 'subj-3',
+				section_ref: '§3',
+				name: 'Gouvernance',
+				level: 'L2_decomposed',
+				requirement_ids: ['REQ-99'],
+				dependent_subject_ids: []
+			}
+		] as unknown as MaturitySubject[];
+
+		const graph = buildDecisionDependencyGraph([], subjectsFromStore);
+		expect(graph.nodes).toHaveLength(3);
+		expect(graph.edges.some((e) => e.edgeKind === 'subject')).toBe(true);
+		expect(graph.edges.some((e) => e.edgeKind === 'shared_requirement')).toBe(true);
+	});
 });

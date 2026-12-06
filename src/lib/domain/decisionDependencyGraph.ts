@@ -47,6 +47,7 @@ function sanitizeMermaidLabel(raw: string, maxLen = 46): string {
 
 function extractRequirementRefs(subj: MaturitySubject): string[] {
 	const raw =
+		subj.requirement_ids ??
 		(subj as any).requirementRefs ??
 		(subj as any).requirement_refs ??
 		(subj as any).coveredRequirementIds ??
@@ -108,6 +109,21 @@ export function buildDecisionDependencyGraph(
 			if (!seenPairKey.has(key)) {
 				seenPairKey.add(key);
 				subjectPairs.push({ fromSubj: depId, toSubj: subj.id, kind: 'subject' });
+			}
+		}
+		for (const childId of subj.dependent_subject_ids || []) {
+			if (!subjectMap.has(childId) || childId === subj.id) continue;
+			const key = `${subj.id}->${childId}`;
+			if (!seenPairKey.has(key)) {
+				seenPairKey.add(key);
+				subjectPairs.push({ fromSubj: subj.id, toSubj: childId, kind: 'subject' });
+			}
+		}
+		if (subj.parent_subject_id && subjectMap.has(subj.parent_subject_id) && subj.parent_subject_id !== subj.id) {
+			const key = `${subj.parent_subject_id}->${subj.id}`;
+			if (!seenPairKey.has(key)) {
+				seenPairKey.add(key);
+				subjectPairs.push({ fromSubj: subj.parent_subject_id, toSubj: subj.id, kind: 'subject' });
 			}
 		}
 	}

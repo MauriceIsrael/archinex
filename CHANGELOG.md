@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Mise à jour de la documentation (`README.md`, `ARCHITECTURE.md`, `docs/concepts.md`, `docs/user-guide.md`)** : alignement sur le parcours en **6 phases** (séparation Phase 5 *Consolidation & Récap Design* et Phase 6 *Build & Réconciliation*), documentation de l'analyse **RAMS / FMECA & HA multi-couches**, de la **chaîne de dépendances transitive**, et synthèse des **sorties d'Archinex** (IPFM ARM 1.6, Nautobot 3.x `Planned`, Sylva GitOps `HelmRelease`/FluxCD et HLD).
+
 - **Amélioration du graphe de dépendances (`DecisionDependencyGraphView`)** : propagation transitive amont/aval sur les dépendances inter-sujets lors du filtrage par sujet (`filterSubjectId`), suppression des `subgraph` Mermaid redondants pour les sujets à nœud unique, calcul exact de `antecedentCount` / `dependentCount` et libellés de maturité lisibles (`L0 Brut` à `L5 Scellé`).
 
 - **Graphe des Dépendances (`decisionDependencyGraph`)** : Prise en compte des champs normalisés `requirement_ids`, `dependent_subject_ids` et `parent_subject_id` de `MaturitySubject` afin de relier effectivement tous les sujets partageant des exigences ou des dépendances structurelles.

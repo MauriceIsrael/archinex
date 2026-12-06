@@ -139,5 +139,23 @@ describe('buildDecisionDependencyGraph', () => {
 		expect(graph.nodes).toHaveLength(3);
 		expect(graph.edges.some((e) => e.edgeKind === 'subject')).toBe(true);
 		expect(graph.edges.some((e) => e.edgeKind === 'shared_requirement')).toBe(true);
+		expect(graph.mermaidCode).not.toContain('subgraph sg_');
+		expect(graph.mermaidCode).toContain('L2 Décomposé');
+	});
+
+	it('propage transitivement amont/aval sur subjectPairs quand filterSubjectId est actif', () => {
+		const chainSubjects = [
+			{ id: 'subj-1', section_ref: '§1', name: 'Racine', level: 'L3_decided', dependent_subject_ids: [] },
+			{ id: 'subj-2', section_ref: '§2', name: 'Pivot', level: 'L2_decomposed', depends_on_subject_ids: ['subj-1'], dependent_subject_ids: [] },
+			{ id: 'subj-3', section_ref: '§3', name: 'Feuille', level: 'L1_identified', depends_on_subject_ids: ['subj-2'], dependent_subject_ids: [] },
+			{ id: 'subj-4', section_ref: '§4', name: 'Isolé', level: 'L0_raw', dependent_subject_ids: [] }
+		] as unknown as MaturitySubject[];
+
+		const graph = buildDecisionDependencyGraph([], chainSubjects, { filterSubjectId: 'subj-1' });
+		expect(graph.nodes.map((n) => n.subjectId).sort()).toEqual(['subj-1', 'subj-2', 'subj-3']);
+		expect(graph.edges).toHaveLength(2);
+		const pivot = graph.nodes.find((n) => n.subjectId === 'subj-2');
+		expect(pivot?.antecedentCount).toBe(1);
+		expect(pivot?.dependentCount).toBe(1);
 	});
 });

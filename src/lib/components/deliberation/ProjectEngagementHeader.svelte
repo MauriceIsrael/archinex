@@ -109,7 +109,7 @@
 	});
 
 	function openDriftView() {
-		deliberationStore.setPosture('consolidation');
+		deliberationStore.setPosture('reconciliation');
 		if (typeof document !== 'undefined') {
 			setTimeout(() => {
 				document
@@ -163,6 +163,10 @@
 		deliberationStore.setPosture('consolidation');
 	}
 
+	function openProjectReconciliation() {
+		deliberationStore.setPosture('reconciliation');
+	}
+
 	function runNextAction(action: NextAction) {
 		if (action.phaseId === 'appropriation') {
 			openProjectAppropriation();
@@ -178,6 +182,8 @@
 			openSubjectRefinement();
 		} else if (action.phaseId === 'consolidation') {
 			openProjectConsolidation();
+		} else if (action.phaseId === 'reconciliation') {
+			openProjectReconciliation();
 		}
 	}
 
@@ -478,13 +484,13 @@
 					>→</span
 				>
 
-				<!-- Phase 5 : Consolidation & dérive (Issues #393, #405) -->
+				<!-- Phase 5 : Consolidation & Récap Design (Issues #393, #405) -->
 				<button
 					type="button"
 					data-testid="phase-tab-consolidation"
 					data-phase-status={nav.phases.consolidation.status}
 					aria-current={activePosture === 'consolidation' ? 'step' : undefined}
-					aria-label={`Phase 5 · Consolidation & dérive — ${nav.phases.consolidation.statusLabel} : ${nav.phases.consolidation.reason}`}
+					aria-label={`Phase 5 · Consolidation & Récap — ${nav.phases.consolidation.statusLabel} : ${nav.phases.consolidation.reason}`}
 					title={`${nav.phases.consolidation.statusLabel} — ${nav.phases.consolidation.reason}`}
 					onclick={openProjectConsolidation}
 					class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer {stepButtonClass(
@@ -494,7 +500,30 @@
 				>
 					{@render statusIcon(nav.phases.consolidation.status, activePosture === 'consolidation')}
 					<Layers class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-					<span>Phase 5 · Consolidation & dérive</span>
+					<span>Phase 5 · Consolidation & Récap</span>
+				</button>
+
+				<span class="text-muted-foreground/40 text-xs select-none hidden sm:inline" aria-hidden="true"
+					>→</span
+				>
+
+				<!-- Phase 6 : Build, Run & Réconciliation Terrain -->
+				<button
+					type="button"
+					data-testid="phase-tab-reconciliation"
+					data-phase-status={nav.phases.reconciliation.status}
+					aria-current={activePosture === 'reconciliation' ? 'step' : undefined}
+					aria-label={`Phase 6 · Build & Réconciliation — ${nav.phases.reconciliation.statusLabel} : ${nav.phases.reconciliation.reason}`}
+					title={`${nav.phases.reconciliation.statusLabel} — ${nav.phases.reconciliation.reason}`}
+					onclick={openProjectReconciliation}
+					class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer {stepButtonClass(
+						nav.phases.reconciliation.status,
+						activePosture === 'reconciliation'
+					)}"
+				>
+					{@render statusIcon(nav.phases.reconciliation.status, activePosture === 'reconciliation')}
+					<ShieldCheck class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+					<span>Phase 6 · Build & Réconciliation</span>
 				</button>
 			</div>
 

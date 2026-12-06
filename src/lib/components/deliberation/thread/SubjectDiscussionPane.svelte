@@ -321,7 +321,7 @@
 		<SubjectDriftBanner
 			alerts={driftAlerts}
 			events={driftEvents}
-			onOpenDriftView={() => deliberationStore.setPosture('consolidation')}
+			onOpenDriftView={() => deliberationStore.setPosture('reconciliation')}
 		/>
 
 		{#if subjectStatements.length > 0}

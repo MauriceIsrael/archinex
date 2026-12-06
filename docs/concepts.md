@@ -5,18 +5,19 @@
 
 ---
 
-## 1. Un Seul Modèle de Parcours : Les 5 Phases d'un Engagement
+## 1. Un Seul Modèle de Parcours : Les 6 Phases d'un Engagement
 
-Un projet (ou engagement) dans Archinex suit un **modèle unique en 5 phases**, directement reflété dans la barre de navigation de l'interface (`src/lib/components/deliberation/ProjectEngagementHeader.svelte`).
+Un projet (ou engagement) dans Archinex suit un **modèle unique en 6 phases**, directement reflété dans la barre de navigation de l'interface (`src/lib/components/deliberation/ProjectEngagementHeader.svelte`), distinguant les 5 phases de **Design** et la Phase 6 dédiée au **Build & Réconciliation** en cours d'exécution.
 
 ```mermaid
 flowchart LR
     P1["Phase 1 · Corpus & Règles\n(Niveau Projet)\nIngestion RFP, triage,\ncommodités, sujets"] --> B["Board des Sujets\n(Tri par déblocages\n& stagnation)"]
     B --> P2["Phase 2 · Délibération\n(Niveau Sujet)\nCycle en 6 temps :\ncadrage → arbitrage G3 → G4"]
     P2 --> P3["Phase 3 · Rendu HLD\n(Niveau Sujet)\nSpec HLD, gel SHA-256,\nprojections déterministes"]
-    P3 --> P4["Phase 4 · Raffinement\n(Niveau Sujet)\nIntention, planification Nautobot,\noracles OPA, ratification"]
-    P4 --> P5["Phase 5 · Consolidation\n(Niveau Projet)\nRéalisation & dérive, 4 piliers,\ncatalogue logique, architecture.lock"]
-    P5 -. "Dérive / rétractation" .-> P2
+    P3 --> P4["Phase 4 · Intention & planification\n(Niveau Sujet)\nKAOS, plan Nautobot Planned,\noracles OPA, ratification"]
+    P4 --> P5["Phase 5 · Consolidation & Récap\n(Niveau Projet · Design)\n4 piliers, RAMS/FMECA,\ndépendances, architecture.lock"]
+    P5 --> P6["Phase 6 · Build & Réconciliation\n(Niveau Projet · Build/Run)\nRéalisation & dérive Nautobot,\nRemédier / Amender / Déroger"]
+    P6 -. "Dérive / rétractation" .-> P2
 ```
 
 | Phase | Portée | Onglet IHM (`activePosture`) | Objectif & Livrable Principal |
@@ -24,8 +25,9 @@ flowchart LR
 | **Phase 1 · Corpus & Règles** | Projet | `appropriation` | Ingérer les pièces contractuelles (CCTP/RFP) et référentiels normatifs, trier les clauses en 4 compartiments (`deliberate`, `evacuate`, `clarify`, `transversal`), routage des commodités vers des emplacements de décision et factorisation en sujets d'architecture. |
 | **Phase 2 · Délibération** | Sujet *(via Board)* | `deliberation` | Faire converger l'équipe sur chaque sujet par un **cycle interne en 6 temps**, appuyé sur la **Carte de décision** (`DecisionCard.svelte`), jusqu'à l'arbitrage humain opposable (**Porte G3 → `L3_decided`**) et la capitalisation souveraine vers le Knowledge Hub (**Porte G4**). |
 | **Phase 3 · Rendu HLD** | Sujet | `rendu` | Formaliser la spécification HLD structurée (`L4_specified`), franchir la barrière d'homologation, sceller cryptographiquement (SHA-256) et régénérer de façon **100 % déterministe** les projections depuis `DecisionDiagramModel` (Mermaid, C4X, Structurizr DSL, SysML v2, JSON, Petites Briques, Document Engine). |
-| **Phase 4 · Raffinement** | Sujet | `refinement` | **Intention & planification (#405)** : liens ontologie KAOS ↔ exigences, prévisualisation `dry-run` du plan Nautobot (`Phase4NautobotPlanPreview.svelte`), lien unique vers Nautobot ([ADR-017](adr/ADR-017-nautobot-point-unique-reconciliation.md)), vérification d'intention OPA et ratification. Le simulateur de dérive est relégué dans un tiroir de démonstration replié hors parcours principal (`Phase4DriftDemoDrawer.svelte`). |
-| **Phase 5 · Consolidation** | Projet | `consolidation` | **Réalisation & dérive (#405) + vue transversale projet** : lecture seule de l'état Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), écarts ouverts et décisions caduques (`Phase5RealizationPanel.svelte`, actions strictement limitées à **Remédier**, **Amender**, **Déroger**), 4 piliers transverses, registre d'emplacements TOGAF, catalogue logique (`Base × Overlay × DC`) et manifeste scellé `architecture.lock`. |
+| **Phase 4 · Intention & planification** | Sujet | `refinement` | **Intention & planification (#405)** : liens ontologie KAOS ↔ exigences, prévisualisation `dry-run` du plan Nautobot (`Phase4NautobotPlanPreview.svelte`), lien unique vers Nautobot ([ADR-017](adr/ADR-017-nautobot-point-unique-reconciliation.md)), vérification d'intention OPA (avec pointeurs cliquables vers le sujet/axe en conflit), analyse RAMS/FMECA et ratification. Le simulateur de dérive est relégué dans un tiroir de démonstration replié hors parcours principal (`Phase4DriftDemoDrawer.svelte`). |
+| **Phase 5 · Consolidation & Récap** | Projet *(Design)* | `consolidation` | **Consolidation Design** : 4 piliers transverses, cartographie interactive 2D Sylva, registre d'emplacements TOGAF, catalogue logique (`Base × Overlay × DC`), analyse RAMS / FMECA & Haute Disponibilité multi-couches, chaîne de dépendances & propagation d'impact transitive, graphe d'impact What-If et manifeste scellé `architecture.lock`. |
+| **Phase 6 · Build & Réconciliation** | Projet *(Build / Run)* | `reconciliation` | **Réalisation & dérive (#405, Build/Run)** : lecture seule de l'état Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), écarts ouverts et décisions caduques (`Phase6BuildReconciliationHub.svelte` / `Phase5RealizationPanel.svelte`, actions strictement limitées à **Remédier**, **Amender**, **Déroger**). |
 
 ### 1.1 Le Cycle Interne de la Phase 2 (Délibération en 6 Temps)
 

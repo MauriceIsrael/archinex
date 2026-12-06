@@ -213,7 +213,7 @@ Codes de sortie `edp-gate` : `0` (`compliant`), `1` (`violated`), `2` (`insuffic
 
 ### 7.2 Phase 4 · Matrice KAOS Multi-Axes, Hydratation & Jumeau Numérique Sylva
 Dans `/deliberation?posture=refinement` (`Phase4RefinementHub`) :
-- **Matrice KAOS des 5 Axes Obligatoires** (*Substrat Compute*, *Plan Hors-Bande OOB*, *Zonage Sécurité NIS2*, *Fidélité Environnements Dev/Recette/Prod*, *Résilience Électrique 2N*) plus axes applicatifs contextuels (ex. SIG) et axe dynamique *0. Allocation de Composant Logique* pour capacités émergentes.
+- **Matrice KAOS des 5 Axes Obligatoires** (*Substrat Compute*, *Plan Hors-Bande OOB*, *Zonage Sécurité NIS2*, *Fidélité Environnements Dev/Recette/Prod*, *Résilience Électrique 2N*) plus axes applicatifs contextuels (ex. SIG), **8 axes de refinement dédiés à la parité Dédale v0.73** (composition d'environnements, gouvernance synthèse HESTIA, inventaire matériel/sites, transport physique/optique, topologie cluster HA, domaines réseau/transit, capacité/licences/lots, vérification bout-en-bout — voir [`docs/dedale-v073-model-parity.md`](dedale-v073-model-parity.md)) et axe dynamique *0. Allocation de Composant Logique* pour capacités émergentes.
 - **Zéro défaut silencieux** : toute pré-liaison porte le badge **`🟠 Défaut proposé — À ratifier`** jusqu'à ratification explicite (`bindingOrigin = 'explicit'`).
 - **Simulateur de dérive CMDB (Drift)** : déclenche en un clic une dérive sur chaque axe pour vérifier la détection Rego (`multi_axis_refinement.rego`).
 - **Jumeau Numérique de Sylva** : compare en temps réel 3 profils topologiques (**3 DCs Gold `3dc-active`**, **2 DCs + Témoin Silver `2dc-witness`**, **2 DCs Secs Bronze `2dc-split`**) en mode *Proposition Équipe* ou *Fixé par le Client* (vérifié par `edp/policies/twin_resilience.rego`), avec aperçu du bouchon Redfish **`sushy-emulator.conf`**.
@@ -224,7 +224,7 @@ Dans **Phase 5 · Consolidation & Récap** (`Phase5ConsolidationHub` & `LiveArch
 - **4 Piliers Transverses** : *Socle / Architecture transverse*, *Sécurité*, *Gestion / Gouvernance*, *GitOps / Exploitation*.
 - **4 Vues complémentaires** :
   1. **Cartographie Interactive 2D Sylva** (3 Plans Verticaux × 3 Piliers Transverses + inspecteur latéral).
-  2. **Matrice Ligne-à-Ligne des Emplacements** (`Axe → Variante → Composant → Statut Lock`) avec instanciation en 1 clic de `LogicalComponent` émergent conforme `Base × Overlay × DC`.
+  2. **Matrice Ligne-à-Ligne des Emplacements** (`Axe → Variante → Composant → Statut Lock`) sur les 53 briques TOGAF avec instanciation en 1 clic de `LogicalComponent` émergent conforme `Base × Composition × Overlay × DC`.
   3. **Manifeste `architecture.lock` Temps Réel** (JSON + SHA-256 progressif, bloqué en `409 Conflict` tant qu'un choix reste implicite).
   4. **Graphe Mermaid d'Export Filtré** (`mermaidLockedOnly` ou `mermaidFullWithStatus`).
 - **Analyse RAMS / FMECA & Haute Disponibilité Multi-Couches (`#phase5-ha-rams`)** : score de résilience, détection des SPOFs, chaîne série/parallèle et modes de défaillance FMECA par couche (également accessible en contexte sujet en Phase 4).

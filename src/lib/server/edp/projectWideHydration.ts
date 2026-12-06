@@ -75,11 +75,12 @@ export async function hydrateAndVerifyProject(
 	const allSubjects = await prisma.subject.findMany({
 		where: { projectId },
 		include: {
-			decision: true
+			decision: true,
+			options: true
 		}
 	});
 
-	const decidedSubjects = allSubjects.filter((s) => DECIDED_LEVELS.has(s.level));
+	const decidedSubjects = allSubjects.filter((s) => DECIDED_LEVELS.has(s.maturityLevel));
 	const targetSubjects =
 		decidedSubjects.length > 0
 			? decidedSubjects
@@ -109,12 +110,22 @@ export async function hydrateAndVerifyProject(
 			? snapshot.excludedAxisUrns
 			: [];
 
-		const decisionText = subj.decision?.decisionText || subj.decision?.rationale || '';
+		const retainedOption = subj.options?.find(
+			(o) => o.id === subj.decision?.retainedOptionId || o.status === 'retained'
+		);
+		const decisionParts = [
+			retainedOption?.title,
+			retainedOption?.summary,
+			subj.decision?.rationale,
+			subj.decision?.complianceRationale
+		].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+		const decisionText = decisionParts.join('. ');
+
 		const cov = computeRefinementCoverage(
 			{
 				subjectId: subj.id,
 				title: subj.name,
-				problem: subj.problem || '',
+				problem: subj.problemStatement || '',
 				decisionText,
 				explicitBindings,
 				excludedLeafUrns,
@@ -147,17 +158,18 @@ export async function hydrateAndVerifyProject(
 		effectiveOverrides
 	);
 
-	const oracleResult = await evaluateMultiAxisOracle(consolidatedHydration, mergedBindings, {
-		projectId,
+	const oracleResult = await evaluateMultiAxisOracle(
+		consolidatedHydration,
+		mergedBindings,
 		catalog
-	});
+	);
 
 	const nautobotOpts = await loadProjectNautobotOptions(projectId);
 	const syncSummary = await syncHydratedInventoryToNautobot(consolidatedHydration, {
 		...nautobotOpts,
 		trace: {
 			projectId,
-			subjectId: null,
+			subjectId: undefined,
 			decisionId: `PROJECT-${projectId}`
 		},
 		dryRun: options.dryRun === true

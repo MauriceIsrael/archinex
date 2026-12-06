@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Phase 6 · Build & Réconciliation (`Phase6ReconciliationHub`, `phaseNavigation`, `ProjectEngagementHeader`)** : Séparation claire entre les Phases 1 à 5 (Design, Consolidation & Scellement `architecture.lock` dans `Phase5ConsolidationHub`) et la **Phase 6 · Build & Réconciliation** (`Phase6ReconciliationHub` hébergeant `Phase5RealizationPanel` et `Phase5DriftView`) dédiée au suivi du déploiement réel (`Planned → Active`) et à la détection de dérive terrain.
+
 - **IP Flow Manager (`ipfmSync`)** : Remplacement du booléen `viaBastion` sur `serviceEndpoints` par la chaîne `mediationMode` (`'bastion' | 'direct'`) afin de respecter strictement le contrat ARM 1.6 d'IPFM (qui n'accepte que chaînes, nombres et listes, évitant le refus `422`).
 
 - **UX Phase 4 & Phase 5 (`Phase4RefinementHub`, `Phase5ConsolidationHub`)** : Ajout d'un indicateur visuel de chargement (`Loader2 animate-spin` + libellé `Hydratation & OPA en cours…`) sur les boutons d'hydratation globale du projet.

@@ -15,7 +15,7 @@ import {
 	type ArmEnvelope,
 	type IpfmSyncSummary
 } from './ipfmSync';
-import { loadProjectNautobotOptions } from './actions/context';
+import { loadPersistedEdpSnapshot, loadProjectNautobotOptions } from './actions/context';
 
 const DECIDED_LEVELS = new Set(['L3_decided', 'L4_specified', 'L5_archived']);
 
@@ -75,11 +75,7 @@ export async function hydrateAndVerifyProject(
 	const allSubjects = await prisma.subject.findMany({
 		where: { projectId },
 		include: {
-			decision: true,
-			edpSnapshots: {
-				orderBy: { revision: 'desc' },
-				take: 1
-			}
+			decision: true
 		}
 	});
 
@@ -96,28 +92,21 @@ export async function hydrateAndVerifyProject(
 	const requirementRefs = new Set<string>();
 
 	for (const subj of targetSubjects) {
-		const latestSnap = subj.edpSnapshots?.[0];
-		let parsedSnap: Record<string, any> | null = null;
-		if (latestSnap?.content) {
-			try {
-				parsedSnap = JSON.parse(latestSnap.content);
-			} catch {
-				parsedSnap = null;
-			}
-		}
+		const snapshot = await loadPersistedEdpSnapshot(subj.id);
+		const parsedSnap = (snapshot.parsedDb as Record<string, any> | null) ?? null;
 
 		if (parsedSnap?.lldOverrides && typeof parsedSnap.lldOverrides === 'object') {
 			Object.assign(aggregatedOverrides, parsedSnap.lldOverrides);
 		}
 
-		const explicitBindings: OntologyBindingItem[] = Array.isArray(parsedSnap?.explicitBindings)
-			? parsedSnap.explicitBindings
+		const explicitBindings: OntologyBindingItem[] = Array.isArray(snapshot.explicitBindings)
+			? snapshot.explicitBindings
 			: [];
-		const excludedLeafUrns: string[] = Array.isArray(parsedSnap?.excludedLeafUrns)
-			? parsedSnap.excludedLeafUrns
+		const excludedLeafUrns: string[] = Array.isArray(snapshot.excludedLeafUrns)
+			? snapshot.excludedLeafUrns
 			: [];
-		const excludedAxisUrns: string[] = Array.isArray(parsedSnap?.excludedAxisUrns)
-			? parsedSnap.excludedAxisUrns
+		const excludedAxisUrns: string[] = Array.isArray(snapshot.excludedAxisUrns)
+			? snapshot.excludedAxisUrns
 			: [];
 
 		const decisionText = subj.decision?.decisionText || subj.decision?.rationale || '';

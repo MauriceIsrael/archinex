@@ -127,9 +127,12 @@ function mapEnvironmentType(code: string): string {
 function inferEquipmentKind(name: string, role: string): string {
   const text = `${name} ${role}`.toLowerCase();
   if (text.includes('secgw') || text.includes('fw') || text.includes('firewall')) return 'firewall';
+  if (text.includes('hsm')) return 'security-module';
+  if (text.includes('bastion')) return 'bastion';
+  if (text.includes('storage') || text.includes('ceph')) return 'storage-array';
   if (text.includes('dea') || text.includes('dra') || text.includes('router')) return 'routing-function';
   if (text.includes('lb') || text.includes('load')) return 'load-balancer';
-  if (text.includes('sw') || text.includes('switch') || text.includes('tor')) return 'switch';
+  if (text.includes('sw') || text.includes('switch') || text.includes('tor') || text.includes('leaf') || text.includes('spine')) return 'switch';
   return 'server';
 }
 
@@ -185,24 +188,60 @@ export function buildArmEnvelopeFromHydrated(
   }
   const primaryEnvCodes = Array.from(envCodesSeen);
 
-  // 2. Sites (Physical hierarchy)
+  // 2. Sites (Physical hierarchy: Site -> Datacenters -> Racks)
   const siteRef = claimRef(`item:site-${subjectSlug}`);
-  const dcRef = claimRef(`item:dc-${subjectSlug}`);
   const sites: Array<Record<string, unknown>> = [
     {
       architectureRef: siteRef,
       name: `Site ${options.subjectId}`,
       kind: 'site',
       parentRef: null
-    },
-    {
-      architectureRef: dcRef,
-      name: `DC ${options.subjectId}`,
+    }
+  ];
+
+  const dcRefByName = new Map<string, string>();
+  const dcNames = new Set<string>();
+  for (const dc of Object.keys(hydrated.resolved_components_by_dc || {})) {
+    if (dc.trim()) dcNames.add(dc.trim());
+  }
+  for (const rack of hydrated.planned_racks || []) {
+    if (rack.datacenter?.trim()) dcNames.add(rack.datacenter.trim());
+  }
+  for (const dev of hydrated.nautobot_planned_devices || []) {
+    const dc = String((dev as any).datacenter || (dev as any).site || '').trim();
+    if (dc) dcNames.add(dc);
+  }
+  if (dcNames.size === 0) {
+    dcNames.add(`DC ${options.subjectId}`);
+  }
+
+  let defaultDcRef = '';
+  for (const dcName of dcNames) {
+    const thisDcRef = claimRef(`item:dc-${toSlug(dcName)}`);
+    if (!defaultDcRef) defaultDcRef = thisDcRef;
+    dcRefByName.set(dcName, thisDcRef);
+    sites.push({
+      architectureRef: thisDcRef,
+      name: dcName,
       kind: 'datacenter',
       parentRef: siteRef,
       tier: 'III'
-    }
-  ];
+    });
+  }
+
+  const rackRefByName = new Map<string, string>();
+  for (const rack of hydrated.planned_racks || []) {
+    const rackRef = claimRef(`item:rack-${toSlug(rack.name)}`);
+    rackRefByName.set(rack.name, rackRef);
+    sites.push({
+      architectureRef: rackRef,
+      name: rack.name,
+      kind: 'rack',
+      parentRef: dcRefByName.get(rack.datacenter) || defaultDcRef,
+      uHeight: rack.u_height || 42
+    });
+  }
+  const dcRef = defaultDcRef;
 
   // 3. Zones (Security Zones)
   const zoneRefByKey = new Map<string, string>();
@@ -313,6 +352,10 @@ export function buildArmEnvelopeFromHydrated(
     const devZoneRefs = Array.isArray(dev.security_zones)
       ? dev.security_zones.map((z) => ensureZoneRef(String(z)))
       : [];
+    const devRack = String((dev as any).rack || '').trim();
+    const devDc = String((dev as any).datacenter || (dev as any).site || '').trim();
+    const devLocationRef =
+      (devRack && rackRefByName.get(devRack)) || (devDc && dcRefByName.get(devDc)) || dcRef;
 
     const entry: Record<string, unknown> = {
       architectureRef: eqRef,
@@ -321,11 +364,49 @@ export function buildArmEnvelopeFromHydrated(
       layer: 'iaas',
       vendor: String(dev.device_type || '').toLowerCase().includes('dl380') ? 'HPE' : 'Dell',
       model: String(dev.device_type || 'PowerEdge R750'),
-      locationRef: dcRef,
+      locationRef: devLocationRef,
       realizesRefs: [],
       environmentCodes: primaryEnvCodes,
       criticality: 'high',
       lifecycle: 'planned'
+    };
+    if (devZoneRefs.length > 0) {
+      entry.zoneRefs = devZoneRefs;
+    }
+    equipment.push(entry);
+  }
+
+  for (const netDev of hydrated.planned_network_devices || []) {
+    const devName = String(netDev.name);
+    if (equipmentRefByName.has(devName)) continue;
+    const eqRef = claimRef(`item:${toSlug(devName)}`);
+    equipmentRefByName.set(devName, eqRef);
+    const devZoneRefs = Array.isArray(netDev.security_zones)
+      ? netDev.security_zones.map((z) => ensureZoneRef(String(z)))
+      : [];
+    const devLocationRef =
+      (netDev.rack && rackRefByName.get(netDev.rack)) ||
+      dcRefByName.get(netDev.datacenter) ||
+      dcRef;
+
+    const entry: Record<string, unknown> = {
+      architectureRef: eqRef,
+      name: devName,
+      kind: inferEquipmentKind(devName, netDev.role),
+      layer: 'infrastructure',
+      vendor: netDev.manufacturer,
+      model: netDev.model,
+      locationRef: devLocationRef,
+      realizesRefs: [],
+      environmentCodes: primaryEnvCodes,
+      criticality: netDev.role === 'firewall' || netDev.role === 'spine' ? 'critical' : 'high',
+      lifecycle: 'planned',
+      externalRefs: [
+        {
+          system: 'nautobot',
+          ref: `device:${devName}`
+        }
+      ]
     };
     if (devZoneRefs.length > 0) {
       entry.zoneRefs = devZoneRefs;
@@ -386,6 +467,7 @@ export function buildArmEnvelopeFromHydrated(
 
   for (const comp of hydrated.resolved_components || []) {
     const compName = String(comp.name || 'component');
+    if (appRefById.has(compName)) continue;
     const appRef = claimRef(`item:app-${toSlug(compName)}`);
     appRefById.set(compName, appRef);
     applications.push({
@@ -394,6 +476,56 @@ export function buildArmEnvelopeFromHydrated(
       kind: 'microservice',
       environmentCodes: primaryEnvCodes,
       criticality: 'high',
+      lifecycle: 'planned'
+    });
+    serviceEndpoints.push({
+      architectureRef: claimRef(`item:ep-${toSlug(compName)}`),
+      name: `${compName}-endpoint`,
+      applicationRef: appRef,
+      kind: 'service-endpoint',
+      lifecycle: 'planned'
+    });
+  }
+
+  // Services logiciels transverses dérivés des domaines étendus
+  const platformDomainServices: Array<{ key: string; name: string; kind: string }> = [
+    { key: 'observability', name: 'observability-siem-collector', kind: 'telemetry-service' },
+    { key: 'workload_pki', name: 'workload-pki-ca', kind: 'security-service' },
+    { key: 'secrets_management', name: 'secrets-vault-service', kind: 'security-service' },
+    { key: 'backup_vault', name: 'immutable-backup-vault', kind: 'storage-service' },
+    { key: 'object_storage', name: 'object-storage-s3', kind: 'storage-service' },
+    { key: 'oci_registry', name: 'oci-container-registry', kind: 'platform-service' },
+    { key: 'iam_rbac', name: 'iam-rbac-idp', kind: 'security-service' }
+  ];
+  const extDomains = (hydrated.extended_domains || {}) as Record<string, unknown>;
+  for (const svc of platformDomainServices) {
+    if (!extDomains[svc.key] || appRefById.has(svc.name)) continue;
+    const appRef = claimRef(`item:app-${toSlug(svc.name)}`);
+    appRefById.set(svc.name, appRef);
+    applications.push({
+      architectureRef: appRef,
+      name: svc.name,
+      kind: svc.kind,
+      environmentCodes: primaryEnvCodes,
+      criticality: 'high',
+      lifecycle: 'planned'
+    });
+    serviceEndpoints.push({
+      architectureRef: claimRef(`item:ep-${toSlug(svc.name)}`),
+      name: `${svc.name}-endpoint`,
+      applicationRef: appRef,
+      kind: 'service-endpoint',
+      lifecycle: 'planned'
+    });
+  }
+
+  for (const ap of hydrated.access_paths || []) {
+    serviceEndpoints.push({
+      architectureRef: claimRef(`item:ep-access-${toSlug(ap.id)}`),
+      name: `${ap.source}-to-${ap.target_zone}`,
+      kind: 'admin-endpoint',
+      protocol: ap.protocol || 'ssh',
+      viaBastion: Boolean(ap.via_bastion),
       lifecycle: 'planned'
     });
   }
@@ -445,6 +577,12 @@ export function buildArmEnvelopeFromHydrated(
         'control',
         'connectedTo'
       );
+    }
+  }
+
+  for (const ap of hydrated.access_paths || []) {
+    if (ap.via_bastion && ap.bastion_ref) {
+      addFlow(`access-${ap.id}-to-bastion`, ap.source, ap.bastion_ref, 'management', 'adminFlow');
     }
   }
 

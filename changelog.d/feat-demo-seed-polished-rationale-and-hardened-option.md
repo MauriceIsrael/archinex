@@ -1,1 +1,0 @@
-- **Démo Lot 3 (`seed-demo.ts` & `docs/demo-guide.md`)** : Remplacement du placeholder `"c'est la bonne"` par une justification architecturale ANSSI RGS / NIS2 ; pré-chargement et pré-évaluation d'une option corrective `Durcissement PFS DH-21-ECP521 + AES-256-GCM & médiation DEA-Lot1 (ANSSI PPDR)` sur `§14` pour un ré-arbitrage en 1 clic lors de l'Acte 4.

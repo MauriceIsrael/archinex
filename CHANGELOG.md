@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Démo Lot 3 (`seed-demo.ts` & `docs/demo-guide.md`)** : Remplacement du placeholder `"c'est la bonne"` par une justification architecturale ANSSI RGS / NIS2 ; pré-chargement et pré-évaluation d'une option corrective `Durcissement PFS DH-21-ECP521 + AES-256-GCM & médiation DEA-Lot1 (ANSSI PPDR)` sur `§14` pour un ré-arbitrage en 1 clic lors de l'Acte 4.
+
 - **Réconciliation Nautobot (`driftService`)** : Aligne `findPlannedObjectInFrozenIntent` sur `collectPlannedObjectsFromEdp` (prise en compte de `reconciliation_graph.external_shadow_nodes`, `internal_mediation_nodes`, `ip_underlay_links`, `oob_segments` et des IPs/préfixes des interfaces de `nautobot_planned_devices`) pour éliminer les faux positifs `unplanned_object`.
 
 - **Cascade épistémique & Démo Lot 3 (`retractation.ts`, `SubjectDiscussionPane.svelte`, `seed-demo.ts`)** : Prise en compte de `subjectId` et `section` dans `executeRetractionCascade` pour rétrograder tous les sujets dépendants sur le tableau de maturité ; affichage direct des sujets à retravailler (`⚡ Propagation détectée`) dans `Délibération & Cadrage` ; ajout des dépendances causales inter-sujets vers `rich-SUBJ-LULU-05` et `rich-SUBJ-LULU-06` dans `scripts/seed-demo.ts`.

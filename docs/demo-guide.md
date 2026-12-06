@@ -93,8 +93,8 @@ Ce scénario démontre la capacité à traiter une **modification chirurgicale**
 ### Acte 4 — Décision Rapide & Ré-alignement Bout-en-Bout (3 min)
 *Objectif : trancher rapidement sur le seul périmètre impacté et propager la décision de façon déterministe vers le HLD, Nautobot et IPFM.*
 
-1. **Décision rapide (Archinex — Phase 2 `conversation`)** :
-   - Déclencher si souhaité la proposition de questions complémentaires (`POST .../cascade/propose`) ou valider directement l'énoncé / l'option corrective intégrant le nouveau profil cryptographique sur `§14`.
+1. **Décision rapide (Archinex — Phase 2 `Matrice & Arbitrage` ou `Délibération & Cadrage`)** :
+   - Ouvrir l'onglet **`Matrice & Arbitrage`** sur `§14` et retenir en **1 clic** l'option pré-évaluée **`Durcissement PFS DH-21-ECP521 + AES-256-GCM & médiation DEA-Lot1 (ANSSI PPDR)`** (ou déclencher `POST .../cascade/propose` si souhaité).
 2. **HLD mis à jour instantanément (Archinex — Phase 3 `rendu`)** :
    - Revenir sur `HldFragmentView` : la section *Interfaces, Protocoles & Matrice de Flux* et les diagrammes générés reflètent immédiatement la nouvelle suite cryptographique, sans aucune édition manuelle du document.
 3. **Ré-hydratation SSoT & Vérification Terrain (Archinex Phase 4 → Nautobot → IPFM)** :

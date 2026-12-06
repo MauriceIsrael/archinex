@@ -40,6 +40,7 @@
 	let showOutOfScopeAxes = $state(false);
 	let activeDriftScenario = $state<string>('reset_clean');
 	let selectedConceptUrn = $state<string>('AUTO');
+	let projectDatacentersCount = $state<number>(2);
 	let lastHydrationStatus = $state<{
 		nautobotSynced: boolean;
 		baseUrl?: string;
@@ -144,6 +145,11 @@
 			if (res.ok) {
 				if (data.edp) {
 					currentEdp = data.edp;
+				} else if (payload.action === 'hydrate' && data.hydratedInventory) {
+					currentEdp = {
+						...(currentEdp || {}),
+						hydratedInventory: data.hydratedInventory
+					};
 				} else {
 					await loadEdpData(subjectId, projectId);
 				}
@@ -844,6 +850,44 @@
 		<!-- COLONNE DROITE (5 cols) : INTENTION, PLAN DRY-RUN NAUTOBOT & ORACLE   -->
 		<!-- ═════════════════════════════════════════════════════════════════════ -->
 		<div class="xl:col-span-5 space-y-4">
+			<!-- Paramètre Datacenters du projet + Action Hydratation SSoT -->
+			<div class="rounded-xl border bg-card p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-2" data-testid="phase4-dc-config-bar">
+				<div class="flex items-center gap-2 text-xs">
+					<span class="font-semibold text-foreground">Datacenters :</span>
+					<div class="inline-flex rounded-lg border bg-muted/40 p-0.5">
+						{#each [1, 2, 3, 4] as dcNum}
+							<button
+								type="button"
+								onclick={() => (projectDatacentersCount = dcNum)}
+								data-testid="phase4-dc-count-{dcNum}-btn"
+								class="px-2 py-0.5 rounded-md font-mono font-semibold transition-colors cursor-pointer {projectDatacentersCount === dcNum
+									? 'bg-background text-foreground shadow-xs'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								{dcNum}
+							</button>
+						{/each}
+					</div>
+				</div>
+				<button
+					type="button"
+					disabled={isActionRunning}
+					onclick={() =>
+						triggerEdpAction(
+							{
+								action: 'hydrate',
+								overrides: { datacentersCount: projectDatacentersCount }
+							},
+							`Hydratation SSoT exécutée sur ${projectDatacentersCount} datacenter(s) !`
+						)}
+					data-testid="phase4-hydrate-ssot-btn"
+					class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+				>
+					<Database class="h-3.5 w-3.5" />
+					<span>Hydrater SSoT ({projectDatacentersCount} DC)</span>
+				</button>
+			</div>
+
 			<!-- BLOC A : Plan Dry-Run Nautobot & Lien unique Nautobot (Issue #405) -->
 			<Phase4NautobotPlanPreview
 				{hydrated}

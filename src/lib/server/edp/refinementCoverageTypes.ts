@@ -204,6 +204,8 @@ export interface LldHydrationOverrides {
   oobSharedNetwork?: boolean;
   stagingIsoprod?: boolean;
   powerFeedsCount?: number;
+  datacenters?: string[];
+  datacentersCount?: number;
   s6aDirectBypassDea?: boolean;
   orphanPartnerTenant?: boolean;
   rootCaKeyCustody?: string;

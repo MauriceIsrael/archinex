@@ -31,10 +31,10 @@ export async function handleHydrateEdp(
 		const ctx = await loadSubjectContext(subjectId, projectId);
 		const snapshot = await loadPersistedEdpSnapshot(subjectId);
 
-		const currentOverrides: LldHydrationOverrides =
-			(input.overrides as LldHydrationOverrides | undefined) ||
-			snapshot.parsedDb?.lldOverrides ||
-			{};
+		const currentOverrides: LldHydrationOverrides = {
+			...(snapshot.parsedDb?.lldOverrides || {}),
+			...((input.overrides as LldHydrationOverrides | undefined) || {})
+		};
 		const activeConcept = input.selectedConceptUrn || snapshot.parsedDb?.selectedConceptUrn || 'AUTO';
 
 		const coverage = computeRefinementCoverage(

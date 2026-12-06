@@ -33,7 +33,7 @@ flowchart TD
     end
 
     subgraph Reconciliation["4. Point Unique de Réconciliation (ADR-017)"]
-        Nautobot["Nautobot 2.x SSoT (Planned ↔ Observé)"]
+        Nautobot["Nautobot 3.x SSoT (Planned ↔ Observé)"]
         Connectors["Connecteurs derrière Nautobot (connectors/ : GitOps Sylva, DNS, Vault, IdP...)"]
     end
 
@@ -56,13 +56,14 @@ flowchart TD
 
 ## 2. Modèle de Parcours Unifié & Socle Épistémique
 
-### 2.1 Parcours Unique en 5 Phases
-Tout engagement suit le **modèle unique en 5 phases** défini dans [`docs/concepts.md`](docs/concepts.md) :
+### 2.1 Parcours Unique en 6 Phases
+Tout engagement suit le **modèle unique en 6 phases** (5 phases de Design + 1 phase de Build & Réconciliation) défini dans [`docs/concepts.md`](docs/concepts.md) :
 1. **Phase 1 · Corpus & Règles** *(Projet)* : ingestion CCTP/RFP, référentiels, triage 4 compartiments, vagues Q&R acheteur / errata CCTP avec propagation DAG `basedOn` et export Matrice de Conformité Contractuelle (`src/lib/domain/rfpErrata.ts`, #443), commodités et factorisation des sujets.
 2. **Phase 2 · Délibération** *(Sujet, via Board)* : cycle interne en 6 temps (cadrage → critères/options → débat multi-agents borné avec qualification de sévérité des objections `blocking`/`advisory` et acquittement motivé en lot #445 → maturité calculée `computeMaturity` avec mode **Fast-Track G3** pour les décisions directes motivées #442 → arbitrage humain Porte G3 `L3_decided` avec `DecisionCard` → capitalisation Porte G4).
 3. **Phase 3 · Rendu HLD** *(Sujet)* : spécification HLD, barrière d'homologation, co-signature des contrats d'interface inter-lots (`src/lib/domain/interLotCollaboration.ts`) et assembleur narratif du mémoire technique RFP (`src/lib/domain/rfpNarrativeAssembler.ts`, #448), gel SHA-256 et projections déterministes multi-modèles via `DecisionDiagramModel`.
-4. **Phase 4 · Raffinement** *(Sujet)* : intention & planification (ontologie KAOS multi-axes, accompagnement Cold Start des briques émergentes avec 5 archétypes TOGAF et 6 garde-fous transverses `src/lib/domain/edp/emergentColdStart.ts` #444, valorisation BOM/BPU FinOps dynamique `src/lib/domain/edp/finopsBom.ts` #446, prévisualisation `dry-run` Nautobot avec distinction **`Planned-Capacity`** en avant-vente RFP vs **`Planned-Allocated`** en LLD #447, EDP, oracles OPA/Rego avec provenance explicite `default`/`catalog`/`real`).
-5. **Phase 5 · Consolidation** *(Projet)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), 4 piliers transverses, registre d'emplacements TOGAF, catalogue logique `Base × Overlay × DC` et manifeste `architecture.lock`.
+4. **Phase 4 · Intention & planification** *(Sujet)* : ontologie KAOS multi-axes, accompagnement Cold Start des briques émergentes avec 5 archétypes TOGAF et 6 garde-fous transverses `src/lib/domain/edp/emergentColdStart.ts` #444, valorisation BOM/BPU FinOps dynamique `src/lib/domain/edp/finopsBom.ts` #446, prévisualisation `dry-run` Nautobot avec distinction **`Planned-Capacity`** en avant-vente RFP vs **`Planned-Allocated`** en LLD #447, EDP, oracles OPA/Rego (provenance `default`/`catalog`/`real` et pointeurs cliquables sur violations) et analyse RAMS/FMECA (`src/lib/domain/edp/haRamsFmeca.ts`).
+5. **Phase 5 · Consolidation & Récap** *(Projet · Design)* : 4 piliers transverses, cartographie interactive 2D Sylva, registre d'emplacements TOGAF, catalogue logique `Base × Overlay × DC`, analyse RAMS / FMECA & HA multi-couches, chaîne de dépendances & propagation d'impact transitive (`src/lib/domain/decisionDependencyGraph.ts`) et manifeste `architecture.lock`.
+6. **Phase 6 · Build & Réconciliation** *(Projet · Build/Run)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), détection d'écarts (`DriftFinding`) et résolution humaine tracée (**Remédier**, **Amender**, **Déroger**) via `Phase6BuildReconciliationHub.svelte`.
 
 ### 2.2 Invariants Épistémiques & Politique Fail-Closed
 Tout énoncé (`Statement`) ou argument (`Argument`) obéit à [`openspec/constitution.md`](openspec/constitution.md) :
@@ -91,10 +92,13 @@ Archinex interface les quatre espaces de gouvernance doctrinale adossés au Know
 
 ## 4. EDP, Raffinement KAOS, Réconciliation Nautobot & Consolidation
 
-Les contrats complets d'exécution (Phase 4 & Phase 5) sont détaillés dans [`docs/architecture-contracts.md`](docs/architecture-contracts.md) §6 à §11 :
+Les contrats complets d'exécution (Phases 4 à 6) sont détaillés dans [`docs/architecture-contracts.md`](docs/architecture-contracts.md) §6 à §11 :
 - **Paquet de Décision Exécutable (EDP) & OPA/Rego** ([ADR-016](docs/adr/ADR-016-promotion-edp-experimental.md), [ADR-019](docs/adr/ADR-019-edp-oracles-opa-rego-deterministes.md)) : séparation intension/extension (`intentionPurity.ts`), prévention de la vacuité (`insufficient_input`), binaire OPA v1.21.4 épinglé SHA-256 (`opaRunner.ts`), projections `data.ontology` (`projectionCompiler.ts`), modules neutres `manifestSanitizer.ts` & `nautobotPlannedExtract.ts`, et garde de mutation 100 % (`scripts/edp-mutation-gate.ts`).
 - **Raffinement Multi-Axes KAOS** (`src/lib/server/edp/refinementCoverage.ts`) : composition algébrique de Batory sur les concepts HLD, axes obligatoires et feuilles techniques, graphe de réconciliation projet ([`docs/edp/reconciliation-graph-contract.md`](docs/edp/reconciliation-graph-contract.md)), lien fort `governed_by_clauses` / `satisfies_clause` et rétro-traçabilité OPA.
-- **Nautobot, Point Unique de Réconciliation** ([ADR-017](docs/adr/ADR-017-nautobot-point-unique-reconciliation.md)) : Archinex écrit les objets au statut *Planned* (`src/lib/server/edp/nautobotSync.ts`) et lit l'état réalisé pour persister les écarts (`src/lib/server/edp/driftService.ts`, `DriftFinding`, réconciliation périodique [`docs/edp/reconciliation-and-drift.md`](docs/edp/reconciliation-and-drift.md)). Les 6 adaptateurs Port/Adapter ont été relocalisés hors cœur vers `connectors/` ([`docs/edp/connectors-classification.md`](docs/edp/connectors-classification.md)).
+- **Sorties vers l'exécution** :
+  - **IPFM (`src/lib/server/edp/ipfmSync.ts`)** : enveloppe JSON canonique **ARM 1.6** (`ArmEnvelope`, SHA-256) contenant `environments`, `sites`, `equipment`, `zones`, `zonePolicies`, `applications`, `serviceEndpoints`, `flows` et `redundancyGroups`.
+  - **Nautobot 3.x (`src/lib/server/edp/nautobotSync.ts`)** : objets planifiés (`Planned-Capacity` / `Planned-Allocated` — racks, serveurs Bare-Metal, équipements, interfaces, câbles, VRFs/OOB, VLANs, préfixes IP, Tenants, Circuits, VPN 3.x) et lecture live / webhook HMAC pour persister les écarts (`src/lib/server/edp/driftService.ts`, `DriftFinding`, réconciliation périodique [`docs/edp/reconciliation-and-drift.md`](docs/edp/reconciliation-and-drift.md)). Les 6 adaptateurs Port/Adapter ont été relocalisés hors cœur vers `connectors/` ([`docs/edp/connectors-classification.md`](docs/edp/connectors-classification.md)).
+  - **Sylva / GitOps (`src/lib/server/edp/sylvaGitopsExport.ts`)** : manifestes YAML déterministes (`values.yaml`, `workload-cluster.yaml`, `namespace.yaml`, `network-policies.yaml` Cilium, `helm-releases.yaml` `HelmRelease` FluxCD v2), refusés (`409`) si le verdict OPA n'est pas `compliant`.
 - **Consolidation Projet & Taxonomie TOGAF (Phase 5)** : catalogue logique `Base × Overlay × DC` (`src/lib/domain/edp/componentCatalog.ts`, `src/lib/domain/edp/refResolver.ts`), 7 domaines TOGAF (`src/lib/domain/edp/togafTaxonomy.ts`), registre d'emplacements (`src/lib/server/edp/decisionSlotRegistry.ts`) et manifeste scellé `architecture.lock`.
 
 ---

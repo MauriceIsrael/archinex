@@ -35,7 +35,7 @@ L'ergonomie distingue deux échelles cognitives complémentaires :
 
 ---
 
-## 2. Initialisation Guidée & Vue d'Ensemble des 5 Phases
+## 2. Initialisation Guidée & Vue d'Ensemble des 6 Phases
 
 ### 2.1 Initialisation Guidée d'un Espace de Travail (5 Étapes)
 L'assistant de création d'espace (`/workspaces/new`) guide l'équipe en 5 étapes :
@@ -45,12 +45,13 @@ L'assistant de création d'espace (`/workspaces/new`) guide l'équipe en 5 étap
 4. **Participants & Équipe Habilitée** : affectation des Lead Architects, Experts et Sachants Métier.
 5. **Lancement & Scellement Initial** : création de l'espace et transition vers la Phase 1.
 
-### 2.2 Les 5 Phases du Parcours Unifié
+### 2.2 Les 6 Phases du Parcours Unifié
 1. **Phase 1 · Corpus & Règles (Appropriation)** : ingestion CCTP/RFP, rapport d'extraction sur échantillon, audit 4 compartiments, fiches de synthèse des standards (3GPP, NIS2, Uptime Institute) et factorisation en sujets.
 2. **Phase 2 · Délibération (Cœur Dialectique)** : tableau de maturité trié par effet multiplicateur (`unlocks_count`), Workbench de délibération, débat multi-agents borné, triage des objections, arbitrage opposable Porte G3 (standard ou Fast-Track G3) et capitalisation Porte G4.
 3. **Phase 3 · Rendu HLD (Homologation & Projections)** : spécification HLD, barrière de certification, scellement SHA-256, projections multi-modèles déterministes (Mermaid, C4X, Structurizr DSL, SysML v2, JSON, SVG éditoriaux) et export Word `.docx` via Document Engine.
-4. **Phase 4 · Raffinement (Intention & Planification LLD)** : matrice KAOS multi-axes, prévisualisation `dry-run` Nautobot (`Planned-Capacity` vs `Planned-Allocated`), oracles OPA/Rego, Jumeau Numérique Sylva et valorisation FinOps BOM.
-5. **Phase 5 · Consolidation (Réalisation & Dérive)** : 4 piliers transverses, cartographie interactive 2D Sylva, registre d'emplacements TOGAF, graphe causal d'impact & simulateur What-If, réconciliation Nautobot et scellement `architecture.lock`.
+4. **Phase 4 · Intention & planification (LLD)** : matrice KAOS multi-axes, prévisualisation `dry-run` Nautobot (`Planned-Capacity` vs `Planned-Allocated`), oracles OPA/Rego (avec pointeurs cliquables sur violations), analyse RAMS/FMECA, Jumeau Numérique Sylva et valorisation FinOps BOM.
+5. **Phase 5 · Consolidation & Récap (Design)** : 4 piliers transverses, cartographie interactive 2D Sylva, registre d'emplacements TOGAF, analyse RAMS / FMECA & HA multi-couches, chaîne de dépendances & propagation d'impact transitive, graphe causal d'impact What-If et scellement `architecture.lock`.
+6. **Phase 6 · Build & Réconciliation (Build / Run)** : réalisation terrain & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`) et résolution humaine tracée (**Remédier**, **Amender**, **Déroger**).
 
 ---
 
@@ -195,7 +196,7 @@ Dans la barre d'actions de `HldFragmentView` :
 
 ---
 
-## 7. Phase 4 & Phase 5 · Raffinement EDP, Jumeau Sylva & Consolidation
+## 7. Phases 4, 5 & 6 · Raffinement EDP, Consolidation Design & Build/Réconciliation
 
 ### 7.1 Paquets de Décision Exécutables (EDP) & Oracles OPA
 Le sous-système EDP est toujours actif (prérequis OPA dans [`docs/fresh-install.md`](fresh-install.md)). Chaque décision porte une fiche `EdpCard` (état `PROPOSÉ` / `VALIDÉ` / `STALE`, validateur humain, score de mutation 100 %, verdict `COMPLIANT` / `VIOLATED` / `INSUFFICIENT_INPUT` / `NOT_APPLICABLE`).
@@ -218,18 +219,24 @@ Dans `/deliberation?posture=refinement` (`Phase4RefinementHub`) :
 - **Jumeau Numérique de Sylva** : compare en temps réel 3 profils topologiques (**3 DCs Gold `3dc-active`**, **2 DCs + Témoin Silver `2dc-witness`**, **2 DCs Secs Bronze `2dc-split`**) en mode *Proposition Équipe* ou *Fixé par le Client* (vérifié par `edp/policies/twin_resilience.rego`), avec aperçu du bouchon Redfish **`sushy-emulator.conf`**.
 - **Isolation Multi-Projets Nautobot 3.x** : isolation logique automatique par `projectScope` (`Namespace` IPAM, `VLANGroup`, tags et préfixage `<scope>--`) ou instance dédiée par projet.
 
-### 7.3 Phase 5 · Consolidation, 4 Piliers, Graphe Causal & `architecture.lock`
-Dans **Phase 5 · Consolidation** (`Phase5ConsolidationHub` & `LiveArchitectureLockView`) :
+### 7.3 Phase 5 · Consolidation & Récap Design (`architecture.lock`, RAMS/FMECA & Dépendances)
+Dans **Phase 5 · Consolidation & Récap** (`Phase5ConsolidationHub` & `LiveArchitectureLockView`) :
 - **4 Piliers Transverses** : *Socle / Architecture transverse*, *Sécurité*, *Gestion / Gouvernance*, *GitOps / Exploitation*.
 - **4 Vues complémentaires** :
   1. **Cartographie Interactive 2D Sylva** (3 Plans Verticaux × 3 Piliers Transverses + inspecteur latéral).
   2. **Matrice Ligne-à-Ligne des Emplacements** (`Axe → Variante → Composant → Statut Lock`) avec instanciation en 1 clic de `LogicalComponent` émergent conforme `Base × Overlay × DC`.
   3. **Manifeste `architecture.lock` Temps Réel** (JSON + SHA-256 progressif, bloqué en `409 Conflict` tant qu'un choix reste implicite).
   4. **Graphe Mermaid d'Export Filtré** (`mermaidLockedOnly` ou `mermaidFullWithStatus`).
+- **Analyse RAMS / FMECA & Haute Disponibilité Multi-Couches (`#phase5-ha-rams`)** : score de résilience, détection des SPOFs, chaîne série/parallèle et modes de défaillance FMECA par couche (également accessible en contexte sujet en Phase 4).
+- **Chaîne de Dépendances & Propagation d'Impact (`#phase5-decision-graph`)** : graphe transitif reliant énoncés et sujets dépendants (`depends_on_subject_ids`, `dependent_subject_ids`, `parent_subject_id`, exigences partagées) avec propagation visuelle rouge en cas de réfutation.
 - **Graphe Causal d'Impact & Simulateur What-If (`#phase5-impact-graph`)** : contextualisé par sujet, enrichissement IA optionnel (avec repli déterministe), bascule *Optimum Nominal* ↔ *Compromis Coût* et registre de dette technique (`Vx → Vy`).
-- **Cycle de vie de la dérive (`Phase5DriftView.svelte` & fil sujet, `#378`)** : toute dérive `high`/`critical` marque l'EDP `stale` avec `DomainEvent` et alerte dans le fil du sujet (`SubjectDriftBanner.svelte`). L'équipe choisit une résolution humaine tracée (**Remédier**, **Amender** avec réhydratation post-décision, ou **Déroger** avec date d'expiration et réouverture automatique). Toute résolution `llm-derived` est bloquée.
+- **Sorties d'exécution** : enveloppe **IPFM ARM 1.6** (`ipfmSync.ts`), objets **`Planned` Nautobot 3.x** (`nautobotSync.ts`), et manifestes **Sylva GitOps / HelmRelease FluxCD** (`sylvaGitopsExport.ts`, bloqués si OPA ≠ `compliant`).
 
-### 7.4 Pile Docker d'Intégration & Ensemencements Démo
+### 7.4 Phase 6 · Build, Run & Réconciliation Terrain
+Dans **Phase 6 · Build & Réconciliation** (`Phase6BuildReconciliationHub`) :
+- **Cycle de vie de la dérive (`Phase5DriftView.svelte` & fil sujet, `#378`)** : lecture seule de l'état Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`). Toute dérive `high`/`critical` marque l'EDP `stale` avec `DomainEvent` et alerte dans le fil du sujet (`SubjectDriftBanner.svelte`). L'équipe choisit une résolution humaine tracée (**Remédier**, **Amender** avec réhydratation post-décision, ou **Déroger** avec date d'expiration et réouverture automatique). Toute résolution `llm-derived` est bloquée.
+
+### 7.5 Pile Docker d'Intégration & Ensemencements Démo
 - **Pile d'outils intégrateur (`deploy/integrator-tools`)** : `.\tools.ps1 up|status|test|reset-nautobot` démarre Nautobot (`8080`), Batfish (`9997`), OPA (`8181`), sushy-emulator (`8001`), OpenBao (`8200`), Keycloak (`8085`), Zot (`5000`), Trivy (`4954`), Technitium DDI (`5380`) et Forgejo (`3001`).
 - **Ensemencements démo** :
   ```bash

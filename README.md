@@ -67,15 +67,22 @@ flowchart LR
 
 ---
 
-## 🧭 Modèle Unique de Parcours : Les 5 Phases
+## 🧭 Modèle Unique de Parcours : Les 6 Phases
 
-Tout engagement dans Archinex suit un **modèle unique en 5 phases**, non linéaire et asynchrone par sujet (détaillé avec les modèles canoniques de couverture, la Carte de décision, les niveaux de maturité, les portes G3–G7, les invariants et le glossaire dans **[`docs/concepts.md`](docs/concepts.md)**) :
+Tout engagement dans Archinex suit un **modèle unique en 6 phases** (5 phases de Design + 1 phase de Build & Réconciliation), non linéaire et asynchrone par sujet (détaillé avec les modèles canoniques de couverture, la Carte de décision, les niveaux de maturité, les portes G3–G7, les invariants et le glossaire dans **[`docs/concepts.md`](docs/concepts.md)**) :
 
 1. **Phase 1 · Corpus & Règles** *(Projet)* : ingestion CCTP/RFP, référentiels réglementaires, triage en 4 compartiments et factorisation des sujets.
 2. **Phase 2 · Délibération** *(Sujet, via Board)* : cadrage, critères/options, débat multi-agents borné, maturité calculée, arbitrage humain opposable (**Porte G3 → `L3_decided`**) et capitalisation vers le Knowledge Hub (**Porte G4**).
 3. **Phase 3 · Rendu HLD** *(Sujet)* : spécification HLD, barrière d'homologation, scellement SHA-256 et projections déterministes (Mermaid, C4X, Structurizr DSL, SysML v2, JSON, Petites Briques, Document Engine).
-4. **Phase 4 · Raffinement** *(Sujet)* : intention & planification (ontologie KAOS multi-axes, prévisualisation `dry-run` Nautobot *Planned*, EDP, oracles OPA/Rego).
-5. **Phase 5 · Consolidation** *(Projet)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), 4 piliers transverses, registre d'emplacements TOGAF, catalogue logique `Base × Overlay × DC` et manifeste `architecture.lock`.
+4. **Phase 4 · Intention & planification** *(Sujet)* : ontologie KAOS multi-axes, prévisualisation `dry-run` Nautobot *Planned*, EDP, oracles OPA/Rego (avec pointeurs directs vers le sujet/axe en conflit) et analyse RAMS/FMECA.
+5. **Phase 5 · Consolidation & Récap** *(Projet · Design)* : 4 piliers transverses, cartographie 2D Sylva, registre d'emplacements TOGAF, catalogue logique `Base × Overlay × DC`, analyse RAMS / FMECA & HA multi-couches, chaîne de dépendances transitive et manifeste `architecture.lock`.
+6. **Phase 6 · Build & Réconciliation** *(Projet · Build/Run)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), détection d'écarts (`DriftFinding`) et résolution humaine tracée (**Remédier**, **Amender**, **Déroger**).
+
+### Sorties d'Exécution & Documentaires d'Archinex
+- **Vers IPFM (`ip-flow-manager`)** : enveloppe JSON canonique **ARM 1.6** (`ArmEnvelope` dans `src/lib/server/edp/ipfmSync.ts`, avec checksum SHA-256) portant `environments`, `sites`, `equipment`, `zones`, `zonePolicies`, `applications`, `serviceEndpoints`, `flows` et `redundancyGroups`.
+- **Vers Nautobot 3.x** : objets planifiés au statut **`Planned`** (`Planned-Capacity` ou `Planned-Allocated`, `src/lib/server/edp/nautobotSync.ts`) : racks, serveurs Bare-Metal Sylva, équipements, interfaces, câbles, VRFs (dont OOB), VLANs, préfixes IP, Tenants, Circuits et tunnels/politiques VPN 3.x.
+- **Vers Sylva / GitOps** : manifestes YAML déterministes (`values.yaml`, `workload-cluster.yaml`, `namespace.yaml`, `network-policies.yaml` Cilium, `helm-releases.yaml` `HelmRelease` FluxCD v2, `src/lib/server/edp/sylvaGitopsExport.ts`), strictement conditionnés par un verdict OPA `compliant`.
+- **Sorties documentaires & audit** : dossier HLD / Word `.docx` via Document Engine, matrices de traçabilité et conformité, et bundles d'export projet.
 
 ---
 
@@ -87,7 +94,7 @@ Archinex ne se contente pas d'être un carnet de délibération : il matérialis
 sequenceDiagram
     autonumber
     actor ArchX as 1. Architecte Projet X
-    participant ARC as Archinex (Phases 1 → 5)
+    participant ARC as Archinex (Phases 1 → 6)
     participant G4 as Porte G4 (Capitalisation)
     participant LLM as Knowledge Hub (LLMOps)
     actor ArchY as 4. Architecte Projet Y

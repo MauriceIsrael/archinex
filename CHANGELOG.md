@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Documentation (`docs/demo-guide.md`)** : Mise à jour complète du guide de démonstration Demolulu Lot 3 (services avec Knowledge Hub, export HLD PDF avec Mermaid headless & vues `diagram-design`, cascade épistémique inter-sujets, ré-arbitrage `DH-21-ECP521` en 1 clic) et ajout d'un **Pitch Exécutif** structuré pour démontrer l'ensemble des 5 phases d'Archinex.
+
 - **Démo Lot 3 (`seed-demo.ts` & `docs/demo-guide.md`)** : Remplacement du placeholder `"c'est la bonne"` par une justification architecturale ANSSI RGS / NIS2 ; pré-chargement et pré-évaluation d'une option corrective `Durcissement PFS DH-21-ECP521 + AES-256-GCM & médiation DEA-Lot1 (ANSSI PPDR)` sur `§14` pour un ré-arbitrage en 1 clic lors de l'Acte 4.
 
 - **Réconciliation Nautobot (`driftService`)** : Aligne `findPlannedObjectInFrozenIntent` sur `collectPlannedObjectsFromEdp` (prise en compte de `reconciliation_graph.external_shadow_nodes`, `internal_mediation_nodes`, `ip_underlay_links`, `oob_segments` et des IPs/préfixes des interfaces de `nautobot_planned_devices`) pour éliminer les faux positifs `unplanned_object`.

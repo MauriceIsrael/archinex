@@ -4,7 +4,9 @@
 	import LiveArchitectureLockView from './LiveArchitectureLockView.svelte';
 	import ImpactGraphExplorer from './ImpactGraphExplorer.svelte';
 	import DecisionDependencyGraphView from './DecisionDependencyGraphView.svelte';
+	import HaRamsFmecaView from './HaRamsFmecaView.svelte';
 	import ComponentCatalogEditor from '$lib/components/edp/ComponentCatalogEditor.svelte';
+	import { evaluateHaRamsFmeca, type HaRamsReport } from '$lib/domain/edp/haRamsFmeca';
 	import { Layers, ShieldCheck, Lock, GitBranch, Network, FileCode2, Table2, Activity, Loader2 } from 'lucide-svelte';
 
 	const projectId = $derived(
@@ -28,6 +30,7 @@
 	let emergentComponentInput = $state('');
 	let lockViewNonce = $state(0);
 	let isProjectHydrating = $state(false);
+	let hydratedHaRamsReport = $state<HaRamsReport | null>(null);
 	let requestedLockView = $state<{
 		tab?: 'cartography' | 'slots' | 'manifest' | 'mermaid';
 		pillarFilter?: 'security' | 'observability' | 'configuration' | null;
@@ -48,6 +51,9 @@
 			);
 			const data = await res.json();
 			if (res.ok) {
+				if (data.hydratedInventory?.ha_rams) {
+					hydratedHaRamsReport = data.hydratedInventory.ha_rams;
+				}
 				deliberationStore.logNotification(
 					data.message || 'Hydratation & évaluation OPA globale terminées.',
 					data.success ? 'success' : 'warning'
@@ -86,6 +92,14 @@
 		if (typeof document !== 'undefined') {
 			document
 				.getElementById('phase5-logical-views')
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		}
+	}
+
+	function focusHaRams() {
+		if (typeof document !== 'undefined') {
+			document
+				.getElementById('phase5-ha-rams')
 				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		}
 	}
@@ -247,6 +261,31 @@
 				: projectCatalogState?.topology?.mermaid?.physicalCmdbView || ''
 	);
 
+	const phase5HaRamsReport = $derived.by((): HaRamsReport => {
+		if (hydratedHaRamsReport) return hydratedHaRamsReport;
+		const dcs =
+			selectedTwinProfileId === '3dc-active' ? ['dc1', 'dc2', 'dc3'] : ['dc1', 'dc2'];
+		const witness = selectedTwinProfileId !== '2dc-split';
+		const simulatedNetDevices = dcs.flatMap((dc) => [
+			{ name: `fw-${dc}-01`, role: 'firewall', datacenter: dc },
+			{ name: `fw-${dc}-02`, role: 'firewall', datacenter: dc },
+			{ name: `lb-${dc}-01`, role: 'haproxy', datacenter: dc },
+			{ name: `lb-${dc}-02`, role: 'haproxy', datacenter: dc },
+			{ name: `glb-${dc}-01`, role: 'glb', datacenter: dc },
+			{ name: `spare-${dc}-01`, role: 'hot-spare', datacenter: dc }
+		]);
+		return evaluateHaRamsFmeca({
+			datacenters: dcs,
+			powerFeeds: ['feed-a', 'feed-b'],
+			torUplinksPerRack: 2,
+			plannedNetworkDevices: simulatedNetDevices,
+			computeDevicesCount: dcs.length * 2,
+			securityZonesCount: 2,
+			storageReplicationFactor: 3,
+			drpWitnessSitePresent: witness
+		});
+	});
+
 	const liveSnapshot = $derived(decisionSlotsState?.liveLockSnapshot || null);
 	const lockSummary = $derived(liveSnapshot?.summary || null);
 	const transversePillars = $derived<any[]>(liveSnapshot?.transversePillars || []);
@@ -358,6 +397,15 @@
 			>
 				<Activity class="h-3.5 w-3.5 shrink-0" />
 				<span>Phase 6 · Build & Réconciliation</span>
+			</button>
+			<button
+				type="button"
+				onclick={focusHaRams}
+				data-testid="phase5-jump-ha-rams-btn"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-xs font-semibold transition-colors cursor-pointer"
+			>
+				<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+				<span>RAMS / FMECA</span>
 			</button>
 			<button
 				type="button"
@@ -861,6 +909,11 @@
 			<p class="text-xs text-muted-foreground">Aucune topologie logique disponible pour ce projet.</p>
 		{/if}
 	</div>
+
+	<!-- Analyse RAMS / FMECA & Haute Disponibilité Multi-Couches -->
+	<section id="phase5-ha-rams" class="space-y-3" data-testid="phase5-ha-rams-section">
+		<HaRamsFmecaView report={phase5HaRamsReport} />
+	</section>
 
 	<!-- Graphe des Dépendances entre Décisions (Chaîne d'impact en rouge si réfutation) -->
 	<section id="phase5-decision-graph" class="space-y-3" data-testid="phase5-decision-graph-section">

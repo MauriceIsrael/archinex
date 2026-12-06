@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { evaluateHaRamsFmeca } from '$lib/domain/edp/haRamsFmeca';
 import { buildPlannedDcimAndIpamAxes } from '$lib/server/edp/plannedDcimIpamBuilder';
 import { buildArmEnvelopeFromHydrated } from '$lib/server/edp/ipfmSync';
@@ -99,5 +101,19 @@ describe('evaluateHaRamsFmeca — Étude RAMS / FMECA & Haute Disponibilité', (
 		expect(data.redundancyGroups.some((rg: any) => rg.architectureRef.includes('rg-glb-'))).toBe(true);
 		expect(data.serviceEndpoints.some((ep: any) => ep.kind === 'vip-load-balancer')).toBe(true);
 		expect(data.serviceEndpoints.some((ep: any) => ep.kind === 'geo-load-balancer')).toBe(true);
+	});
+
+	it('expose la vue RAMS / FMECA en Phase 4 (compact) et en Phase 5 (complète)', () => {
+		const p4 = readFileSync(
+			resolve(process.cwd(), 'src/lib/components/deliberation/Phase4RefinementHub.svelte'),
+			'utf-8'
+		);
+		const p5 = readFileSync(
+			resolve(process.cwd(), 'src/lib/components/deliberation/Phase5ConsolidationHub.svelte'),
+			'utf-8'
+		);
+		expect(p4).toContain('<HaRamsFmecaView');
+		expect(p5).toContain('<HaRamsFmecaView');
+		expect(p5).toContain('data-testid="phase5-jump-ha-rams-btn"');
 	});
 });

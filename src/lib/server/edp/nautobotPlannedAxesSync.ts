@@ -146,7 +146,7 @@ export async function syncPlannedNetworkCablesAndIpam(
         '/api/dcim/manufacturers/',
         `name=${encodeURIComponent(name)}`,
         { name, description: `Fabricant ${name}` },
-        true,
+        false,
         clientOpts
       );
       if (m?.id) {

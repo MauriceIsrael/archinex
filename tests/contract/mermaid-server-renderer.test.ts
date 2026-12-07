@@ -54,6 +54,7 @@ describe('Mermaid Server Renderer & HLD integration', () => {
 				projectId: 'proj-1',
 				projectTitle: 'Proj 1',
 				fragments: [frag],
+				markdown: '',
 				generatedAt: '2026-12-05T12:00:00.000Z'
 			},
 			{ preRenderedMermaidSvgs: preRendered }

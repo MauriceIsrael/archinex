@@ -8,7 +8,7 @@ describe('Phase 6 · Build & Réconciliation', () => {
 		const navEmpty = computePhaseNavigation({
 			subjects: [],
 			corpusCount: 0,
-			frozenSubjectIds: []
+			frozenSnapshotIds: []
 		});
 		expect(navEmpty.phases.reconciliation.status).toBe('not_started');
 
@@ -17,7 +17,7 @@ describe('Phase 6 · Build & Réconciliation', () => {
 				{ id: 's1', section_ref: '§1', name: 'Core', level: 'L5_archived' } as any
 			],
 			corpusCount: 1,
-			frozenSubjectIds: ['s1']
+			frozenSnapshotIds: ['s1']
 		});
 		expect(navSealed.phases.reconciliation.status).toBe('ready');
 	});

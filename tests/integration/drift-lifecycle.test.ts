@@ -715,7 +715,8 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		const findingId = persisted[0].id;
 
 		// Déroger avec expiration à J+5
-		const expiry = new Date('2026-12-04T09:00:00.000Z');
+		const baseNow = new Date();
+		const expiry = new Date(baseNow.getTime() + 5 * 86_400_000);
 		const waiveRes = await resolvePost(
 			buildRouteEvent({
 				projectId: PROJECT_ID,
@@ -733,7 +734,7 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		expect(waiveBody.finding.waiverExpiresAt).toBe(expiry.toISOString());
 
 		// Tant que now < expiry, re-persister le même écart préserve `waived`
-		const beforeExpiry = new Date('2026-12-01T09:00:00.000Z');
+		const beforeExpiry = new Date(baseNow.getTime() + 2 * 86_400_000);
 		const reObserved = await persistDriftFindings(
 			[
 				{
@@ -757,7 +758,7 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 		expect(reObserved[0].state).toBe('waived');
 
 		// Passée l'échéance, getProjectDriftOverview (et reconcileProject) réouvre automatiquement
-		const afterExpiry = new Date('2026-12-05T09:00:00.000Z');
+		const afterExpiry = new Date(baseNow.getTime() + 6 * 86_400_000);
 		const expiredOverview = await getProjectDriftOverview(PROJECT_ID, { now: afterExpiry });
 		const reopened = expiredOverview.findings.find((f) => f.id === findingId);
 		expect(reopened).toBeDefined();

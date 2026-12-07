@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildPlannedDcimAndIpamAxes } from '$lib/server/edp/plannedDcimIpamBuilder';
-import type { ResolvedComponentInstance } from '$lib/domain/edp/componentCatalog';
+import type { ResolvedComponentInstance } from '$lib/domain/edp/refResolver';
 
 describe('buildPlannedDcimAndIpamAxes', () => {
 	it('génère les 3 axes planifiés (racks + câbles, équipements réseau/sécurité, IPAM/BGP) avec status Planned', () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { browser } from '$app/environment';
+	const browser = typeof window !== 'undefined';
 	import { Code, Eye, AlertCircle, RefreshCw, ZoomIn, ZoomOut, Maximize2, X, Sparkles } from 'lucide-svelte';
 
 	let {

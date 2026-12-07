@@ -1,7 +1,7 @@
 # Archinex · Documentation d'Architecture Système
 
 > **Vue d'ensemble de l'architecture logicielle du moteur de délibération, de vérification doctrinale et de réconciliation Archinex.**
-> - Parcours unifié (5 phases), modèles canoniques (#400), invariants et glossaire : [`docs/concepts.md`](docs/concepts.md)
+> - Parcours unifié (6 phases), modèles canoniques (#400), invariants et glossaire : [`docs/concepts.md`](docs/concepts.md)
 > - Contrats détaillés par lot et sous-système : [`docs/architecture-contracts.md`](docs/architecture-contracts.md)
 > - Décisions d'architecture (ADR) : [`docs/adr/README.md`](docs/adr/README.md)
 > - Feuille de route & gouvernance du périmètre : [`docs/roadmap.md`](docs/roadmap.md)
@@ -63,7 +63,7 @@ Tout engagement suit le **modèle unique en 6 phases** (5 phases de Design + 1 p
 3. **Phase 3 · Rendu HLD** *(Sujet)* : spécification HLD, barrière d'homologation, co-signature des contrats d'interface inter-lots (`src/lib/domain/interLotCollaboration.ts`) et assembleur narratif du mémoire technique RFP (`src/lib/domain/rfpNarrativeAssembler.ts`, #448), gel SHA-256 et projections déterministes multi-modèles via `DecisionDiagramModel`.
 4. **Phase 4 · Intention & planification** *(Sujet)* : ontologie KAOS multi-axes, accompagnement Cold Start des briques émergentes avec 5 archétypes TOGAF et 6 garde-fous transverses `src/lib/domain/edp/emergentColdStart.ts` #444, valorisation BOM/BPU FinOps dynamique `src/lib/domain/edp/finopsBom.ts` #446, prévisualisation `dry-run` Nautobot avec distinction **`Planned-Capacity`** en avant-vente RFP vs **`Planned-Allocated`** en LLD #447, EDP, oracles OPA/Rego (provenance `default`/`catalog`/`real` et pointeurs cliquables sur violations) et analyse RAMS/FMECA (`src/lib/domain/edp/haRamsFmeca.ts`).
 5. **Phase 5 · Consolidation & Récap** *(Projet · Design)* : 4 piliers transverses, cartographie interactive 2D Sylva, registre d'emplacements TOGAF, catalogue logique `Base × Overlay × DC`, analyse RAMS / FMECA & HA multi-couches, chaîne de dépendances & propagation d'impact transitive (`src/lib/domain/decisionDependencyGraph.ts`) et manifeste `architecture.lock`.
-6. **Phase 6 · Build & Réconciliation** *(Projet · Build/Run)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), détection d'écarts (`DriftFinding`) et résolution humaine tracée (**Remédier**, **Amender**, **Déroger**) via `Phase6BuildReconciliationHub.svelte`.
+6. **Phase 6 · Build & Réconciliation** *(Projet · Build/Run)* : réalisation & dérive Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), détection d'écarts (`DriftFinding`) et résolution humaine tracée (**Remédier**, **Amender**, **Déroger**) via `Phase6ReconciliationHub.svelte`.
 
 ### 2.2 Invariants Épistémiques & Politique Fail-Closed
 Tout énoncé (`Statement`) ou argument (`Argument`) obéit à [`openspec/constitution.md`](openspec/constitution.md) :
@@ -137,9 +137,9 @@ La porte qualité unique est exécutée en local et en CI (`.github/workflows/ve
 
 ## 7. Index de la Documentation d'Architecture
 
-- [`docs/concepts.md`](docs/concepts.md) : modèle unique en 5 phases, modèles canoniques (#400), maturité, portes G3–G7, invariants et glossaire.
+- [`docs/concepts.md`](docs/concepts.md) : modèle unique en 6 phases, modèles canoniques (#400), maturité, portes G3–G7, invariants et glossaire.
 - [`docs/architecture-contracts.md`](docs/architecture-contracts.md) : contrats détaillés par lot (A6–A11, EDP, Phase 4 KAOS, Sylva/Nautobot, Jumeau Numérique, Phase 5, TOGAF).
-- [`docs/adr/README.md`](docs/adr/README.md) : index des Architecture Decision Records (ADR-016 à ADR-020).
+- [`docs/adr/README.md`](docs/adr/README.md) : index des Architecture Decision Records (ADR-016 à ADR-021).
 - [`docs/roadmap.md`](docs/roadmap.md) : feuille de route réordonnée (#397), gel des connecteurs directs et revue trimestrielle du périmètre.
 - [`docs/metrics.md`](docs/metrics.md) : chiffres générés automatiquement (tests, règles OPA, ontologie, ADR).
 - [`docs/edp/field-ownership.md`](docs/edp/field-ownership.md), [`docs/edp/nautobot-trace-markers.md`](docs/edp/nautobot-trace-markers.md), [`docs/edp/reconciliation-and-drift.md`](docs/edp/reconciliation-and-drift.md), [`docs/edp/connectors-classification.md`](docs/edp/connectors-classification.md), [`docs/edp/ontology-source.md`](docs/edp/ontology-source.md) : contrats d'intégration Nautobot, connecteurs et ontologie Hub.

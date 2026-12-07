@@ -405,7 +405,7 @@ export async function syncHydratedInventoryToNautobot(
             '/api/dcim/locations/',
             `name=${encodeURIComponent(scopedLocName)}`,
             locPayload,
-            true,
+            false,
             clientOpts
           );
           if (locObj?.id) {

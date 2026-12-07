@@ -19,16 +19,14 @@ describe('SubjectDiscussionPane epistemic statements & cross-subject cascade', (
 	it('rétrograde en cascade les sujets liés par subjectId tout en préservant les sujets indépendants', () => {
 		const makeStmt = (id: string, subjectId: string, basedOn: string[]): Statement => ({
 			id,
-			projectId: 'p1',
 			subjectId,
 			section: subjectId,
 			triplet: { subject: `ref-${id}`, predicate: 'pred', value: 'val' },
 			justification: { basedOn },
 			authority: { author: 'a', role: 'lead_architect', productionMode: 'human-authored' },
 			maturity: { confidence: 'verified', subjectLevel: 'L3_decided' },
-			revisability: {},
+			revisability: { antecedents: [] },
 			status: 'active',
-			version: 1,
 			createdAt: '2026-12-05T00:00:00Z',
 			updatedAt: '2026-12-05T00:00:00Z'
 		});
@@ -41,10 +39,10 @@ describe('SubjectDiscussionPane epistemic statements & cross-subject cascade', (
 		];
 
 		const subjects: MaturitySubject[] = [
-			{ id: 'subj-14', section_ref: '§14', name: 'Interco Lot 3', level: 'L3_decided', ownerRole: 'lead_architect' } as MaturitySubject,
-			{ id: 'subj-05', section_ref: '§5', name: 'HSM & PKI', level: 'L3_decided', ownerRole: 'lead_architect' } as MaturitySubject,
-			{ id: 'subj-06', section_ref: '§6', name: 'Démarcation Lot 3', level: 'L3_decided', ownerRole: 'lead_architect' } as MaturitySubject,
-			{ id: 'subj-01', section_ref: '§1', name: 'Datacentres', level: 'L3_decided', ownerRole: 'lead_architect' } as MaturitySubject
+			{ id: 'subj-14', section_ref: '§14', name: 'Interco Lot 3', level: 'L3_decided', ownerRole: 'lead_architect' } as unknown as MaturitySubject,
+			{ id: 'subj-05', section_ref: '§5', name: 'HSM & PKI', level: 'L3_decided', ownerRole: 'lead_architect' } as unknown as MaturitySubject,
+			{ id: 'subj-06', section_ref: '§6', name: 'Démarcation Lot 3', level: 'L3_decided', ownerRole: 'lead_architect' } as unknown as MaturitySubject,
+			{ id: 'subj-01', section_ref: '§1', name: 'Datacentres', level: 'L3_decided', ownerRole: 'lead_architect' } as unknown as MaturitySubject
 		];
 
 		const res = executeRetractionCascade({

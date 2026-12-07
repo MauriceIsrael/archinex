@@ -13,6 +13,7 @@ import { render } from 'svelte/server';
 import ProjectEngagementHeader from '$lib/components/deliberation/ProjectEngagementHeader.svelte';
 import Phase5DriftView from '$lib/components/deliberation/Phase5DriftView.svelte';
 import Phase5ConsolidationHub from '$lib/components/deliberation/Phase5ConsolidationHub.svelte';
+import Phase6ReconciliationHub from '$lib/components/deliberation/Phase6ReconciliationHub.svelte';
 import SubjectDriftBanner from '$lib/components/deliberation/thread/SubjectDriftBanner.svelte';
 import '$lib/i18n';
 import { deliberationStore } from '$lib/stores/deliberationStore.svelte';
@@ -207,10 +208,11 @@ describe('Issue #379 — Vue Dérive (Phase 5) et pastille dans l’en-tête', (
 		expect(html).toContain('data-testid="drift-stale-decisions-section"');
 	});
 
-	it('intègre la vue Dérive dans Phase5ConsolidationHub', () => {
-		const { html } = render(Phase5ConsolidationHub);
-		expect(html).toContain('data-testid="phase5-jump-drift-view-btn"');
-		expect(html).toContain('data-testid="phase5-drift-view"');
+	it('intègre le bouton Phase 6 dans Phase5ConsolidationHub et la vue Dérive dans Phase6ReconciliationHub', () => {
+		const { html: html5 } = render(Phase5ConsolidationHub);
+		expect(html5).toContain('data-testid="phase5-jump-drift-view-btn"');
+		const { html: html6 } = render(Phase6ReconciliationHub);
+		expect(html6).toContain('data-testid="phase5-drift-view"');
 	});
 
 	it('expose le réglage accessible Silence connecteur (jours) dans Phase5DriftView (#399)', () => {

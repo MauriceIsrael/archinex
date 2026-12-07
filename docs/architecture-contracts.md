@@ -2,7 +2,7 @@
 
 > **Spécifications techniques détaillées des lots de gouvernance Knowledge Hub (A6–A11), du moteur EDP/OPA, du raffinement KAOS (Phase 4), de la consolidation logique (Phase 5) et de la taxonomie TOGAF.**
 > - Vue d'ensemble du système : [`ARCHITECTURE.md`](../ARCHITECTURE.md)
-> - Modèle unique de parcours (5 phases) & glossaire : [`docs/concepts.md`](concepts.md)
+> - Modèle unique de parcours (6 phases) & glossaire : [`docs/concepts.md`](concepts.md)
 > - Décisions structurantes (ADR) : [`docs/adr/README.md`](adr/README.md)
 > - Feuille de route : [`docs/roadmap.md`](roadmap.md)
 
@@ -211,3 +211,12 @@ L'espace Référentiels Réglementaires (`/kb/frameworks`) assure l'ingestion mu
 4. **Catalogue transverse & intégrité référentielle (`componentCatalog.ts`, `refResolver.ts`)** : `TRANSVERSE_COMPONENT_CATALOG` instancié via `instantiates_component`, contrôle `verifyCatalogDanglingReferences()` et vérification `input.trust_chain` (HSM, Vault/OpenBao PKCS#11, bastion PAM, proxy sortant).
 5. **Registre projet & scellement `architecture.lock` (`src/lib/server/edp/decisionSlotRegistry.ts`)** : distinction file Type 1 vs Type 2 (`batchRatifyProjectType2Slots`, `promoteSlotToDeliberationSubject`) et manifeste `generateArchitectureLockManifest()` avec empreinte `integritySha256`.
 6. **Continuité RFP → HLD → LLD *Planned* (#344–#348)** : préservation des exigences évacuées, capacités émergentes (`detectEmergentCapabilityNeed`), unicité IPv4 (`verifyResolvedIpUniqueness`), synchronisation `Planned` Nautobot et convergence Document Engine (`src/lib/server/projects/documentEngineBridge.ts`).
+
+---
+
+## 12. Consolidation Design (Phase 5), RAMS/FMECA & Phase 6 Build / Réconciliation
+
+1. **Hydratation & évaluation OPA consolidée à l'échelle du projet (`src/lib/server/edp/projectWideHydration.ts`, `POST /api/projects/[projectId]/edp/hydrate-project`)** : agrège tous les sujets décidés (`L3_decided` / `L4_specified` / `L5_archived`), exécute les oracles OPA multi-axes sur l'ensemble du programme et expose des pointeurs cliquables vers le sujet et l'axe en conflit dans `Phase4RefinementHub.svelte`.
+2. **Moteur RAMS / FMECA & Haute Disponibilité Multi-Couches (`src/lib/domain/edp/haRamsFmeca.ts`, `src/lib/components/deliberation/HaRamsFmecaView.svelte`)** : calcule de manière déterministe le score de disponibilité composite, détecte les SPOFs et génère les modes de défaillance FMECA par couche (HW, Réseau/LB, Middleware, Software), affiché en contexte sujet (Phase 4) et en matrice complète (Phase 5).
+3. **Graphe des Dépendances & Propagation Transitive (`src/lib/domain/decisionDependencyGraph.ts`, `src/lib/components/deliberation/DecisionDependencyGraphView.svelte`)** : relie les énoncés (`basedOn`) et les sujets (`depends_on_subject_ids`, `dependent_subject_ids`, `parent_subject_id`, exigences partagées) avec propagation visuelle en rouge des rétractations.
+4. **Séparation Phase 6 · Build & Réconciliation (`src/lib/components/deliberation/Phase6ReconciliationHub.svelte`, `src/lib/domain/phaseNavigation.ts`)** : isole le suivi d'exécution terrain (`Phase5RealizationPanel.svelte` et `Phase5DriftView.svelte`) des vues de design consolidé de la Phase 5 (`Phase5ConsolidationHub.svelte`).

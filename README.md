@@ -222,9 +222,9 @@ npm run verify
 
 ## 📚 Documentation
 
-- **[Concepts, Parcours 5 Phases & Glossaire (`docs/concepts.md`)](docs/concepts.md)** — point d'entrée recommandé pour un nouveau lecteur.
+- **[Concepts, Parcours 6 Phases & Glossaire (`docs/concepts.md`)](docs/concepts.md)** — point d'entrée recommandé pour un nouveau lecteur.
 - **[Architecture Système (`ARCHITECTURE.md`)](ARCHITECTURE.md)** & **[Contrats Détaillés (`docs/architecture-contracts.md`)](docs/architecture-contracts.md)**.
-- **[Décisions d'Architecture (`docs/adr/README.md`)](docs/adr/README.md)** — ADR-016 à ADR-020.
+- **[Décisions d'Architecture (`docs/adr/README.md`)](docs/adr/README.md)** — ADR-016 à ADR-021.
 - **[Feuille de Route (`docs/roadmap.md`)](docs/roadmap.md)** & **[Métriques Générées (`docs/metrics.md`)](docs/metrics.md)**.
 - **[Guide Utilisateur (`docs/user-guide.md`)](docs/user-guide.md)** & **[Guide Développeur (`docs/developer-guide.md`)](docs/developer-guide.md)**.
 

@@ -93,8 +93,9 @@ export function buildDecisionDependencyGraph(
 	// Sujets touchés par une rétractation (soit directement, soit par cascade d'énoncés)
 	const retractedSubjectIds = new Set<string>();
 	for (const stmt of statements) {
-		if (impactedChainIds.has(stmt.id)) {
-			retractedSubjectIds.add(stmt.subjectId);
+		const sid = stmt.subjectId || stmt.section || '';
+		if (impactedChainIds.has(stmt.id) && sid) {
+			retractedSubjectIds.add(sid);
 		}
 	}
 
@@ -176,7 +177,10 @@ export function buildDecisionDependencyGraph(
 			for (const ante of antecedentsOf.get(id) || []) relatedIds.add(ante);
 		}
 		visibleStatements = statements.filter((s) => relatedIds.has(s.id));
-		for (const s of visibleStatements) visibleSubjects.add(s.subjectId);
+		for (const s of visibleStatements) {
+			const sid = s.subjectId || s.section || '';
+			if (sid) visibleSubjects.add(sid);
+		}
 
 		// Propagation transitive sur les dépendances structurelles inter-sujets (amont + aval)
 		const subjUpstream = new Map<string, string[]>();
@@ -219,14 +223,18 @@ export function buildDecisionDependencyGraph(
 		if (visibleSubjects.size > 0) {
 			const expandedStmtIds = new Set(visibleStatements.map((s) => s.id));
 			for (const s of statements) {
-				if (visibleSubjects.has(s.subjectId) && !expandedStmtIds.has(s.id)) {
+				const sid = s.subjectId || s.section || '';
+				if (sid && visibleSubjects.has(sid) && !expandedStmtIds.has(s.id)) {
 					expandedStmtIds.add(s.id);
 					visibleStatements.push(s);
 				}
 			}
 		}
 	} else {
-		for (const s of statements) visibleSubjects.add(s.subjectId);
+		for (const s of statements) {
+			const sid = s.subjectId || s.section || '';
+			if (sid) visibleSubjects.add(sid);
+		}
 		for (const pair of subjectPairs) {
 			visibleSubjects.add(pair.fromSubj);
 			visibleSubjects.add(pair.toSubj);
@@ -237,10 +245,11 @@ export function buildDecisionDependencyGraph(
 	const nodeById = new Map<string, DecisionDependencyNode>();
 	const representativeBySubject = new Map<string, string>();
 	const nodes: DecisionDependencyNode[] = visibleStatements.map((stmt, idx) => {
-		const subj = subjectMap.get(stmt.subjectId);
+		const stmtSubjectId = stmt.subjectId || stmt.section || '';
+		const subj = subjectMap.get(stmtSubjectId);
 		const subjectLabel = subj
 			? `${subj.section_ref ? `${subj.section_ref} · ` : ''}${subj.name}`
-			: stmt.section || stmt.subjectId;
+			: stmt.section || stmtSubjectId;
 		const isRetracted = stmt.status === 'retracted';
 		const isInRetractedChain = impactedChainIds.has(stmt.id);
 
@@ -249,8 +258,8 @@ export function buildDecisionDependencyGraph(
 			mermaidId: `n_${idx}`,
 			label: stmt.triplet.subject || stmt.id,
 			predicate: stmt.triplet.predicate || '',
-			value: stmt.triplet.value || '',
-			subjectId: stmt.subjectId,
+			value: String(stmt.triplet.value ?? ''),
+			subjectId: stmtSubjectId,
 			subjectLabel,
 			status: stmt.status,
 			isRetracted,
@@ -259,8 +268,8 @@ export function buildDecisionDependencyGraph(
 			dependentCount: (dependentsOf.get(stmt.id) || new Set()).size
 		};
 		nodeById.set(stmt.id, node);
-		if (!representativeBySubject.has(stmt.subjectId)) {
-			representativeBySubject.set(stmt.subjectId, stmt.id);
+		if (stmtSubjectId && !representativeBySubject.has(stmtSubjectId)) {
+			representativeBySubject.set(stmtSubjectId, stmt.id);
 		}
 		return node;
 	});

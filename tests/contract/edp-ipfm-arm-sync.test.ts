@@ -173,6 +173,12 @@ describe('IP Flow Manager — Export ARM 1.6 & Supervision', () => {
     const catalog = await loadOntologyCatalog();
     const hydrated = composeMultiAxisHydration('sub_arm_chain', sampleBindings, catalog);
     hydrated.reconciliation_graph = {
+      pivot_tenant_id: 'org-test',
+      standards_applied: ['3GPP TS 28.541'],
+      partner_organizations: [],
+      ip_underlay_links: [],
+      ipsec_tunnels: [],
+      sla_and_monitoring_contracts: [],
       external_shadow_nodes: [{ id: 'ext-peer-01', nrm_3gpp_class: 'ExternalMMEFunction', zone: 'ZONE-EXT' }],
       internal_mediation_nodes: [
         { id: 'gw-01', role: 'SecGW', zone: 'ZONE-DMZ' },

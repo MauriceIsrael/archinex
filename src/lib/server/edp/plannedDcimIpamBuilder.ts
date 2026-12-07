@@ -4,7 +4,7 @@ import type {
   PlannedNetworkDeviceSpec,
   PlannedRackSpec
 } from './refinementCoverageTypes.js';
-import type { ResolvedComponentInstance } from '../../domain/edp/componentCatalog.js';
+import type { ResolvedComponentInstance } from '../../domain/edp/refResolver.js';
 
 export interface BuildPlannedDcimIpamInput {
   datacenters: string[];

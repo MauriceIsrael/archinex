@@ -11,16 +11,14 @@ function makeStmt(
 ): Statement {
 	return {
 		id,
-		projectId: 'p1',
 		subjectId,
 		section: subjectId,
 		triplet: { subject: `node-${id}`, predicate: 'uses', value: `val-${id}` },
 		justification: { basedOn },
 		authority: { author: 'arch', role: 'lead_architect', productionMode: 'human-authored' },
 		maturity: { confidence: 'verified', subjectLevel: 'L3_decided' },
-		revisability: {},
+		revisability: { antecedents: [] },
 		status,
-		version: 1,
 		createdAt: '2026-12-06T00:00:00Z',
 		updatedAt: '2026-12-06T00:00:00Z'
 	};

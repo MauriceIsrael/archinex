@@ -24,7 +24,7 @@ WORKDIR /app
 
 RUN apk add --no-cache dumb-init libstdc++ chromium nss freetype harfbuzz ttf-freefont
 
-COPY --from=openpolicyagent/opa:1.4.2-static /opa /usr/local/bin/opa
+COPY --from=openpolicyagent/opa:1.21.4-static /opa /usr/local/bin/opa
 
 ENV NODE_ENV=production
 ENV PORT=8080

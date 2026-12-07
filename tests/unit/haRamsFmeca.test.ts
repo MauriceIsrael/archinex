@@ -81,7 +81,7 @@ describe('evaluateHaRamsFmeca — Étude RAMS / FMECA & Haute Disponibilité', (
 			isCapacitySizing: false
 		});
 
-		const hydrated: MultiAxisHydratedInventory = {
+		const hydrated = {
 			nautobot_planned_devices: [{ name: 'srv-01', datacenter: 'dc1', rack: 'rack-dc1-01' }],
 			planned_racks: axes.planned_racks,
 			planned_network_devices: axes.planned_network_devices,
@@ -93,7 +93,7 @@ describe('evaluateHaRamsFmeca — Étude RAMS / FMECA & Haute Disponibilité', (
 			power_feeds: ['feed-a', 'feed-b'],
 			coveredDomains: ['compute', 'network', 'security'],
 			resolved_components_by_dc: { dc1: [], dc2: [] }
-		};
+		} as unknown as MultiAxisHydratedInventory;
 
 		const data = buildArmEnvelopeFromHydrated(hydrated, { subjectId: 'sub_ha' }).data as any;
 		expect(data.redundancyGroups.some((rg: any) => rg.architectureRef.includes('rg-haproxy-dc1'))).toBe(true);

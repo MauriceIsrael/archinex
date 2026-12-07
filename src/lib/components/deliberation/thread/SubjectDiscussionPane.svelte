@@ -131,8 +131,9 @@
 		for (const st of subjectStatements) {
 			if (st.status === 'retracted' || st.status === 'contested' || st.status === 'under_review') {
 				impactedStmts.set(st.id, st);
-				for (const dep of deliberationStore.getTransitiveDependents(st.id)) {
-					impactedStmts.set(dep.id, dep);
+				for (const depId of deliberationStore.getTransitiveDependents(st.id)) {
+					const depStmt = deliberationStore.statements.find((s) => s.id === depId);
+					if (depStmt) impactedStmts.set(depStmt.id, depStmt);
 				}
 			}
 		}

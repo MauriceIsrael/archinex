@@ -35,7 +35,7 @@ function makeStatement(
 ): Statement {
 	return {
 		id,
-		section: '§1',
+		section: `§${subjectId}`,
 		triplet: {
 			subject: subjectId,
 			predicate: 'requires',
@@ -61,7 +61,7 @@ function makeStatement(
 function makeSubject(id: string, level: SubjectMaturity): MaturitySubject {
 	return {
 		id,
-		section_ref: '§1',
+		section_ref: `§${id}`,
 		name: `Sujet ${id}`,
 		level,
 		blocking_count: 0,

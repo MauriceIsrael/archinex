@@ -83,12 +83,13 @@ export interface StatementRevisability {
 export interface Statement {
 	id: string;                     // ex: "ENG:project-1/S-0042"
 	section: string;                // ex: "§4.2"
+	subjectId?: string;             // Identifiant du sujet porteur (optionnel)
 	triplet: StatementTriplet;
 	justification: StatementJustification;
 	authority: StatementAuthority;
 	maturity: StatementMaturity;
 	revisability: StatementRevisability;
-	status: 'active' | 'under_review' | 'contested' | 'superseded';
+	status: 'active' | 'under_review' | 'contested' | 'superseded' | 'retracted';
 	createdAt: string;
 	updatedAt: string;
 }

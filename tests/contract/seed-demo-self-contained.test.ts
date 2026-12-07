@@ -83,7 +83,7 @@ describe('seedDemo — Démonstration Autonome (§14 Lulu Lot 3 ↔ Lot 1) sur B
       where: { subjectId: SUBJECT_ID }
     });
     expect(decision?.retainedOptionId).toBe(RETAINED_OPTION_ID);
-    expect(decision?.rationale).toBe("c'est la bonne");
+    expect(decision?.rationale).toContain('ANSSI RGS / NIS2');
 
     // Vérification de la persistance de l'EDP Phase 4
     const edp = await (testPrisma as any).executableDecisionPackage.findUnique({

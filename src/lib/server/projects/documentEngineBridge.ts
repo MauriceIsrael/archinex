@@ -1263,7 +1263,7 @@ function appendTransverseEnrichment(
 					tone: 'emerald'
 				} as unknown as ProjectionBlockItem['badge'],
 				statement: {
-					id: c.metadata.id || `comp-${idx}`,
+					id: c.metadata.name || `comp-${idx}`,
 					triplet: {
 						subject: c.metadata.name,
 						predicate: c.metadata.name,

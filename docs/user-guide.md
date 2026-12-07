@@ -2,7 +2,7 @@
 
 > **Guide utilisateur canonique à l'attention des Lead Architects, Architectes Experts, Spécialistes Métier, Responsables Conformité et Administrateurs de la plateforme Archinex.**
 >
-> Pour la définition formelle des 5 phases, des niveaux de maturité (`L0`→`L5`), des portes `G3`→`G7`, des invariants épistémiques et du glossaire, voir [`docs/concepts.md`](concepts.md).
+> Pour la définition formelle des 6 phases, des niveaux de maturité (`L0`→`L5`), des portes `G3`→`G7`, des invariants épistémiques et du glossaire, voir [`docs/concepts.md`](concepts.md).
 
 ---
 
@@ -233,7 +233,7 @@ Dans **Phase 5 · Consolidation & Récap** (`Phase5ConsolidationHub` & `LiveArch
 - **Sorties d'exécution** : enveloppe **IPFM ARM 1.6** (`ipfmSync.ts`), objets **`Planned` Nautobot 3.x** (`nautobotSync.ts`), et manifestes **Sylva GitOps / HelmRelease FluxCD** (`sylvaGitopsExport.ts`, bloqués si OPA ≠ `compliant`).
 
 ### 7.4 Phase 6 · Build, Run & Réconciliation Terrain
-Dans **Phase 6 · Build & Réconciliation** (`Phase6BuildReconciliationHub`) :
+Dans **Phase 6 · Build & Réconciliation** (`Phase6ReconciliationHub`) :
 - **Cycle de vie de la dérive (`Phase5DriftView.svelte` & fil sujet, `#378`)** : lecture seule de l'état Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`). Toute dérive `high`/`critical` marque l'EDP `stale` avec `DomainEvent` et alerte dans le fil du sujet (`SubjectDriftBanner.svelte`). L'équipe choisit une résolution humaine tracée (**Remédier**, **Amender** avec réhydratation post-décision, ou **Déroger** avec date d'expiration et réouverture automatique). Toute résolution `llm-derived` est bloquée.
 
 ### 7.5 Pile Docker d'Intégration & Ensemencements Démo

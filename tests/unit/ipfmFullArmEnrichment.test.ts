@@ -4,7 +4,7 @@ import type { MultiAxisHydratedInventory } from '$lib/server/edp/refinementCover
 
 describe('buildArmEnvelopeFromHydrated — Enrichissement complet IPFM (Sites, Équipements, Applications, Endpoints, Flows)', () => {
 	it('inclut les datacenters, racks, équipements réseau/sécurité, services étendus, serviceEndpoints et câbles sans violer la clause G2', () => {
-		const hydrated: MultiAxisHydratedInventory = {
+		const hydrated = {
 			nautobot_planned_devices: [
 				{
 					name: 'srv-01',
@@ -81,8 +81,8 @@ describe('buildArmEnvelopeFromHydrated — Enrichissement complet IPFM (Sites, �
 			extended_domains: {
 				observability: { collector_standard: 'otel', siem_transport: 'tls', require_runbook_annotation: true },
 				workload_pki: { mtls_enforcement: 'strict' }
-			}
-		};
+			} as unknown as MultiAxisHydratedInventory['extended_domains']
+		} as unknown as MultiAxisHydratedInventory;
 
 		const envelope = buildArmEnvelopeFromHydrated(hydrated, {
 			subjectId: 'sub_test',

@@ -1,6 +1,6 @@
 # Réconciliation périodique Nautobot et vue « Dérive » (Issue #379)
 
-Ce document décrit le mécanisme de **réconciliation périodique** par projet et la **vue « Dérive »** (Phase 5 · Consolidation + pastille dans l'en-tête), en complément du webhook HMAC réactif (#377) et du contrat de write-back des connecteurs (#399).
+Ce document décrit le mécanisme de **réconciliation périodique** par projet et la **vue « Dérive »** (Phase 6 · Build & Réconciliation + pastille dans l'en-tête), en complément du webhook HMAC réactif (#377) et du contrat de write-back des connecteurs (#399).
 
 ---
 

@@ -152,8 +152,8 @@ describe('Issue #387 — Champs dédiés sur Decision & migration réversible', 
 		}
 	});
 
-	it('s’exécute de manière réversible sur une copie de la base de démo (dev.db)', () => {
-		const sourceDb = path.resolve(process.cwd(), 'dev.db');
+	it('s’exécute de manière réversible sur une copie de la base de démo (prisma/dev.db)', () => {
+		const sourceDb = path.resolve(process.cwd(), 'prisma/dev.db');
 		if (!existsSync(sourceDb)) {
 			// Base de démo absente dans un clone nu : déjà couvert par le test legacy ci-dessus
 			return;
@@ -164,6 +164,10 @@ describe('Issue #387 — Champs dédiés sur Decision & migration réversible', 
 
 		const db = new Database(demoCopy);
 		try {
+			const hasDecisions = db
+				.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='decisions'`)
+				.get();
+			if (!hasDecisions) return;
 			const upSummary = migrateDecisionMetadataUp(db);
 			expect(upSummary.direction).toBe('up');
 

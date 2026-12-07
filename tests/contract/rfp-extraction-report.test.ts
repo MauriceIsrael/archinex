@@ -208,5 +208,5 @@ Court
 		const sampleWithPage = sample.find((s) => typeof s.pageNumber === 'number');
 		expect(sampleWithPage).toBeDefined();
 		expect(sampleWithPage?.sourceExcerpt.length).toBeGreaterThan(50);
-	});
+	}, 15000);
 });

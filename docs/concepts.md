@@ -27,7 +27,7 @@ flowchart LR
 | **Phase 3 · Rendu HLD** | Sujet | `rendu` | Formaliser la spécification HLD structurée (`L4_specified`), franchir la barrière d'homologation, sceller cryptographiquement (SHA-256) et régénérer de façon **100 % déterministe** les projections depuis `DecisionDiagramModel` (Mermaid, C4X, Structurizr DSL, SysML v2, JSON, Petites Briques, Document Engine). |
 | **Phase 4 · Intention & planification** | Sujet | `refinement` | **Intention & planification (#405)** : liens ontologie KAOS ↔ exigences, prévisualisation `dry-run` du plan Nautobot (`Phase4NautobotPlanPreview.svelte`), lien unique vers Nautobot ([ADR-017](adr/ADR-017-nautobot-point-unique-reconciliation.md)), vérification d'intention OPA (avec pointeurs cliquables vers le sujet/axe en conflit), analyse RAMS/FMECA et ratification. Le simulateur de dérive est relégué dans un tiroir de démonstration replié hors parcours principal (`Phase4DriftDemoDrawer.svelte`). |
 | **Phase 5 · Consolidation & Récap** | Projet *(Design)* | `consolidation` | **Consolidation Design** : 4 piliers transverses, cartographie interactive 2D Sylva, registre d'emplacements TOGAF, catalogue logique (`Base × Overlay × DC`), analyse RAMS / FMECA & Haute Disponibilité multi-couches, chaîne de dépendances & propagation d'impact transitive, graphe d'impact What-If et manifeste scellé `architecture.lock`. |
-| **Phase 6 · Build & Réconciliation** | Projet *(Build / Run)* | `reconciliation` | **Réalisation & dérive (#405, Build/Run)** : lecture seule de l'état Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), écarts ouverts et décisions caduques (`Phase6BuildReconciliationHub.svelte` / `Phase5RealizationPanel.svelte`, actions strictement limitées à **Remédier**, **Amender**, **Déroger**). |
+| **Phase 6 · Build & Réconciliation** | Projet *(Build / Run)* | `reconciliation` | **Réalisation & dérive (#405, Build/Run)** : lecture seule de l'état Nautobot (`Planifié`, `Réalisé prouvé`, `Non vérifié`), écarts ouverts et décisions caduques (`Phase6ReconciliationHub.svelte` / `Phase5RealizationPanel.svelte`, actions strictement limitées à **Remédier**, **Amender**, **Déroger**). |
 
 ### 1.1 Le Cycle Interne de la Phase 2 (Délibération en 6 Temps)
 
@@ -42,10 +42,10 @@ flowchart LR
 
 ### 1.2 Non-Linéarité et Asynchronisme
 
-Les 5 phases ne constituent **pas un tunnel séquentiel bloquant** :
+Les 6 phases ne constituent **pas un tunnel séquentiel bloquant** :
 - **Granularité par sujet** : un sujet peut être en Phase 4 (Raffinement) pendant qu'un autre est encore en Phase 2 (Délibération).
 - **Retour en Phase 1 à tout instant** : un nouvel arrivant ou un expert domaine peut consulter le corpus et les référentiels (Phase 1) sans bloquer le reste de l'équipe.
-- **Boucle de retour** : une rétractation causale (DAG) ou une dérive détectée dans Nautobot de sévérité $\ge$ `high` (Phase 5) marque l'EDP associé `stale`, notifie le fil du sujet et exige une résolution humaine tracée (**Remédier**, **Amender** via nouveau sujet de délibération ou **Déroger** avec date d'expiration, `#378`).
+- **Boucle de retour** : une rétractation causale (DAG) ou une dérive détectée dans Nautobot de sévérité $\ge$ `high` (Phase 6) marque l'EDP associé `stale`, notifie le fil du sujet et exige une résolution humaine tracée (**Remédier**, **Amender** via nouveau sujet de délibération ou **Déroger** avec date d'expiration, `#378`).
 
 ---
 

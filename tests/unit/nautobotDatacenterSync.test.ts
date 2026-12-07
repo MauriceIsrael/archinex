@@ -50,7 +50,7 @@ describe('syncHydratedInventoryToNautobot — Datacenters (dcim.location)', () =
 
 		vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-		const inventory: MultiAxisHydratedInventory = {
+		const inventory = {
 			nautobot_planned_devices: [
 				{
 					name: 'srv-compute-01',
@@ -75,7 +75,7 @@ describe('syncHydratedInventoryToNautobot — Datacenters (dcim.location)', () =
 				dc1: [],
 				dc2: []
 			}
-		};
+		} as unknown as MultiAxisHydratedInventory;
 
 		const summary = await syncHydratedInventoryToNautobot(inventory, {
 			baseUrl: 'http://nautobot.test',
@@ -130,7 +130,7 @@ describe('syncHydratedInventoryToNautobot — Datacenters (dcim.location)', () =
 			return new Response(JSON.stringify({}), { status: 200 });
 		});
 
-		const inventory: MultiAxisHydratedInventory = {
+		const inventory = {
 			nautobot_planned_devices: [
 				{
 					name: 'srv-01',
@@ -196,7 +196,7 @@ describe('syncHydratedInventoryToNautobot — Datacenters (dcim.location)', () =
 			power_feeds: ['feed-a'],
 			coveredDomains: ['compute', 'network'],
 			resolved_components_by_dc: { dc1: [] }
-		};
+		} as unknown as MultiAxisHydratedInventory;
 
 		const summary = await syncHydratedInventoryToNautobot(inventory, {
 			baseUrl: 'http://nautobot.test',

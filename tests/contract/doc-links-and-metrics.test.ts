@@ -64,15 +64,16 @@ describe('Documentation — Liens, Parcours Unique, ADRs et Métriques Généré
 			expect(result.errors).toEqual([]);
 		});
 
-		it('docs/concepts.md expose le modèle unique de parcours en 5 phases et le glossaire', () => {
+		it('docs/concepts.md expose le modèle unique de parcours en 6 phases et le glossaire', () => {
 			const conceptsPath = path.join(repoRoot, 'docs/concepts.md');
 			expect(fs.existsSync(conceptsPath)).toBe(true);
 			const content = fs.readFileSync(conceptsPath, 'utf-8');
 			expect(content).toContain('Phase 1 · Corpus & Règles');
 			expect(content).toContain('Phase 2 · Délibération');
 			expect(content).toContain('Phase 3 · Rendu HLD');
-			expect(content).toContain('Phase 4 · Raffinement');
+			expect(content).toContain('Phase 4 · Intention & planification');
 			expect(content).toContain('Phase 5 · Consolidation');
+			expect(content).toContain('Phase 6 · Build & Réconciliation');
 			expect(content).toContain('## 5. Glossaire');
 		});
 

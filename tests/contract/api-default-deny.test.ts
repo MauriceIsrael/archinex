@@ -206,7 +206,10 @@ describe('Sécurité API : refus par défaut sur /api/** et isolation anonyme (#
 		} as any;
 
 		const layoutData = (await rootLayoutLoad(anonEvent)) as any;
-		expect(layoutData).toEqual({ session: null });
+		expect(layoutData.session).toBeNull();
+		expect(layoutData.engagements).toBeUndefined();
+		expect(layoutData.projects).toBeUndefined();
+		expect(Object.keys(layoutData).sort()).toEqual(['serviceUrls', 'session']);
 
 		const homeData = (await homePageLoad(anonEvent)) as any;
 		expect(homeData.engagements).toEqual([]);

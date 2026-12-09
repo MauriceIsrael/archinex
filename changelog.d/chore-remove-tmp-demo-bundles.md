@@ -1,1 +1,0 @@
-- **Nettoyage des bundles temporaires (`tmp-demo-bundles/`)** : suppression de l'archive temporaire `tmp-demo-bundles/demo-bundles.zip` après récupération sur le PC de démo.

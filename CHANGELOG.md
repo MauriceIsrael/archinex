@@ -8,6 +8,8 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+- **Archive temporaire des bundles de démo (`tmp-demo-bundles/demo-bundles.zip`)** : ajout temporaire des bundles Git `ipfm.bundle` et `docengine.bundle` compressés pour récupération sur le PC de démo.
+
 - **Stabilisation hebdomadaire (`fix/weekly-review-stabilization`)** : correction des 42 erreurs TypeScript/Svelte 5 (`Statement.subjectId` / `'retracted'`, import `ResolvedComponentInstance` depuis `refResolver`, `LogicalComponent.metadata.name`, fixtures de tests), correction des 13 suites Vitest en échec (idempotence `manufacturers` & `locations` Nautobot, `$app/environment` dans `MermaidViewer`, property test rétractation DAG, date d'expiration relative dans `drift-lifecycle`, base `prisma/dev.db` dans `decision-metadata-migration`, timeout PDF 194 pages), alignement OPA `v1.21.4` dans `Dockerfile`, ajout des tests unitaires `nautobotPlannedAxesSync` et `DecisionDependencyGraphView`, et synchronisation complète de la documentation (parcours 6 phases, `Phase6ReconciliationHub`, ADR-021, `docs/metrics.md`).
 
 - **Mise à jour de la documentation (`README.md`, `ARCHITECTURE.md`, `docs/concepts.md`, `docs/user-guide.md`)** : alignement sur le parcours en **6 phases** (séparation Phase 5 *Consolidation & Récap Design* et Phase 6 *Build & Réconciliation*), documentation de l'analyse **RAMS / FMECA & HA multi-couches**, de la **chaîne de dépendances transitive**, et synthèse des **sorties d'Archinex** (IPFM ARM 1.6, Nautobot 3.x `Planned`, Sylva GitOps `HelmRelease`/FluxCD et HLD).

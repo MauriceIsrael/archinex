@@ -1,1 +1,0 @@
-- **Archive temporaire des bundles de démo (`tmp-demo-bundles/demo-bundles.zip`)** : ajout temporaire des bundles Git `ipfm.bundle` et `docengine.bundle` compressés pour récupération sur le PC de démo.

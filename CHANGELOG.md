@@ -8,6 +8,16 @@ Aucune version n'a encore été publiée : tout figure sous *Non publié*.
 
 ## Non publié
 
+### Parité métamodèle Dédale / IMP v0.73 & 8 nouveaux axes de refinement (#529)
+- **Métamodèle EDP (`src/lib/domain/edp/dedaleV073Model.ts`, `src/lib/domain/edp/componentCatalog.ts`)** :
+  - Ajout complet et rétro-compatible des objets Dédale v0.73 : `EnvironmentComposition` (split Composition Map / Bindings), `ComponentBlueprint`, `SynthesisRuleSpec` & `DeclaredVarianceSpec` (HESTIA), `DocumentationSpec`, `HardwareAssetSpec` (`Claim`/`Slice`, `power.feeds`, `participation.environments`), `LocationSiteCatalogEntry`/`RackSpec`, `AvailabilityZoneSpec`/`AvailabilityGroupSpec`, `ApplianceClusterSpec`, `ClusterTopologySpec` (`stretched`/`replicated`), `MixedFleetSpec`, couche transport physique (`SrlgSpec`, `WdmGridSpec`, `CableLinkSpec` + `backupOf`/`carriedBy`, `TapDeviceSpec`, `NpbDeviceSpec`), `NetworkDomainCatalogEntry`, `TransitVrf`/`HopDeviceSpec`, `ManagementZoneSpec`/`GlobalRepositorySpec`, `NatPatEntrySpec`, `acceptedOrigins`, `TrustAnchorSpec`, `HsmPartitionSpec`, `BreakGlassWindowSpec`, `PamSessionPolicySpec`, `ProcedureVerificationSpec`, `AppDeploymentSpec`/`ValuesContractEntry`, `ServiceOfferSpec`, `LicenseSpec`, `HeadroomMetricSpec`, `PlanBatchSpec`, `ComponentRamsSpec` et `ChaosExperimentSpec`.
+  - Ajout des validateurs purs déterministes correspondants (`validateDedaleV073Integrity`, atomicité composition/bindings, `deriveEnvironmentTenants`, variances HESTIA, claims exclusifs et redondance A/B, diversité SRLG `backupOf`, bijection VRF/DNS, `validateFirewallAcceptedOrigins`, quorum stretched cluster, seuil critique Headroom, extension `lintBaseComponentNoHardcodedEnv`).
+- **Axes de refinement (`src/lib/domain/edp/togafTaxonomy.ts`)** :
+  - Ajout de 8 nouveaux axes de refinement orthogonaux dans `TOGAF_REFERENCE_BUILDING_BLOCKS` couvrant tous les nouveaux objets Dédale v0.73.
+- **Tests & Documentation** :
+  - Ajout de `tests/unit/dedaleV073Model.test.ts` et de `docs/dedale-v073-model-parity.md`.
+  - Mise à jour de la documentation cœur Archinex (`README.md`, `ARCHITECTURE.md`, `docs/architecture-contracts.md`, `docs/concepts.md`, `docs/user-guide.md`).
+
 - **Nettoyage des bundles temporaires (`tmp-demo-bundles/`)** : suppression de l'archive temporaire `tmp-demo-bundles/demo-bundles.zip` après récupération sur le PC de démo.
 
 - **Archive temporaire des bundles de démo (`tmp-demo-bundles/demo-bundles.zip`)** : ajout temporaire des bundles Git `ipfm.bundle` et `docengine.bundle` compressés pour récupération sur le PC de démo.

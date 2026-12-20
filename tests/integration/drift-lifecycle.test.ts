@@ -936,7 +936,7 @@ describe('Issue #378 — Cycle de vie complet de la dérive (stale, notification
 			findingId: fWaive.id,
 			actor: { userId: LEAD_USER_ID, role: 'lead_architect', productionMode: 'human-authored' },
 			reason: 'Dérogation temporaire enregistrée.',
-			expiresAt: new Date('2026-12-20T09:00:00.000Z')
+			expiresAt: new Date(Date.now() + 86_400_000)
 		});
 		await expect(
 			rehydrateAmendedSubjectEdp({

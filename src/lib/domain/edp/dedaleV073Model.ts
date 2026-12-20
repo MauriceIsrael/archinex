@@ -47,6 +47,17 @@ export interface EnvironmentComposition {
 	};
 }
 
+/**
+ * Unité d'isolation dérivée `(environment, componentTenant)` matérialisée au déploiement (§5).
+ */
+export interface EnvironmentTenantSpec {
+	id: string;
+	environment: string;
+	componentTenant: string;
+	component: string;
+	status: Exclude<DedaleLifecycleStatus, 'planned'>;
+}
+
 export interface BlueprintParameterSpec {
 	name: string;
 	type: 'string' | 'number' | 'boolean' | 'ref' | 'list' | 'object';
@@ -318,6 +329,7 @@ export interface CableLinkSpec {
 	endpointA: string; // device:port
 	endpointB: string; // device:port
 	speedGbps: number;
+	speed?: string; // notation Dédale YAML ex. "100G"
 	srlgRefs?: string[];
 	corridor?: string;
 	tray?: string;
@@ -552,6 +564,43 @@ export interface ChaosExperimentSpec {
 	lastVerdict?: 'passed' | 'failed' | 'unproven';
 }
 
+// Alias canoniques alignés sur les noms d'entités de la spécification Dédale v0.73 (Epic #529)
+export type EnvironmentTenant = EnvironmentTenantSpec;
+export type SynthesisRule = SynthesisRuleSpec;
+export type DeclaredVariance = DeclaredVarianceSpec;
+export type Documentation = DocumentationSpec;
+export type HardwareAsset = HardwareAssetSpec;
+export type LocationCatalog = LocationSiteCatalogEntry;
+export type Rack = RackSpec;
+export type AvailabilityZone = AvailabilityZoneSpec;
+export type AvailabilityGroup = AvailabilityGroupSpec;
+export type ApplianceCluster = ApplianceClusterSpec;
+export type MixedFleet = MixedFleetSpec;
+export type SRLG = SrlgSpec;
+export type WDMGrid = WdmGridSpec;
+export type PhysicalSlot = PhysicalSlotSpec;
+export type CableLink = CableLinkSpec;
+export type TAP = TapDeviceSpec;
+export type NPB = NpbDeviceSpec;
+export type NetworkDomain = NetworkDomainCatalogEntry;
+export type HopDevice = HopDeviceSpec;
+export type ManagementZone = ManagementZoneSpec;
+export type GlobalRepository = GlobalRepositorySpec;
+export type NatPatEntry = NatPatEntrySpec;
+export type TrustAnchor = TrustAnchorSpec;
+export type HsmPartition = HsmPartitionSpec;
+export type BreakGlassWindow = BreakGlassWindowSpec;
+export type PamSession = PamSessionPolicySpec;
+export type ProcedureVerification = ProcedureVerificationSpec;
+export type AppDeployment = AppDeploymentSpec;
+export type ValuesContract = ValuesContractEntry;
+export type ModelValues = Record<string, unknown>;
+export type ServiceOffer = ServiceOfferSpec;
+export type License = LicenseSpec;
+export type Headroom = HeadroomMetricSpec;
+export type PlanBatch = PlanBatchSpec;
+export type ChaosExperiment = ChaosExperimentSpec;
+
 // =============================================================================
 // 5. Validateurs purs Dédale v0.73 (Invariants structurants)
 // =============================================================================
@@ -581,6 +630,18 @@ export function deriveHardwareParticipationEnvironments(asset: HardwareAssetSpec
 	for (const c of asset.claims ?? []) envs.add(c.environment);
 	for (const s of asset.slices ?? []) envs.add(s.environment);
 	return [...envs].sort();
+}
+
+/** Dérive les unités d'isolation `(environment, componentTenant)` depuis une EnvironmentComposition (§5). */
+export function deriveEnvironmentTenants(composition: EnvironmentComposition): EnvironmentTenantSpec[] {
+	const env = composition.metadata.environment;
+	return composition.spec.components.map((entry) => ({
+		id: `${env}:${entry.componentTenant}`,
+		environment: env,
+		componentTenant: entry.componentTenant,
+		component: entry.component,
+		status: entry.status
+	}));
 }
 
 /** Calcule l'index inverse `carriedBy` à partir des liens de transport déclarés (§3.2.9 rule 24). */
@@ -863,6 +924,29 @@ export function evaluateHeadroomGate(metrics: HeadroomMetricSpec[]): DedaleV073L
 				path: `headroom[${m.family}:${m.scope}]`,
 				code: 'headroom-critical-exceeded',
 				message: `Headroom critique dépassé pour ${m.family} (${m.scope}) : ${usagePct.toFixed(1)}% >= ${m.criticalThresholdPercent}% (N+1 inclus).`
+			});
+		}
+	}
+	return issues;
+}
+
+/** Vérifie la présence explicite de `acceptedOrigins` sur les flux/règles firewall soumis à l'invariant Dédale v0.73 #4 (§3.5 / §4.10). */
+export function validateFirewallAcceptedOrigins(
+	componentName: string,
+	rules: Array<{ id: string; acceptedOrigins?: string[]; derived?: boolean }>,
+	options?: { enforceAllRules?: boolean }
+): DedaleV073LintIssue[] {
+	const issues: DedaleV073LintIssue[] = [];
+	const enforceAll = options?.enforceAllRules ?? false;
+
+	for (const [idx, rule] of rules.entries()) {
+		if (!enforceAll && !rule.derived) continue;
+		if (!rule.acceptedOrigins || rule.acceptedOrigins.length === 0) {
+			issues.push({
+				entity: componentName,
+				path: `spec.firewall.rules[${idx}].acceptedOrigins`,
+				code: 'missing-accepted-origins',
+				message: `La règle firewall "${rule.id}" de "${componentName}" ne déclare aucune acceptedOrigins explicite (invariant Dédale v0.73 §3.5).`
 			});
 		}
 	}

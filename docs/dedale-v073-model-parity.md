@@ -6,12 +6,12 @@ Ce document recense les extensions apportées au métamodèle EDP/Terrain d'Arch
 
 | Domaine | Objets / Types ajoutés | Validateurs déterministes |
 | :--- | :--- | :--- |
-| **Overlays & Manifestes (§4)** | `EnvironmentComposition`, `ComponentBlueprint`, `SynthesisRuleSpec`, `DeclaredVarianceSpec`, `ComponentSynthesisConfig`, `ManifestIncludeSpec`, `DocumentationSpec`, `componentTenant` | `validateEnvironmentCompositionPair`, `validateSynthesisDisengagement` |
+| **Overlays & Manifestes (§4–§5)** | `EnvironmentComposition`, `EnvironmentTenant` (`EnvironmentTenantSpec`), `ComponentBlueprint`, `SynthesisRuleSpec`, `DeclaredVarianceSpec`, `ComponentSynthesisConfig`, `ManifestIncludeSpec`, `DocumentationSpec`, `componentTenant` | `validateEnvironmentCompositionPair`, `validateSynthesisDisengagement`, `deriveEnvironmentTenants` |
 | **Matériel & Sites (§3.3.3–3.3.4)** | `HardwareAssetSpec`, `HardwareClaimSpec`, `HardwareSliceSpec`, `HardwarePowerConnectionSpec`, `LocationSiteCatalogEntry`, `RackSpec`, `PowerFeedSpec`, `AvailabilityZoneSpec`, `AvailabilityGroupSpec` | `validateHardwareAssets`, `deriveHardwareParticipationEnvironments` |
 | **Clusters & Flottes (§3.3.0, §3.3.4)** | `ApplianceClusterSpec`, `ClusterTopologySpec` (`standard`, `stretched`, `replicated`/`siblingOf`, `rackAntiAffinity`), `MixedFleetSpec` | `validateStretchedClusterQuorum` |
 | **Transport Physique & Visibilité (§3.2.9)** | `SrlgSpec`, `WdmGridSpec`, `PhysicalSlotSpec`, `CableLinkSpec` (`backupOf`, `speedGbps`), `CarriedByIndexEntry`, `TapDeviceSpec`, `NpbDeviceSpec` | `validateCableBackupDiversity`, `deriveCarriedByIndex` |
-| **Réseau, Sécurité & HSM (§3.2.3–3.8, §10.1)** | `NetworkDomainCatalogEntry`, `VrfSpec.type` (`transit`), `VrfSpec.dnsDomain`, `HopDeviceSpec`, `ManagementZoneSpec`, `GlobalRepositorySpec`, `NatPatEntrySpec`, `FirewallRuleSpec.acceptedOrigins`, `TrustAnchorSpec`, `HsmPartitionSpec`, `BreakGlassWindowSpec`, `PamSessionPolicySpec` | `validateVrfDnsBijectionAndTransit` |
-| **Contrats, Capacité, RAMS & Vérification (§3.15–3.24)** | `ProcedureVerificationSpec`, `AppDeploymentSpec`, `ValuesContractEntry`, `ServiceOfferSpec`, `LicenseSpec`, `HeadroomMetricSpec`, `PlanBatchSpec`, `ComponentRamsSpec`, `ChaosExperimentSpec` | `evaluateHeadroomGate` |
+| **Réseau, Sécurité & HSM (§3.2.3–3.8, §10.1)** | `NetworkDomainCatalogEntry`, `VrfSpec.type` (`transit`), `VrfSpec.dnsDomain`, `HopDeviceSpec`, `ManagementZoneSpec`, `GlobalRepositorySpec`, `NatPatEntrySpec`, `FirewallRuleSpec.acceptedOrigins`, `TrustAnchorSpec`, `HsmPartitionSpec`, `BreakGlassWindowSpec`, `PamSessionPolicySpec` | `validateVrfDnsBijectionAndTransit`, `validateFirewallAcceptedOrigins` |
+| **Contrats, Capacité, RAMS & Vérification (§3.15–3.24)** | `ProcedureVerificationSpec`, `AppDeploymentSpec`, `ValuesContractEntry`, `ServiceOfferSpec`, `LicenseSpec`, `HeadroomMetricSpec`, `PlanBatchSpec`, `ComponentRamsSpec`, `ChaosExperimentSpec` | `evaluateHeadroomGate`, `validateDedaleV073Integrity`, `lintBaseComponentNoHardcodedEnv` |
 
 ## 2. Les 8 nouveaux axes de refinement (`src/lib/domain/edp/togafTaxonomy.ts`)
 

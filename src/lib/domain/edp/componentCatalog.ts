@@ -8,43 +8,52 @@
  * - Les Overlays d'Environnement & Datacenter (Composition Map `EnvironmentComposition` + Bindings `EnvironmentOverlay`).
  */
 
-import type {
-	AppDeploymentSpec,
-	ApplianceClusterSpec,
-	AvailabilityGroupSpec,
-	AvailabilityZoneSpec,
-	BreakGlassWindowSpec,
-	CableLinkSpec,
-	ChaosExperimentSpec,
-	ClusterTopologySpec,
-	ComponentBlueprint,
-	ComponentRamsSpec,
-	ComponentSynthesisConfig,
-	DocumentationSpec,
-	EnvironmentComposition,
-	HardwareAssetSpec,
-	HeadroomMetricSpec,
-	HopDeviceSpec,
-	HsmPartitionSpec,
-	LicenseSpec,
-	LocationSiteCatalogEntry,
-	ManagementZoneSpec,
-	ManifestIncludeSpec,
-	MixedFleetSpec,
-	NatPatEntrySpec,
-	NetworkDomainCatalogEntry,
-	NetworkDomainName,
-	NpbDeviceSpec,
-	PamSessionPolicySpec,
-	PhysicalSlotSpec,
-	PlanBatchSpec,
-	ProcedureVerificationSpec,
-	ServiceOfferSpec,
-	SrlgSpec,
-	SynthesisRuleSpec,
-	TapDeviceSpec,
-	TrustAnchorSpec,
-	WdmGridSpec
+import {
+	evaluateHeadroomGate,
+	validateCableBackupDiversity,
+	validateEnvironmentCompositionPair,
+	validateFirewallAcceptedOrigins,
+	validateHardwareAssets,
+	validateStretchedClusterQuorum,
+	validateSynthesisDisengagement,
+	validateVrfDnsBijectionAndTransit,
+	type AppDeploymentSpec,
+	type ApplianceClusterSpec,
+	type AvailabilityGroupSpec,
+	type AvailabilityZoneSpec,
+	type BreakGlassWindowSpec,
+	type CableLinkSpec,
+	type ChaosExperimentSpec,
+	type ClusterTopologySpec,
+	type ComponentBlueprint,
+	type ComponentRamsSpec,
+	type ComponentSynthesisConfig,
+	type DedaleV073LintIssue,
+	type DocumentationSpec,
+	type EnvironmentComposition,
+	type HardwareAssetSpec,
+	type HeadroomMetricSpec,
+	type HopDeviceSpec,
+	type HsmPartitionSpec,
+	type LicenseSpec,
+	type LocationSiteCatalogEntry,
+	type ManagementZoneSpec,
+	type ManifestIncludeSpec,
+	type MixedFleetSpec,
+	type NatPatEntrySpec,
+	type NetworkDomainCatalogEntry,
+	type NetworkDomainName,
+	type NpbDeviceSpec,
+	type PamSessionPolicySpec,
+	type PhysicalSlotSpec,
+	type PlanBatchSpec,
+	type ProcedureVerificationSpec,
+	type ServiceOfferSpec,
+	type SrlgSpec,
+	type SynthesisRuleSpec,
+	type TapDeviceSpec,
+	type TrustAnchorSpec,
+	type WdmGridSpec
 } from './dedaleV073Model.js';
 
 export * from './dedaleV073Model.js';
@@ -3421,6 +3430,31 @@ export function lintBaseComponentNoHardcodedEnv(component: LogicalComponent): Ba
     }
   }
 
+  for (const [aIdx, app] of (component.spec.appDeployments || []).entries()) {
+    if (app.version === 'latest') {
+      issues.push({
+        component: compName,
+        path: `spec.appDeployments[${aIdx}].version`,
+        code: 'hardcoded-env-value',
+        message: `Le déploiement applicatif '${app.name}' utilise la version 'latest' interdite dans une Base.`
+      });
+    }
+  }
+
+  for (const [nIdx, nat] of (component.spec.natEntries || []).entries()) {
+    if (
+      (IPV4_LITERAL_REGEX.test(nat.sourcePoolRef) && !nat.sourcePoolRef.startsWith('ref(')) ||
+      (IPV4_LITERAL_REGEX.test(nat.translatedPoolRef) && !nat.translatedPoolRef.startsWith('ref('))
+    ) {
+      issues.push({
+        component: compName,
+        path: `spec.natEntries[${nIdx}]`,
+        code: 'hardcoded-env-value',
+        message: `L'entrée NAT/PAT '${nat.name}' utilise une IP/CIDR littérale au lieu d'une référence de pool ou 'ref(param.*)'.`
+      });
+    }
+  }
+
   return issues;
 }
 
@@ -3666,6 +3700,78 @@ export function validateDriverCapabilities(
         code: 'missing-driver-capability',
         message: `Capacité driver manquante dans catalogs/drivers.yaml : '${op}'.`
       });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Validateur agrégé d'intégrité Dédale / IMP v0.73 sur un `ComponentCatalogBundle` (Epic #529).
+ * Exécute de façon déterministe l'ensemble des règles de cohérence v0.73 :
+ * - atomicité `EnvironmentComposition` <-> `EnvironmentOverlay` bindings,
+ * - inventaire matériel (`HardwareAsset` claims exclusifs, rôles compute, redondance électrique A/B),
+ * - diversité physique SRLG/corridor des liens `backupOf`,
+ * - variances déclarées HESTIA (`SynthesisRule`), bijection VRF/DNS & vacuité Transit VRF,
+ * - quorum multi-sites des clusters `stretched`, seuils critiques `Headroom` et `acceptedOrigins`.
+ */
+export function validateDedaleV073Integrity(
+  bundle: ComponentCatalogBundle,
+  options?: {
+    boundComponentsByEnv?: Record<string, string[]>;
+    overlayComponentSubstitutionsByEnv?: Record<string, Record<string, Record<string, unknown>>>;
+    enforceAllFirewallAcceptedOrigins?: boolean;
+  }
+): DedaleV073LintIssue[] {
+  const issues: DedaleV073LintIssue[] = [];
+
+  for (const composition of bundle.compositions ?? []) {
+    const env = composition.metadata.environment;
+    const explicitBound = options?.boundComponentsByEnv?.[env];
+    const boundComponents =
+      explicitBound ?? composition.spec.components.map((entry) => entry.component);
+    const rawSubs = options?.overlayComponentSubstitutionsByEnv?.[env];
+    issues.push(...validateEnvironmentCompositionPair(composition, boundComponents, rawSubs));
+  }
+
+  if (bundle.hardwareAssets && bundle.hardwareAssets.length > 0) {
+    issues.push(...validateHardwareAssets(bundle.hardwareAssets));
+  }
+
+  if (bundle.transportLinks && bundle.transportLinks.length > 0) {
+    issues.push(...validateCableBackupDiversity(bundle.transportLinks));
+  }
+
+  const synthesisRules = bundle.catalogs.synthesisRules ?? [];
+
+  for (const comp of bundle.components) {
+    if (comp.spec.synthesis) {
+      issues.push(
+        ...validateSynthesisDisengagement(comp.metadata.name, comp.spec.synthesis, synthesisRules)
+      );
+    }
+
+    const vrfs = comp.spec.network?.vrfs ?? [];
+    const subnets = comp.spec.network?.subnets ?? [];
+    if (vrfs.length > 0) {
+      issues.push(...validateVrfDnsBijectionAndTransit(vrfs, subnets));
+    }
+
+    for (const cluster of comp.spec.clusterTopologies ?? []) {
+      issues.push(...validateStretchedClusterQuorum(cluster));
+    }
+
+    if (comp.spec.headroom && comp.spec.headroom.length > 0) {
+      issues.push(...evaluateHeadroomGate(comp.spec.headroom));
+    }
+
+    const fwRules = comp.spec.firewall?.rules ?? [];
+    if (fwRules.length > 0) {
+      issues.push(
+        ...validateFirewallAcceptedOrigins(comp.metadata.name, fwRules, {
+          enforceAllRules: options?.enforceAllFirewallAcceptedOrigins
+        })
+      );
     }
   }
 

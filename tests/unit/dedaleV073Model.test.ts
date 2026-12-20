@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+	COMPLETE_COMPONENT_CATALOG,
+	DEFAULT_ENVIRONMENT_OVERLAYS,
 	DEFAULT_VALUE_CATALOGS,
 	deriveCarriedByIndex,
+	deriveEnvironmentTenants,
 	deriveHardwareParticipationEnvironments,
 	evaluateHeadroomGate,
+	lintBaseComponentNoHardcodedEnv,
 	validateCableBackupDiversity,
+	validateDedaleV073Integrity,
 	validateEnvironmentCompositionPair,
+	validateFirewallAcceptedOrigins,
 	validateHardwareAssets,
 	validateStretchedClusterQuorum,
 	validateSynthesisDisengagement,
@@ -14,6 +20,7 @@ import {
 	type ClusterTopologySpec,
 	type EnvironmentComposition,
 	type HardwareAssetSpec,
+	type LogicalComponent,
 	type SynthesisRuleSpec
 } from '../../src/lib/domain/edp/componentCatalog.js';
 import {
@@ -94,7 +101,7 @@ describe('Dédale / IMP v0.73 Model Parity (Epic #529)', () => {
 						'ntp-flow': {
 							disabled: true,
 							reason: 'Air-gapped HSM with internal oscillator',
-							variance: { approver: 'ref(domain.security)', expires: '2027-03-31' }
+							variance: { approver: 'ref(domain.security)', expires: '2099-12-31' }
 						}
 					}
 				},
@@ -109,7 +116,7 @@ describe('Dédale / IMP v0.73 Model Parity (Epic #529)', () => {
 					'siem-forwarding': {
 						disabled: true,
 						reason: 'test',
-						variance: { approver: 'sec', expires: '2027-01-01' }
+						variance: { approver: 'sec', expires: '2099-12-31' }
 					},
 					'ntp-flow': {
 						disabled: true,
@@ -282,5 +289,74 @@ describe('Dédale / IMP v0.73 Model Parity (Epic #529)', () => {
 		expect(matchReferenceBuildingBlock('Split EnvironmentComposition et ComponentBlueprint')?.axisUrn).toBe(
 			'urn:archinex:ontology:axis:environment_composition'
 		);
+
+		// Tout logicalComponentName défini sur une brique TOGAF doit correspondre à un composant réel du catalogue complet
+		const catalogNames = new Set(COMPLETE_COMPONENT_CATALOG.map((c) => c.metadata.name));
+		for (const block of TOGAF_REFERENCE_BUILDING_BLOCKS) {
+			if (block.logicalComponentName) {
+				expect(catalogNames.has(block.logicalComponentName)).toBe(true);
+			}
+		}
+	});
+
+	it('valide un ComponentCatalogBundle complet via validateDedaleV073Integrity, acceptedOrigins, EnvironmentTenant et lintBaseComponentNoHardcodedEnv', () => {
+		// Rétro-compatibilité à 100 % sur le catalogue complet existant
+		expect(
+			validateDedaleV073Integrity({
+				catalogs: DEFAULT_VALUE_CATALOGS,
+				components: COMPLETE_COMPONENT_CATALOG,
+				overlays: DEFAULT_ENVIRONMENT_OVERLAYS
+			})
+		).toEqual([]);
+
+		const composition: EnvironmentComposition = {
+			apiVersion: 'archinex.io/v1alpha1',
+			kind: 'EnvironmentComposition',
+			metadata: { name: 'prod-comp', environment: 'prod', version: '1.0.0', manifestVersion: 1 },
+			spec: {
+				components: [
+					{ component: 'hsm-appliance', componentTenant: 'tenant-security-trust', status: 'active' }
+				]
+			}
+		};
+
+		expect(deriveEnvironmentTenants(composition)).toEqual([
+			{
+				id: 'prod:tenant-security-trust',
+				environment: 'prod',
+				componentTenant: 'tenant-security-trust',
+				component: 'hsm-appliance',
+				status: 'active'
+			}
+		]);
+
+		expect(
+			validateFirewallAcceptedOrigins('hsm-appliance', [
+				{ id: 'fw-derived-no-origin', derived: true }
+			])[0]?.code
+		).toBe('missing-accepted-origins');
+
+		const baseClone: LogicalComponent = structuredClone(COMPLETE_COMPONENT_CATALOG[0]);
+		baseClone.spec.appDeployments = [
+			{
+				name: 'app-bad',
+				chartRef: 'oci://harbor.internal/charts/app',
+				version: 'latest',
+				valuesContract: []
+			}
+		];
+		baseClone.spec.natEntries = [
+			{
+				name: 'nat-bad',
+				type: 'snat',
+				ownerComponent: baseClone.metadata.name,
+				justifyingFlowRef: 'flow-1',
+				sourcePoolRef: '10.10.0.0/24',
+				translatedPoolRef: 'ref(param.nat.pool)',
+				firewallRef: 'fw-external'
+			}
+		];
+		const baseLintIssues = lintBaseComponentNoHardcodedEnv(baseClone);
+		expect(baseLintIssues.filter((i) => i.code === 'hardcoded-env-value')).toHaveLength(2);
 	});
 });

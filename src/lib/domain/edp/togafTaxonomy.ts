@@ -114,7 +114,7 @@ export interface ReferenceBuildingBlock {
 }
 
 /**
- * Catalogue unifié des 29 briques d'architecture de référence alignées sur les axes ontologiques d'Archinex.
+ * Catalogue unifié des briques d'architecture de référence alignées sur les axes ontologiques d'Archinex.
  * Sert à :
  * 1. Capturer les clauses « commodité » évacuées du débat vers des emplacements de décision dédiés ;
  * 2. Détecter les angles morts architecturaux sur les 7 domaines TOGAF ;
@@ -659,7 +659,7 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		rationale: 'Garantit le déploiement contrôlé par vagues des correctifs OS/applicatifs avec signature cryptographique et retour arrière A/B.',
 		keywords: ['ota', 'mise a jour ota', 'fota', 'patch management', 'rollback', 'a/b partition', 'fenetre de maintenance', 'conformite terminal', 'posture terminal']
 	},
-	// --- 8. Parité Dédale / IMP v0.73 (Epic #529) — 8 nouveaux axes de refinement ---
+	// --- 9. Parité Dédale / IMP v0.73 (Epic #529) — 8 nouveaux axes de refinement ---
 	{
 		id: 'environment-composition',
 		title: 'Composition d’Environnement, Split Bindings & Blueprints Paramétrés',
@@ -668,7 +668,6 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type1_deliberate',
 		axisUrn: 'urn:archinex:ontology:axis:environment_composition',
 		defaultLeafUrn: 'urn:archinex:ontology:platform:composition:split_map_bindings',
-		logicalComponentName: 'rancher-platform',
 		rationale: 'Sépare strictement le WHAT (EnvironmentComposition : composants, instances, contrats actifs, statut) des VALUES (EnvironmentOverlay bindings) et formalise les ComponentBlueprints.',
 		keywords: ['environmentcomposition', 'composition map', 'bindings', 'componentblueprint', 'blueprint', 'promotion-diff', 'staged', 'componenttenant']
 	},
@@ -680,7 +679,6 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type2_default_ratify',
 		axisUrn: 'urn:archinex:ontology:axis:synthesis_governance',
 		defaultLeafUrn: 'urn:archinex:ontology:security:synthesis:hestia_declared_variance',
-		logicalComponentName: 'platform-policy-engine',
 		rationale: 'Génère de façon traçable les obligations universelles (NTP, DNS, SIEM, AV, backup) via SynthesisRule et encadre toute dérogation par une variance motivée, approuvée et expirante.',
 		keywords: ['synthesisrule', 'hestia', 'derived manifest', 'manifeste derive', 'declared variance', 'variance declaree', 'desengagement', 'override forbidden']
 	},
@@ -692,7 +690,7 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type2_default_ratify',
 		axisUrn: 'urn:archinex:ontology:axis:site_hardware_inventory',
 		defaultLeafUrn: 'urn:archinex:ontology:facilities:hardware:site_asset_claims_az',
-		logicalComponentName: 'nautobot-cmdb',
+		logicalComponentName: 'cmdb-inventory',
 		rationale: 'Dissocie l’inventaire physique de site (HardwareAsset, Rack, LocationCatalog, power.feeds A/B, AvailabilityZone control/data) des revendications d’environnements (Claim/Slice) et de l’anti-affinité de racks.',
 		keywords: ['hardwareasset', 'rack', 'location catalog', 'availability zone', 'availabilitygroup', 'claim', 'slice', 'power feeds', 'rack anti-affinity', 'participation environments']
 	},
@@ -704,7 +702,6 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type1_deliberate',
 		axisUrn: 'urn:archinex:ontology:axis:physical_transport_optical',
 		defaultLeafUrn: 'urn:archinex:ontology:network:transport:wdm_srlg_tap_npb',
-		logicalComponentName: 'ip-fabric',
 		rationale: 'Modélise les risques partagés physiques (SRLG), les grilles optiques WDM, la protection de câbles (backupOf), l’index inverse carriedBy, et la chaîne de sondes inline TAP / Network Packet Broker.',
 		keywords: ['srlg', 'wdm', 'lambda', 'backupof', 'carriedby', 'tap', 'npb', 'network packet broker', 'fibre', 'cablage', 'transport optique']
 	},
@@ -716,7 +713,6 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type1_deliberate',
 		axisUrn: 'urn:archinex:ontology:axis:cluster_ha_topology',
 		defaultLeafUrn: 'urn:archinex:ontology:platform:cluster:ha_topologies',
-		logicalComponentName: 'rancher-platform',
 		rationale: 'Unifie la redondance matérielle stateful (ApplianceCluster HSM/FW/MC-LAG/Storage), les clusters étendus à quorum validé (stretched), les clusters jumeaux (siblingOf) et les flottes mixtes (mixedReplicas).',
 		keywords: ['appliancecluster', 'appliance cluster', 'stretched cluster', 'twin cluster', 'siblingof', 'mixed fleet', 'mixedreplicas', 'mc-lag', 'quorum etcd']
 	},
@@ -728,7 +724,6 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type1_deliberate',
 		axisUrn: 'urn:archinex:ontology:axis:network_domains_crossing',
 		defaultLeafUrn: 'urn:archinex:ontology:network:domains:transit_hop_nat_accepted_origins',
-		logicalComponentName: 'fw-interzone',
 		rationale: 'Impose les 6 domaines réseau fonctionnels, la bijection 1 VRF = 1 domaine DNS, les Transit VRFs vides de workloads, les Hop Devices (via), la Landing Zone transverse, le NAT/PAT détenu et les acceptedOrigins.',
 		keywords: ['networkdomain', 'network domain', 'transit vrf', 'hop device', 'landing zone', 'management zone', 'global repository', 'acceptedorigins', 'nat', 'pat', 'dnat']
 	},
@@ -740,7 +735,6 @@ export const TOGAF_REFERENCE_BUILDING_BLOCKS: ReferenceBuildingBlock[] = [
 		defaultDecisionType: 'type2_default_ratify',
 		axisUrn: 'urn:archinex:ontology:axis:capacity_licensing_batch',
 		defaultLeafUrn: 'urn:archinex:ontology:ops:governance:service_offer_license_headroom_batch',
-		logicalComponentName: 'platform-governance',
 		rationale: 'Gouverne les contrats consommateurs (ServiceOffer), l’inventaire unifié d’expiration (License), les réserves de capacité bloquantes (Headroom N+1), la planification récurrente (PlanBatch) et AppDeployment/ValuesContract.',
 		keywords: ['serviceoffer', 'service offer', 'license', 'licence', 'headroom', 'plan batch', 'planbatch', 'blackout', 'appdeployment', 'values contract', 'modelvalues']
 	},

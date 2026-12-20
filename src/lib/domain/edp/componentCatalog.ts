@@ -1,12 +1,62 @@
 /**
- * Catalogue de Composants Logiques & Modèle Terrain (Lot 1 — Issue #283).
+ * Catalogue de Composants Logiques & Modèle Terrain (Lot 1 — Issue #283, parité Dédale v0.73 — Epic #529).
  *
  * Sépare strictement :
  * - L'Ontologie Archinex (connaissance normative, clauses, règles OPA),
- * - Les Catalogues de Valeurs admises (environments, datacenters, zones, nic-classes, tiers, functional-domains),
+ * - Les Catalogues de Valeurs admises (environments, datacenters, zones, nic-classes, tiers, functional-domains, network-domains, locations),
  * - Les Composants Logiques (Base agnostique de l'environnement : Component -> Module -> Instance),
- * - Les Overlays d'Environnement & Datacenter (substitutions param.* permettant le What-If 2 vs 3 DCs).
+ * - Les Overlays d'Environnement & Datacenter (Composition Map `EnvironmentComposition` + Bindings `EnvironmentOverlay`).
  */
+
+import {
+	evaluateHeadroomGate,
+	validateCableBackupDiversity,
+	validateEnvironmentCompositionPair,
+	validateFirewallAcceptedOrigins,
+	validateHardwareAssets,
+	validateStretchedClusterQuorum,
+	validateSynthesisDisengagement,
+	validateVrfDnsBijectionAndTransit,
+	type AppDeploymentSpec,
+	type ApplianceClusterSpec,
+	type AvailabilityGroupSpec,
+	type AvailabilityZoneSpec,
+	type BreakGlassWindowSpec,
+	type CableLinkSpec,
+	type ChaosExperimentSpec,
+	type ClusterTopologySpec,
+	type ComponentBlueprint,
+	type ComponentRamsSpec,
+	type ComponentSynthesisConfig,
+	type DedaleV073LintIssue,
+	type DocumentationSpec,
+	type EnvironmentComposition,
+	type HardwareAssetSpec,
+	type HeadroomMetricSpec,
+	type HopDeviceSpec,
+	type HsmPartitionSpec,
+	type LicenseSpec,
+	type LocationSiteCatalogEntry,
+	type ManagementZoneSpec,
+	type ManifestIncludeSpec,
+	type MixedFleetSpec,
+	type NatPatEntrySpec,
+	type NetworkDomainCatalogEntry,
+	type NetworkDomainName,
+	type NpbDeviceSpec,
+	type PamSessionPolicySpec,
+	type PhysicalSlotSpec,
+	type PlanBatchSpec,
+	type ProcedureVerificationSpec,
+	type ServiceOfferSpec,
+	type SrlgSpec,
+	type SynthesisRuleSpec,
+	type TapDeviceSpec,
+	type TrustAnchorSpec,
+	type WdmGridSpec
+} from './dedaleV073Model.js';
+
+export * from './dedaleV073Model.js';
 
 export type EntityLifecycleStatus = 'planned' | 'active' | 'staged' | 'inactive';
 export type ComponentClass = 'infrastructure' | 'business' | 'external' | 'domain-functional' | 'domain-technical';
@@ -114,6 +164,14 @@ export interface ValueCatalogs {
   firewalls?: FirewallCatalogEntry[];
   certificateProfiles?: CertificateProfileCatalogEntry[];
   drivers?: DriverCatalogEntry[];
+  /** Catalogues Dédale v0.73 (§3.2.3, §3.2.9, §3.3.4, §3.22, §4.10) */
+  networkDomains?: NetworkDomainCatalogEntry[];
+  locations?: LocationSiteCatalogEntry[];
+  availabilityZones?: AvailabilityZoneSpec[];
+  wdmGrids?: WdmGridSpec[];
+  synthesisRules?: SynthesisRuleSpec[];
+  serviceOffers?: ServiceOfferSpec[];
+  managementZone?: ManagementZoneSpec;
 }
 
 export interface IpAllocationSpec {
@@ -156,6 +214,12 @@ export interface VrfSpec {
   domain: string;
   tenantRef?: string;
   fabric?: VrfFabricSpec;
+  /** Dédale v0.73 : VRF standard ou transit (aucun workload autorisé, §3.2.3 rule 6) */
+  type?: 'standard' | 'transit';
+  /** Domaine réseau fonctionnel (`catalogs/network-domains.yaml`, §3.2.3 rule 5) */
+  networkDomain?: NetworkDomainName;
+  /** Domaine DNS bijectif (1 VRF = 1 domaine DNS, §3.2.3 rule 9) */
+  dnsDomain?: string;
 }
 
 export interface ExplicitRouteSpec {
@@ -271,6 +335,9 @@ export interface ModulePlacementSpec {
   requiredDataplane: 'sriov-dpdk' | 'standard-nis2' | 'dmz-isolated';
   zone: string;
   pool?: string;
+  /** Dédale v0.73 : groupe de disponibilité & flotte mixte (§3.3 rule 8, §3.3.0) */
+  availabilityGroup?: AvailabilityGroupSpec;
+  mixedFleet?: MixedFleetSpec;
 }
 
 export interface ModuleStorageMountSpec {
@@ -540,6 +607,11 @@ export interface FirewallRuleSpec {
   category?: 'explicit' | 'auto-generated';
   generatedBy?: string;
   generatedFrom?: string;
+  /** Dédale v0.73 : invariant #4 — origines autorisées, traversées `via` et provenance de synthèse (§3.5 / §4.10) */
+  acceptedOrigins?: string[];
+  via?: string[];
+  derived?: boolean;
+  provenance?: string;
 }
 
 export interface LogicalFlowSegment {
@@ -580,6 +652,8 @@ export interface LogicalComponent {
     name: string;
     displayName: string;
     tenant: string;
+    /** Alias canonique Dédale v0.73 pour l'isolation par composant (§5) */
+    componentTenant?: string;
     external: boolean;
     functionalDomain: string;
     editor: string;
@@ -653,6 +727,26 @@ export interface LogicalComponent {
     lifecycle?: LifecycleSpec;
     logicalInterfaces?: LogicalInterfaceSpec[];
     useCases?: UseCaseSpec[];
+    /** Extensions Dédale v0.73 (§3.5–§4.10, §8.11–§8.14, §10.1) */
+    include?: ManifestIncludeSpec[];
+    synthesis?: ComponentSynthesisConfig;
+    rams?: ComponentRamsSpec;
+    procedures?: ProcedureVerificationSpec[];
+    appDeployments?: AppDeploymentSpec[];
+    serviceOffers?: ServiceOfferSpec[];
+    licenses?: LicenseSpec[];
+    planBatches?: PlanBatchSpec[];
+    applianceClusters?: ApplianceClusterSpec[];
+    clusterTopologies?: ClusterTopologySpec[];
+    hopDevices?: HopDeviceSpec[];
+    natEntries?: NatPatEntrySpec[];
+    trustAnchors?: TrustAnchorSpec[];
+    hsmPartitions?: HsmPartitionSpec[];
+    pamPolicy?: PamSessionPolicySpec;
+    breakGlassWindows?: BreakGlassWindowSpec[];
+    chaosExperiments?: ChaosExperimentSpec[];
+    physicalSlots?: PhysicalSlotSpec[];
+    headroom?: HeadroomMetricSpec[];
   };
 }
 
@@ -680,6 +774,15 @@ export interface ComponentCatalogBundle {
   catalogs: ValueCatalogs;
   components: LogicalComponent[];
   overlays: EnvironmentOverlay[];
+  /** Extensions Dédale v0.73 : compositions par environnement, blueprints, inventaire matériel/transport, synthèse & docs */
+  compositions?: EnvironmentComposition[];
+  blueprints?: ComponentBlueprint[];
+  hardwareAssets?: HardwareAssetSpec[];
+  srlgs?: SrlgSpec[];
+  transportLinks?: CableLinkSpec[];
+  taps?: TapDeviceSpec[];
+  npbs?: NpbDeviceSpec[];
+  documentations?: DocumentationSpec[];
 }
 
 export interface BaseLintIssue {
@@ -737,6 +840,19 @@ export const DEFAULT_VALUE_CATALOGS: ValueCatalogs = {
     { name: 'dc3', region: 'eu-west-2', failureDomain: 'az-lyon-est', drRole: 'tertiary' }
   ],
   zones: ['dmz', 'app', 'data', 'admin', 'events'],
+  networkDomains: [
+    { name: 'user', description: 'Accès et trafic usagers / terminaux', subdomains: ['user-access', 'user-apn'] },
+    { name: 'application', description: 'Services métier et APIs applicatives', subdomains: ['app-core', 'app-api'] },
+    { name: 'infrastructure', description: 'Socle réseau, stockage, compute et transport', subdomains: ['infra-fabric', 'infra-storage'] },
+    { name: 'devsecops', description: 'Chaîne CI/CD, registres, SAS et dépôts globaux', subdomains: ['cicd', 'supply-chain'] },
+    { name: 'supervision', description: 'Télémétrie, SIEM, sondes et supervision', subdomains: ['monitoring', 'siem'] },
+    { name: 'admin', description: 'Administration dédiée, bastion PAM et OOB', subdomains: ['oam-bastion', 'oob-hardware'] }
+  ],
+  locations: [
+    { name: 'dc1', label: 'Paris Nord', region: 'eu-west-1', rooms: ['room-a', 'room-b'] },
+    { name: 'dc2', label: 'Paris Sud', region: 'eu-west-1', rooms: ['room-a', 'room-b'] },
+    { name: 'dc3', label: 'Lyon Est', region: 'eu-west-2', rooms: ['room-a'] }
+  ],
   nicClasses: ['admin', 'business', 'events', 'internal', 'storage', 'backup', 'oob'],
   nicSubClasses: ['trusted', 'untrusted', 'sync'],
   storageTiers: [
@@ -3314,6 +3430,31 @@ export function lintBaseComponentNoHardcodedEnv(component: LogicalComponent): Ba
     }
   }
 
+  for (const [aIdx, app] of (component.spec.appDeployments || []).entries()) {
+    if (app.version === 'latest') {
+      issues.push({
+        component: compName,
+        path: `spec.appDeployments[${aIdx}].version`,
+        code: 'hardcoded-env-value',
+        message: `Le déploiement applicatif '${app.name}' utilise la version 'latest' interdite dans une Base.`
+      });
+    }
+  }
+
+  for (const [nIdx, nat] of (component.spec.natEntries || []).entries()) {
+    if (
+      (IPV4_LITERAL_REGEX.test(nat.sourcePoolRef) && !nat.sourcePoolRef.startsWith('ref(')) ||
+      (IPV4_LITERAL_REGEX.test(nat.translatedPoolRef) && !nat.translatedPoolRef.startsWith('ref('))
+    ) {
+      issues.push({
+        component: compName,
+        path: `spec.natEntries[${nIdx}]`,
+        code: 'hardcoded-env-value',
+        message: `L'entrée NAT/PAT '${nat.name}' utilise une IP/CIDR littérale au lieu d'une référence de pool ou 'ref(param.*)'.`
+      });
+    }
+  }
+
   return issues;
 }
 
@@ -3559,6 +3700,78 @@ export function validateDriverCapabilities(
         code: 'missing-driver-capability',
         message: `Capacité driver manquante dans catalogs/drivers.yaml : '${op}'.`
       });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Validateur agrégé d'intégrité Dédale / IMP v0.73 sur un `ComponentCatalogBundle` (Epic #529).
+ * Exécute de façon déterministe l'ensemble des règles de cohérence v0.73 :
+ * - atomicité `EnvironmentComposition` <-> `EnvironmentOverlay` bindings,
+ * - inventaire matériel (`HardwareAsset` claims exclusifs, rôles compute, redondance électrique A/B),
+ * - diversité physique SRLG/corridor des liens `backupOf`,
+ * - variances déclarées HESTIA (`SynthesisRule`), bijection VRF/DNS & vacuité Transit VRF,
+ * - quorum multi-sites des clusters `stretched`, seuils critiques `Headroom` et `acceptedOrigins`.
+ */
+export function validateDedaleV073Integrity(
+  bundle: ComponentCatalogBundle,
+  options?: {
+    boundComponentsByEnv?: Record<string, string[]>;
+    overlayComponentSubstitutionsByEnv?: Record<string, Record<string, Record<string, unknown>>>;
+    enforceAllFirewallAcceptedOrigins?: boolean;
+  }
+): DedaleV073LintIssue[] {
+  const issues: DedaleV073LintIssue[] = [];
+
+  for (const composition of bundle.compositions ?? []) {
+    const env = composition.metadata.environment;
+    const explicitBound = options?.boundComponentsByEnv?.[env];
+    const boundComponents =
+      explicitBound ?? composition.spec.components.map((entry) => entry.component);
+    const rawSubs = options?.overlayComponentSubstitutionsByEnv?.[env];
+    issues.push(...validateEnvironmentCompositionPair(composition, boundComponents, rawSubs));
+  }
+
+  if (bundle.hardwareAssets && bundle.hardwareAssets.length > 0) {
+    issues.push(...validateHardwareAssets(bundle.hardwareAssets));
+  }
+
+  if (bundle.transportLinks && bundle.transportLinks.length > 0) {
+    issues.push(...validateCableBackupDiversity(bundle.transportLinks));
+  }
+
+  const synthesisRules = bundle.catalogs.synthesisRules ?? [];
+
+  for (const comp of bundle.components) {
+    if (comp.spec.synthesis) {
+      issues.push(
+        ...validateSynthesisDisengagement(comp.metadata.name, comp.spec.synthesis, synthesisRules)
+      );
+    }
+
+    const vrfs = comp.spec.network?.vrfs ?? [];
+    const subnets = comp.spec.network?.subnets ?? [];
+    if (vrfs.length > 0) {
+      issues.push(...validateVrfDnsBijectionAndTransit(vrfs, subnets));
+    }
+
+    for (const cluster of comp.spec.clusterTopologies ?? []) {
+      issues.push(...validateStretchedClusterQuorum(cluster));
+    }
+
+    if (comp.spec.headroom && comp.spec.headroom.length > 0) {
+      issues.push(...evaluateHeadroomGate(comp.spec.headroom));
+    }
+
+    const fwRules = comp.spec.firewall?.rules ?? [];
+    if (fwRules.length > 0) {
+      issues.push(
+        ...validateFirewallAcceptedOrigins(comp.metadata.name, fwRules, {
+          enforceAllRules: options?.enforceAllFirewallAcceptedOrigins
+        })
+      );
     }
   }
 
